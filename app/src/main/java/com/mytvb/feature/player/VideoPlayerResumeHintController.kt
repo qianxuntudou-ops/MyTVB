@@ -33,6 +33,7 @@ class VideoPlayerResumeHintController(
     private var hideHintRunnable: Runnable? = null
     private var resumeHintStartTimeMs: Long = 0L
     private var resumeHintTargetPositionMs: Long = 0L
+    private var isResumeHintSilent: Boolean = false
     private var isResumeHintCancelled: Boolean = false
     private var isResumeHintActive: Boolean = false
     private var lastTraceSignature: String? = null
@@ -55,20 +56,26 @@ class VideoPlayerResumeHintController(
         }
 
         isResumeHintCancelled = false
-        isResumeHintActive = true
+        // 静默档：不显示提示条、不占 BACK 键（isResumeHintActive 恒 false），
+        // 只保留 READY 后的起播位置兜底校验，且无需等待 3 秒提示窗口。
+        isResumeHintSilent = hint.silent
+        isResumeHintActive = false
         resumeHintTargetPositionMs = hint.targetPositionMs
         resumeHintStartTimeMs = System.currentTimeMillis()
         lastTraceSignature = null
         lastTraceTimestampMs = 0L
 
-        val timeStr = NumberUtils.formatTimeMs(hint.targetPositionMs)
-        onShowResumeHint(activity.getString(R.string.tip_play_from_history, timeStr))
-        hideHintRunnable?.let(handler::removeCallbacks)
-        hideHintRunnable = Runnable {
-            isResumeHintActive = false
-            onHideResumeHint()
+        if (!hint.silent) {
+            isResumeHintActive = true
+            val timeStr = NumberUtils.formatTimeMs(hint.targetPositionMs)
+            onShowResumeHint(activity.getString(R.string.tip_play_from_history, timeStr))
+            hideHintRunnable?.let(handler::removeCallbacks)
+            hideHintRunnable = Runnable {
+                isResumeHintActive = false
+                onHideResumeHint()
+            }
+            handler.postDelayed(hideHintRunnable!!, SEEK_DELAY_MS)
         }
-        handler.postDelayed(hideHintRunnable!!, SEEK_DELAY_MS)
 
         scheduleResumeCheck(immediate = true)
     }
@@ -108,7 +115,8 @@ class VideoPlayerResumeHintController(
         }
 
         val playerReady = player.playbackState == Player.STATE_READY
-        val waitedEnough = currentTimeMs >= seekNotBeforeAtMs
+        // 静默档没有「按返回取消」窗口，3 秒最短等待只服务提示交互，直接视为已等待
+        val waitedEnough = isResumeHintSilent || currentTimeMs >= seekNotBeforeAtMs
         val traceSignature = "${player.playbackState}|$playerReady|$waitedEnough|${resumeHintTargetPositionMs / 1000}"
         val shouldTrace = traceSignature != lastTraceSignature ||
             currentTimeMs - lastTraceTimestampMs >= TRACE_THROTTLE_MS

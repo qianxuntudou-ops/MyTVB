@@ -80,6 +80,10 @@ private fun settingLabelRes(stored: String): Int = when (stored) {
     "关闭字幕" -> R.string.setting_subtitle_off
     "开启字幕" -> R.string.setting_subtitle_on
     "自动字幕" -> R.string.setting_subtitle_auto
+    // 恢复播放进度三态（"开启"/"关闭"当前仅此设置项使用）
+    "开启" -> R.string.setting_value_resume_on
+    "开启但不提示" -> R.string.setting_value_resume_on_silent
+    "关闭" -> R.string.setting_value_resume_off
     // 音轨/画质中的中文名（192kbps、8K 等语言无关串原样返回）
     "杜比全景声" -> R.string.setting_audio_dolby_atmos
     "Hi-Res无损" -> R.string.setting_audio_hi_res

@@ -443,7 +443,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
                 stored(KEY_MUSIC_ZONE_NORMAL_SPEED, R.string.music_zone_normal_speed, "关")
             )),
             SettingGroup(R.string.setting_group_play_behavior, listOf(
-                stored(KEY_RESUME_PLAYBACK, R.string.resume_playback, "开"),
+                stored(KEY_RESUME_PLAYBACK, R.string.resume_playback, "开启"),
                 stored(KEY_SKIP_OFFICIAL_OP_ED, R.string.skip_official_op_ed, "开"),
                 stored(KEY_AFTER_PLAY, R.string.after_play, "播推荐视频"),
                 // 连播提醒卡（issue#149）：关闭后片尾不弹「即将播放」提醒，播完直接连播下一集
@@ -951,7 +951,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             KEY_SHOW_CHAPTER_BAR -> toggle(key)
             KEY_SHOW_ALWAYS_ON_CLOCK -> toggle(key)
             // —— 播放·播放行为 ——
-            KEY_RESUME_PLAYBACK -> toggle(key)
+            KEY_RESUME_PLAYBACK -> showPlayerChoiceDialog(key, arrayOf("开启", "开启但不提示", "关闭"))
             KEY_SKIP_OFFICIAL_OP_ED -> toggle(key)
             KEY_AFTER_PLAY -> showPlayerChoiceDialog(key, arrayOf("什么都不做", "播推荐视频", "播列表中的下一个", "播放合集中的下一个"))
             KEY_AUTO_NEXT_REMINDER -> toggle(key)
@@ -1617,7 +1617,8 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         applyStored(KEY_VIDEO_CODEC)
         applyStored(KEY_SOFTWARE_VIDEO_DECODER)
         // —— 播放：播放行为 ——
-        applyStored(KEY_RESUME_PLAYBACK)
+        // 恢复播放进度：同 key 从布尔升级为三态，旧值"开/关"归一为"开启/关闭"显示
+        setStored(KEY_RESUME_PLAYBACK, resumeModeStoredName(appSettings.getCachedString(KEY_RESUME_PLAYBACK)))
         applyStored(KEY_AFTER_PLAY)
         // 片头片尾跳过此前漏了恢复调用：条目恒显默认值，落盘「关」时首击方向会判反
         applyStored(KEY_SKIP_OFFICIAL_OP_ED)
@@ -1682,6 +1683,15 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         "关闭字幕" -> "关闭字幕"
         "自动字幕" -> "自动字幕"
         else -> "自动字幕"
+    }
+
+    /** 恢复播放进度三态的存储值归一化：旧布尔"开"→"开启"，未设置/未知值→默认"开启"，"关闭"原样。 */
+    private fun resumeModeStoredName(saved: String?): String = when (saved?.trim()) {
+        "开" -> "开启"
+        "开启" -> "开启"
+        "开启但不提示" -> "开启但不提示"
+        "关闭" -> "关闭"
+        else -> "开启"
     }
 
     private fun Int.toThemeName(): String {

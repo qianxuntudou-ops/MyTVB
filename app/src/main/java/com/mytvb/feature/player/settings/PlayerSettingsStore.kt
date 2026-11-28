@@ -22,6 +22,18 @@ enum class SubtitleDefaultMode {
     AUTO
 }
 
+/**
+ * 恢复播放进度三态：
+ * ON = 恢复 + 显示提示条（3 秒窗口内按返回键/点提示条可从头播放）；
+ * ON_SILENT = 静默恢复，不显示提示条（随之没有「返回键从头播放」入口，返回键即正常退出）；
+ * OFF = 不恢复，从 0 开始播。
+ */
+enum class ResumePlaybackMode {
+    OFF,
+    ON,
+    ON_SILENT
+}
+
 data class PlayerSettings(
     val defaultVideoQualityId: Int? = VideoQualityDefaults.DEFAULT_VIDEO_QUALITY_ID,
     val defaultAudioQualityId: Int? = VideoQualityDefaults.DEFAULT_AUDIO_QUALITY_ID,
@@ -51,7 +63,7 @@ data class PlayerSettings(
     // 音乐区视频默认 1 倍速：开启后音乐区视频起播按 1.0x，不受默认倍速影响。
     val musicZoneNormalSpeed: Boolean = false,
     val fastSeekSeconds: Int = 10,
-    val resumePlayback: Boolean = true,
+    val resumeMode: ResumePlaybackMode = ResumePlaybackMode.ON,
     val sponsorBlockEnabled: Boolean = true,
     val sponsorBlockAutoSkip: Boolean = true,
     // 番剧/影视官方片头片尾自动跳过（pgc playurl clip_info_list）。官方运营打点，默认开。
@@ -111,6 +123,8 @@ object PlayerSettingsStore {
     private const val KEY_SHOW_PLAYBACK_RATE = "show_playback_rate"
     private const val KEY_MUSIC_ZONE_NORMAL_SPEED = "music_zone_normal_speed"
     private const val KEY_FF_SEEK_SECOND = "ff_seek_second"
+    // 恢复播放进度三态（ResumePlaybackMode）：存储值"开启/开启但不提示/关闭"（parseResumeMode 口径）；
+    // 旧布尔值"开/关"读盘时兼容归一，不再写入。
     private const val KEY_RESUME_PLAYBACK = "resume_playback"
     private const val KEY_SPONSOR_BLOCK_ENABLED = "sponsor_block_enabled"
     private const val KEY_SPONSOR_BLOCK_AUTO_SKIP = "sponsor_block_auto_skip"
@@ -279,10 +293,7 @@ object PlayerSettingsStore {
                 ?.toIntOrNull()
                 ?.coerceIn(5, 60)
                 ?: 10,
-            resumePlayback = parseToggle(
-                readSetting(KEY_RESUME_PLAYBACK),
-                defaultValue = true
-            ),
+            resumeMode = parseResumeMode(readSetting(KEY_RESUME_PLAYBACK)),
             sponsorBlockEnabled = parseToggle(
                 readSetting(KEY_SPONSOR_BLOCK_ENABLED),
                 defaultValue = true
@@ -436,6 +447,17 @@ object PlayerSettingsStore {
             "关闭字幕", "OFF", "false", "FALSE", "0" -> SubtitleDefaultMode.OFF
             "自动字幕", "AUTO" -> SubtitleDefaultMode.AUTO
             else -> SubtitleDefaultMode.AUTO
+        }
+    }
+
+    // 恢复播放进度：同 key（resume_playback）从布尔开关升级为三态。
+    // 老账号兼容：旧布尔值"开"→开启（带提示）、"关"→关闭，未设置/未知值→默认开启。
+    private fun parseResumeMode(value: String?): ResumePlaybackMode {
+        return when (value?.trim()) {
+            "开启但不提示" -> ResumePlaybackMode.ON_SILENT
+            "关闭", "关", "false", "FALSE", "0" -> ResumePlaybackMode.OFF
+            "开启", "开", "true", "TRUE", "1" -> ResumePlaybackMode.ON
+            else -> ResumePlaybackMode.ON
         }
     }
 }

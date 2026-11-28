@@ -577,6 +577,9 @@
     <string name="setting_subtitle_off">關閉字幕</string>
     <string name="setting_subtitle_on">開啟字幕</string>
     <string name="setting_subtitle_auto">自動字幕</string>
+    <string name="setting_value_resume_on">開啟</string>
+    <string name="setting_value_resume_on_silent">開啟但不提示</string>
+    <string name="setting_value_resume_off">關閉</string>
     <string name="setting_audio_dolby_atmos">杜比全景聲</string>
     <string name="setting_audio_hi_res">Hi-Res無損</string>
     <string name="setting_quality_dolby_vision">杜比視界</string>

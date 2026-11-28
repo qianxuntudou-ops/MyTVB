@@ -54,6 +54,7 @@ import com.mytvb.repository.UserRepository
 import com.mytvb.feature.player.settings.AfterPlayMode
 import com.mytvb.feature.player.settings.PlayerSettings
 import com.mytvb.feature.player.settings.PlayerSettingsStore
+import com.mytvb.feature.player.settings.ResumePlaybackMode
 import com.mytvb.feature.player.settings.SubtitleDefaultMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -283,7 +284,10 @@ class VideoPlayerViewModel(
     )
 
     data class ResumeProgressHint(
-        val targetPositionMs: Long
+        val targetPositionMs: Long,
+        // 静默恢复档（设置"开启但不提示"）：只做起播位置兜底校验，不显示提示条，
+        // BACK 键不再有「从头播放」窗口（isResumeHintActive 恒 false）。
+        val silent: Boolean = false
     )
 
     internal data class PlayRequestIdentity(
@@ -358,7 +362,10 @@ class VideoPlayerViewModel(
     }
 
     private fun publishResumeHint(positionMs: Long) {
-        _resumeHint.value = ResumeProgressHint(targetPositionMs = positionMs)
+        _resumeHint.value = ResumeProgressHint(
+            targetPositionMs = positionMs,
+            silent = currentSettings.resumeMode == ResumePlaybackMode.ON_SILENT
+        )
     }
 
     private val gson = GsonHolder.DEFAULT
@@ -1214,7 +1221,8 @@ class VideoPlayerViewModel(
             _videoCodecs.value = emptyList()
             _selectedVideoCodec.value = null
             try {
-                val effectivePreferLastPlayTime = preferLastPlayTime ?: currentSettings.resumePlayback
+                val effectivePreferLastPlayTime = preferLastPlayTime ?:
+                    (currentSettings.resumeMode != ResumePlaybackMode.OFF)
                 if (isPgcPlayback()) {
                     loadPgcVideoInfo(
                         preferLastPlayTime = effectivePreferLastPlayTime,

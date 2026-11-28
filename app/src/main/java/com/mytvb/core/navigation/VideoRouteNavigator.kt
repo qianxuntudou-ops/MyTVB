@@ -11,6 +11,7 @@ import com.mytvb.feature.detail.VideoDetailFragment
 import com.mytvb.feature.series.SeriesDetailFragment
 import com.mytvb.feature.player.PlaybackStartupTrace
 import com.mytvb.feature.player.settings.PlayerSettingsStore
+import com.mytvb.feature.player.settings.ResumePlaybackMode
 import com.mytvb.core.common.ext.isOpenDetailFirstEnabled
 import com.mytvb.core.common.ext.toast
 import com.mytvb.core.common.log.AppLog
@@ -76,7 +77,7 @@ object VideoRouteNavigator {
         }
         AppLog.d(TAG, "openVideo: starting PlayerActivity")
         val shouldUseHistoryProgress = seekPositionMs <= 0L &&
-            PlayerSettingsStore.load(context).resumePlayback
+            PlayerSettingsStore.load(context).resumeMode != ResumePlaybackMode.OFF
         PlayerActivity.start(
             context = context,
             video = video,

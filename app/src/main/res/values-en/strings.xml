@@ -574,6 +574,9 @@
     <string name="setting_subtitle_off">Subtitles off</string>
     <string name="setting_subtitle_on">Subtitles on</string>
     <string name="setting_subtitle_auto">Auto subtitles</string>
+    <string name="setting_value_resume_on">On</string>
+    <string name="setting_value_resume_on_silent">On (no hint)</string>
+    <string name="setting_value_resume_off">Off</string>
     <string name="setting_audio_dolby_atmos">Dolby Atmos</string>
     <string name="setting_audio_hi_res">Hi-Res lossless</string>
     <string name="setting_quality_dolby_vision">Dolby Vision</string>
