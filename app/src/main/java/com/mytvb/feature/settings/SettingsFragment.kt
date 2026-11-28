@@ -350,9 +350,11 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             if (descRes != 0) it.description = getString(descRes)
         }
 
-    /** 构造动作/信息型条目：无存储值，info 直接展示。 */
-    private fun plain(key: String, titleRes: Int, info: String = ""): SettingModel =
-        SettingModel(key, getString(titleRes), info)
+    /** 构造动作/信息型条目：无存储值，info 直接展示；descRes 可选说明小字。 */
+    private fun plain(key: String, titleRes: Int, info: String = "", descRes: Int = 0): SettingModel =
+        SettingModel(key, getString(titleRes), info).also {
+            if (descRes != 0) it.description = getString(descRes)
+        }
 
     /** Fragment 内便捷入口：localizedSettingLabel 是 Context 扩展。 */
     private fun labelOf(stored: String): String =
@@ -404,13 +406,16 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
                 // 动态页左栏 UP 主排序（issue#142）：默认=关注顺序，最常访问=按访问频次
                 stored(KEY_DYNAMIC_UP_SORT, R.string.dynamic_up_sort, "默认"),
                 // 首页页签：显示哪些、什么顺序（历史/稍后观看/收藏固定为候选页签）
+                // issue#159：加小字说明引导发现——隐藏后仍可在「我的」页打开
                 plain(
                     KEY_HOME_TABS,
                     R.string.home_tabs_display,
-                    HomeTabPrefs.summaryText(requireContext())
+                    HomeTabPrefs.summaryText(requireContext()),
+                    descRes = R.string.home_tabs_desc
                 ),
                 // 侧栏「我的」入口开关（issue#147 后续，默认关，保持「我的」入口常隐现状）
-                stored(KEY_ME_ENTRY, R.string.me_entry_visible, "关"),
+                // issue#159：加小字说明与「首页页签」的关系（隐藏页签从「我的」页可达）
+                stored(KEY_ME_ENTRY, R.string.me_entry_visible, "关", descRes = R.string.me_entry_desc),
                 // 打开方式：点卡片直接播放 / 先进详情页
                 stored(KEY_SHOW_VIDEO_DETAIL, R.string.show_video_detail_page, "关"),
                 // 分类页顶部分区 tab 按需显示（issue#117），默认全部
