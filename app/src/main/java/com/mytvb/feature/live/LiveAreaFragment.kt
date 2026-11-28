@@ -78,6 +78,22 @@ class LiveAreaFragment : BaseFragment<FragmentLiveBaseListBinding>(), LiveTabPag
         binding.recyclerView.smoothScrollToPosition(0)
     }
 
+    /**
+     * issue#159：分区宫格为静态数据（无刷新语义），重选页签/菜单键落 LiveTabPage
+     * 默认的 onExplicitRefresh→onReselected；语义=回顶 + 焦点在宫格内时回首格
+     * （对齐「我的」页重选回顶聚焦首项）。
+     */
+    override fun onReselected() {
+        binding.recyclerView.scrollToPosition(0)
+        if (binding.recyclerView.findFocus() != null) {
+            binding.recyclerView.post {
+                if (isAdded && view != null && adapter.itemCount > 0) {
+                    focusPrimaryContent()
+                }
+            }
+        }
+    }
+
     override fun focusPrimaryContent(): Boolean {
         if (!isAdded || view == null || adapter.itemCount == 0) {
             return false

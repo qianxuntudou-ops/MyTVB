@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import androidx.core.os.bundleOf
+import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
 import androidx.lifecycle.lifecycleScope
@@ -29,6 +30,7 @@ import com.mytvb.core.ui.focus.tv.TvListFocusController
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.common.log.PagePerfLogger
 import com.mytvb.core.ui.navigation.navigateBackFromUi
+import com.mytvb.ui.fragment.main.MainNavigationViewModel
 import com.mytvb.core.ui.refresh.SwipeRefreshHelper
 import com.mytvb.core.ui.render.FirstScreenRenderer
 import com.mytvb.core.common.ext.toast
@@ -42,6 +44,7 @@ class LiveListFragment : BaseFragment<FragmentLiveListBinding>(), LiveTabPage {
 
     private val viewModel: LiveListViewModel by viewModel()
     private val sessionGateway: SessionStateRepository by inject()
+    private val mainNavigationViewModel: MainNavigationViewModel by activityViewModels()
     private lateinit var adapter: LiveRoomAdapter
     private var swipeRefreshLayout: androidx.swiperefreshlayout.widget.SwipeRefreshLayout? = null
     private var areaId: Long = 0
@@ -55,6 +58,10 @@ class LiveListFragment : BaseFragment<FragmentLiveListBinding>(), LiveTabPage {
     private var tvFocusController: TvListFocusController? = null
     private var globalFocusLoadMoreListener: ViewTreeObserver.OnGlobalFocusChangeListener? = null
     private var currentOpenStartMs = 0L
+    // issue#159：下拉/菜单键刷新的落地回顶标记（含焦点在列表内时追焦回首格）。
+    // 落地前滚动会被重布局的焦点 anchor 拉回，须在数据落地回调里消费。
+    private var pendingScrollToTopOnData = false
+    private var pendingFocusFirstOnData = false
 
     companion object {
         private const val ARG_AREA_ID = "area_id"
@@ -209,6 +216,22 @@ class LiveListFragment : BaseFragment<FragmentLiveListBinding>(), LiveTabPage {
     }
 
     override fun initObserver() {
+        // issue#159：本页是 openInHostContainer 的 push 页，不在 LiveFragment 的
+        // ViewPager 转发范围内，自行订阅 MENU 键=刷新+回顶（对齐 tab 内页面语义）。
+        // 守卫对齐「我的」列表页：isHidden/isVisible 双查，防 push 后台页被误刷。
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                mainNavigationViewModel.events.collectLatest { event ->
+                    if (isHidden || !isVisible) {
+                        return@collectLatest
+                    }
+                    if (event is MainNavigationViewModel.Event.MenuPressed && !latestLoading) {
+                        reload()
+                    }
+                }
+            }
+        }
+
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.rooms.collectLatest { rawRooms ->
@@ -241,6 +264,7 @@ class LiveListFragment : BaseFragment<FragmentLiveListBinding>(), LiveTabPage {
                                 PagePerfLogger.mark(pageTag(), "adapter_apply", applyStartMs, "items=${adapter.itemCount}")
                                 tvFocusController?.onDataChanged(TvDataChangeReason.REPLACE_PRESERVE_ANCHOR)
                                 currentOpenStartMs = 0L
+                                consumePendingScrollToTopOnData()
                             },
                             onAppendRest = {
                                 tvFocusController?.onDataChanged(TvDataChangeReason.APPEND)
@@ -250,6 +274,7 @@ class LiveListFragment : BaseFragment<FragmentLiveListBinding>(), LiveTabPage {
                         adapter.setData(rooms) {
                             PagePerfLogger.mark(pageTag(), "adapter_apply", applyStartMs, "items=${adapter.itemCount}")
                             tvFocusController?.onDataChanged(TvDataChangeReason.APPEND)
+                            consumePendingScrollToTopOnData()
                         }
                     }
                     if (isFirstPageLoad && rooms.isNotEmpty()) {
@@ -370,8 +395,25 @@ class LiveListFragment : BaseFragment<FragmentLiveListBinding>(), LiveTabPage {
     private fun reload() {
         currentOpenStartMs = PagePerfLogger.now()
         PagePerfLogger.markNow(pageTag(), "reload_start", "hasContent=${adapter.itemCount > 0}")
+        pendingScrollToTopOnData = true
+        pendingFocusFirstOnData = binding.recyclerView.findFocus() != null
         tvFocusController?.clearAnchorForUserRefresh()
         viewModel.startArea(parentAreaId, areaId, preserveExisting = adapter.itemCount > 0)
+    }
+
+    /** issue#159：刷新落地后的回顶+追焦消费（两个 apply 分支共用）。 */
+    private fun consumePendingScrollToTopOnData() {
+        if (!pendingScrollToTopOnData) return
+        pendingScrollToTopOnData = false
+        binding.recyclerView.scrollToPosition(0)
+        if (pendingFocusFirstOnData) {
+            pendingFocusFirstOnData = false
+            binding.recyclerView.post {
+                if (isAdded && view != null && adapter.itemCount > 0) {
+                    focusPrimaryContent()
+                }
+            }
+        }
     }
 
 

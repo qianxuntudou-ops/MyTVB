@@ -46,6 +46,10 @@ class LiveRecommendFragment : BaseFragment<FragmentLiveBaseListBinding>(), LiveT
     private var capturedRoomId: Long? = null
     private var hasLoadedData = false
     private var currentOpenStartMs = 0L
+    // issue#159：菜单键/重选页签刷新的回顶与追焦标记，数据落地（onFirstBatchCommitted）后消费。
+    // 落地前滚动会被 LinearLayoutManager 重布局的焦点 child anchor 拉回，动态页同款时序。
+    private var pendingScrollToTop = false
+    private var pendingFocusFirstItem = false
 
     override fun getViewBinding(
         inflater: LayoutInflater,
@@ -184,6 +188,8 @@ class LiveRecommendFragment : BaseFragment<FragmentLiveBaseListBinding>(), LiveT
         currentOpenStartMs = PagePerfLogger.now()
         PagePerfLogger.markNow("LiveRecommend", "refresh_start", "hasContent=${adapter.itemCount > 0}")
         capturedRoomId = null
+        pendingScrollToTop = true
+        pendingFocusFirstItem = binding.recyclerView.findFocus() != null
         swipeRefreshLayout?.isRefreshing = true
         viewModel.loadData(forceRefresh = true)
     }
@@ -251,6 +257,18 @@ class LiveRecommendFragment : BaseFragment<FragmentLiveBaseListBinding>(), LiveT
                     "sections=${adapter.itemCount}"
                 )
                 currentOpenStartMs = 0L
+                if (pendingScrollToTop) {
+                    pendingScrollToTop = false
+                    binding.recyclerView.scrollToPosition(0)
+                    if (pendingFocusFirstItem) {
+                        pendingFocusFirstItem = false
+                        binding.recyclerView.post {
+                            if (isAdded && view != null && adapter.itemCount > 0) {
+                                focusPrimaryContent()
+                            }
+                        }
+                    }
+                }
             }
         )
     }
