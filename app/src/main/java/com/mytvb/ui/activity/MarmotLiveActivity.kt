@@ -459,8 +459,20 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     /** 原生连续错误计数（1 次重试、2 次回退 WebView；切台/手动刷新清零）。 */
     private var nativeErrorCount = 0
 
-    /** 本次会话内原生是否已被熔断（vdn 失败/连续错误后不再尝试，直至重进页面）。 */
-    private var nativeLiveBrokenForSession = false
+    /** 本次会话内 CCTV（vdn）原生是否已被熔断（解析失败/连续错误后不再尝试，直至重进页面）。 */
+    private var vdnNativeBrokenForSession = false
+
+    /** 本次会话内央视频（CMG）原生是否已被熔断。与 vdn 链路故障域独立、互不连累（issue#160）。 */
+    private var cmgNativeBrokenForSession = false
+
+    /** 按当前频道形态熔断对应链路：tv.cctv.com 频道熔断 vdn，央视频频道熔断 CMG。 */
+    private fun markNativeBrokenForCurrentChannel() {
+        if (extractCctvChannelId(currentVod?.url.orEmpty()) != null) {
+            vdnNativeBrokenForSession = true
+        } else {
+            cmgNativeBrokenForSession = true
+        }
+    }
 
     /** 「CCTV直播原生直拉」开关（默认开；关闭后恒走 WebView 自构 HTML 老路径）。 */
     private val nativeLiveEnabled: Boolean by lazy {
@@ -487,7 +499,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     /** 原生直拉失败回退：熔断本会话原生路径并走 WebView。 */
     private fun fallbackToWebView(channelId: String, reason: String) {
         AppLog.w(TAG, "原生直拉回退 WebView：$reason")
-        nativeLiveBrokenForSession = true
+        vdnNativeBrokenForSession = true
         playCctvViaWebView(channelId)
     }
 
@@ -496,7 +508,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
      * 首帧回调掀盖；12s 无首帧或连续播放错误回退 WebView。
      */
     private fun startNativeLive(channelId: String, quality: com.mytvb.feature.cctv.CctvLiveQuality) {
-        if (nativeLiveBrokenForSession) {
+        if (vdnNativeBrokenForSession) {
             stopNativeLivePlayer()
             playCctvViaWebView(channelId)
             return
@@ -591,7 +603,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
      * 首帧掀盖；超时/连续错误回退整页 WebView（同 CCTV 原生的重试与熔断节奏）。
      */
     private fun startCmgNativeLive(pid: String, cnlid: String) {
-        if (nativeLiveBrokenForSession) {
+        if (cmgNativeBrokenForSession) {
             stopNativeLivePlayer()
             fallbackCurrentToWebView("央视频原生已被熔断")
             return
@@ -673,7 +685,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
      */
     private fun fallbackCurrentToWebView(reason: String) {
         AppLog.w(TAG, "原生直拉回退 WebView：$reason")
-        nativeLiveBrokenForSession = true
+        markNativeBrokenForCurrentChannel()
         val url = currentVod?.url.orEmpty()
         val channelId = extractCctvChannelId(url)
         if (channelId != null) {
@@ -1769,6 +1781,9 @@ $scriptTags
         // 是空操作（原注释「wasm 线程上下文随 Loader 线程结束」是错的——线程退出不会
         // free __thread 指向的堆）。现在由两处覆盖：原生侧 pthread key 析构（加载线程
         // 真退出时自动放）+ 预取器每个任务结束后显式释放。
+        // 签名链 WebView 挂在本 Activity 的 decorView 上，必须随页面销毁并清单例；
+        // 否则下次进入直播页复用已 detach 的 WebView，签名链永远无响应（issue#160）
+        com.mytvb.feature.cctv.cmg.CmgWebSigner.release()
         webEngine?.let { engine ->
             engine.removeJavascriptInterface(jsBridge.bridgeName)
             // loadUrl("about:blank") / stopLoading 已收进 WebEngine.destroy()，且顺序

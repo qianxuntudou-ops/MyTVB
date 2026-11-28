@@ -27,7 +27,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * sites/yangshipin.cn，`NtvYspSigner` JavascriptInterface 桥接到本工程 wasm），
  * Kotlin 侧只负责签名材料计算与结果解析。**只签名不播放**，完成即销毁。
  *
- * 单实例串行复用（主线程创建，挂在宿主 decorView 上）。
+ * 单实例串行复用（主线程创建，挂在宿主 decorView 上）；**生命周期跟随宿主 Activity**，宿主 onDestroy 须调 [release]，否则下次复用的是已 detach 的 WebView，签名链永远无响应（issue#160）。
+ * console 回调按本轮 guid 校验归属，旧页面残留回调不采信。
  */
 class CmgWebSigner private constructor(private val context: android.content.Context) {
 
@@ -46,6 +47,12 @@ class CmgWebSigner private constructor(private val context: android.content.Cont
         fun get(context: android.content.Context): CmgWebSigner =
             instance ?: CmgWebSigner(context).also { instance = it }
 
+        /** 宿主 Activity 销毁时调用（主线程）：销毁 WebView 并清空单例，下次 [get] 重建。 */
+        fun release() {
+            instance?.destroy()
+            instance = null
+        }
+
         /** 模板渲染：live-request.js 的全部占位（静态——Resolver 在 auth 回调里调用）。 */
         fun renderLiveScript(
             context: android.content.Context,
@@ -55,8 +62,8 @@ class CmgWebSigner private constructor(private val context: android.content.Cont
         ): String {
             val template = context.assets.open("cmg/live-request.js").bufferedReader().use { it.readText() }
             return template
-                .replace("{{ERROR_PREFIX}}", jsonQuotedStatic(ERROR_PREFIX))
-                .replace("{{RESULT_PREFIX}}", jsonQuotedStatic(RESULT_PREFIX))
+                .replace("{{ERROR_PREFIX}}", jsonQuotedStatic("$ERROR_PREFIX$guid|"))
+                .replace("{{RESULT_PREFIX}}", jsonQuotedStatic("$RESULT_PREFIX$guid|"))
                 .replace("{{PID}}", jsonQuotedStatic(pid))
                 .replace("{{SERVER_SECONDS}}", serverSeconds.toString())
                 .replace("{{GUID}}", jsonQuotedStatic(guid))
@@ -96,6 +103,14 @@ class CmgWebSigner private constructor(private val context: android.content.Cont
     private var authDone = false
     private val timeoutRunnable = Runnable { finish(null, "签名超时") }
     private val generation = AtomicInteger()
+
+    /** 超时/延时加载一律走主线程 Handler：不能用 view.postDelayed，WebView 随宿主 Activity detach 后会进 RunQueue 永不执行（issue#160）。 */
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** 延迟加载首页（先让 about:blank 完成导航）；执行时校验仍有在途请求，防已取消的旧请求把新请求的页面切走。 */
+    private val loadHomeRunnable = Runnable {
+        if (currentRequest != null) webView?.loadUrl(HOME_URL)
+    }
 
     /** wasm 签名桥（模板内名字固定为 NtvYspSigner，对齐 cjs）。 */
     private inner class SignerBridge {
@@ -155,11 +170,9 @@ class CmgWebSigner private constructor(private val context: android.content.Cont
         view.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(message: android.webkit.ConsoleMessage?): Boolean {
                 val text = message?.message().orEmpty()
-                when {
-                    text.startsWith(AUTH_PREFIX) -> onAuth(text.substring(AUTH_PREFIX.length))
-                    text.startsWith(RESULT_PREFIX) -> onResult(text.substring(RESULT_PREFIX.length))
-                    text.startsWith(ERROR_PREFIX) -> finish(null, "API ${text.substring(ERROR_PREFIX.length).take(80)}")
-                }
+                takeOwnedPayload(text, AUTH_PREFIX)?.let { onAuth(it); return true }
+                takeOwnedPayload(text, RESULT_PREFIX)?.let { onResult(it); return true }
+                takeOwnedPayload(text, ERROR_PREFIX)?.let { finish(null, "API ${it.take(80)}"); return true }
                 return true
             }
         }
@@ -179,15 +192,16 @@ class CmgWebSigner private constructor(private val context: android.content.Cont
         authDone = false
         generation.incrementAndGet()
         seedCookies(request)
-        view.removeCallbacks(timeoutRunnable)
-        view.postDelayed(timeoutRunnable, TIMEOUT_MS)
+        mainHandler.removeCallbacks(timeoutRunnable)
+        mainHandler.postDelayed(timeoutRunnable, TIMEOUT_MS)
         AppLog.i(TAG, "签名链开始 pid=${request.pid} guid=${request.guid}")
         view.loadUrl("about:blank")
-        view.postDelayed({ view.loadUrl(HOME_URL) }, 30L)
+        mainHandler.postDelayed(loadHomeRunnable, 30L)
     }
 
     fun cancel() {
-        webView?.removeCallbacks(timeoutRunnable)
+        mainHandler.removeCallbacks(timeoutRunnable)
+        mainHandler.removeCallbacks(loadHomeRunnable)
         resultSink = null
         currentRequest = null
         webView?.stopLoading()
@@ -201,6 +215,25 @@ class CmgWebSigner private constructor(private val context: android.content.Cont
             view.destroy()
         }
         webView = null
+    }
+
+    /**
+     * console 回调归属校验。模板把本轮请求的 guid 拼在各前缀之后（"前缀 + guid + | + 负载"）：
+     * 换台取消在途签名链时，旧页面卸载会让其挂起的 XHR 以 status=0 回调，若不校验归属，
+     * 会把刚接手的新请求误判为 API auth-http-0 失败并触发回退与熔断（issue#160）。
+     * @return 归属当前在途请求时返回去掉前缀与 guid 的负载；前缀不匹配或归属不符返回 null
+     */
+    private fun takeOwnedPayload(text: String, prefix: String): String? {
+        if (!text.startsWith(prefix)) return null
+        val rest = text.substring(prefix.length)
+        val separator = rest.indexOf('|')
+        if (separator <= 0) return null
+        val ownerGuid = rest.substring(0, separator)
+        if (ownerGuid != currentRequest?.guid) {
+            AppLog.w(TAG, "忽略非当前请求的回调 prefix=${prefix.take(24)} guid=$ownerGuid current=${currentRequest?.guid}")
+            return null
+        }
+        return rest.substring(separator + 1)
     }
 
     private fun onAuth(payload: String) {
@@ -252,8 +285,9 @@ class CmgWebSigner private constructor(private val context: android.content.Cont
     private fun finish(result: Result?, reason: String?) {
         val sink = resultSink ?: return
         resultSink = null
-        webView?.removeCallbacks(timeoutRunnable)
-        webView?.post { webView?.loadUrl("about:blank") }
+        mainHandler.removeCallbacks(timeoutRunnable)
+        val view = webView
+        mainHandler.post { view?.loadUrl("about:blank") }
         currentRequest = null
         if (result != null) {
             AppLog.i(TAG, "签名链成功 url=${result.playUrl.take(90)}")
@@ -282,8 +316,8 @@ class CmgWebSigner private constructor(private val context: android.content.Cont
     private fun renderApiPage(request: Request): String {
         val template = context.assets.open("cmg/api-page.html").bufferedReader().use { it.readText() }
         return template
-            .replace("{{ERROR_PREFIX}}", jsonQuoted(ERROR_PREFIX))
-            .replace("{{AUTH_PREFIX}}", jsonQuoted(AUTH_PREFIX))
+            .replace("{{ERROR_PREFIX}}", jsonQuoted("$ERROR_PREFIX${request.guid}|"))
+            .replace("{{AUTH_PREFIX}}", jsonQuoted("$AUTH_PREFIX${request.guid}|"))
             .replace("{{AUTH_BODY}}", jsonQuoted(request.authBody))
     }
 

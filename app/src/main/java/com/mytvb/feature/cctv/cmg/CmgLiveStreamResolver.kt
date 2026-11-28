@@ -2,6 +2,8 @@ package com.mytvb.feature.cctv.cmg
 
 import com.mytvb.core.common.log.AppLog
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -76,6 +78,7 @@ object CmgLiveStreamResolver {
 
     /**
      * 解析央视频频道直播流。失败抛 [CmgResolveException]。
+     * 超时按解析失败处理（抛 [CmgResolveException]），不再以取消身份泄漏给调用方（issue#160）。
      * @param context 主线程 WebView 需要的 context（Activity）
      * @param pid 频道 livepid（URL ?pid=）
      * @param cnlid 央视频频道号（[CmgChannelCatalog.cnlidOf]）
@@ -115,40 +118,50 @@ object CmgLiveStreamResolver {
             "&rand_str=${urlEncode(authRandom)}&signature=$authSignature"
 
         // ---- WebView 跑三步链（主线程）----
-        val result = withTimeout(TIMEOUT_MS) {
-            withContext(Dispatchers.Main) {
-                suspendCancellableCoroutine { continuation ->
-                    val signer = CmgWebSigner.get(context)
-                    val request = CmgWebSigner.Request(
-                        pid = pid, cnlid = cnlid, defn = quality, guid = guid,
-                        ticketRandom = ticketRandom, authBody = authBody,
-                        buildLiveScript = { serverSeconds, token ->
-                            // auth 响应到达：按服务器秒补算全部时间敏感材料
-                            clockOffsetMs = serverSeconds * 1000L - System.currentTimeMillis()
-                            val requestId = "999999" + randomText(10) + serverSeconds * 1000L
-                            val liveBody = createLiveBody(
-                                pid, cnlid, guid, liveRandom, serverSeconds, quality
-                            )
-                            val sdkInput = createSdkInput(liveBody)
-                            CmgWebSigner.renderLiveScript(
-                                context, pid, guid, ticketRandom,
-                                serverSeconds, token, liveBody, sdkInput, requestId
-                            )
-                        }
-                    )
-                    signer.request(request) { signed, reason ->
-                        if (continuation.isActive) {
-                            if (signed != null) {
-                                continuation.resume(signed)
-                            } else {
-                                continuation.resumeWith(
-                                    Result.failure(CmgResolveException(reason ?: "签名链失败"))
+        // result 须显式标注类型：try/catch（catch 以 throw 收尾）无标注时推断器会把
+        // suspendCancellableCoroutine 的泛型参数钉成 Nothing（issue#160 修改时实证）
+        val result: CmgWebSigner.Result = try {
+            withTimeout(TIMEOUT_MS) {
+                withContext(Dispatchers.Main) {
+                    suspendCancellableCoroutine { continuation ->
+                        val signer = CmgWebSigner.get(context)
+                        val request = CmgWebSigner.Request(
+                            pid = pid, cnlid = cnlid, defn = quality, guid = guid,
+                            ticketRandom = ticketRandom, authBody = authBody,
+                            buildLiveScript = { serverSeconds, token ->
+                                // auth 响应到达：按服务器秒补算全部时间敏感材料
+                                clockOffsetMs = serverSeconds * 1000L - System.currentTimeMillis()
+                                val requestId = "999999" + randomText(10) + serverSeconds * 1000L
+                                val liveBody = createLiveBody(
+                                    pid, cnlid, guid, liveRandom, serverSeconds, quality
                                 )
+                                val sdkInput = createSdkInput(liveBody)
+                                CmgWebSigner.renderLiveScript(
+                                    context, pid, guid, ticketRandom,
+                                    serverSeconds, token, liveBody, sdkInput, requestId
+                                )
+                            }
+                        )
+                        signer.request(request) { signed, reason ->
+                            if (continuation.isActive) {
+                                if (signed != null) {
+                                    continuation.resume(signed)
+                                } else {
+                                    continuation.resumeWith(
+                                        Result.failure(CmgResolveException(reason ?: "签名链失败"))
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
+        } catch (e: TimeoutCancellationException) {
+            // 只转换「本层超时」：withTimeout 超时只取消其内部子作用域，当前协程仍活跃；
+            // 外部取消（换台/退出时 nativeLiveJob.cancel）时当前协程已不活跃，须原样抛出、不得回退
+            ensureActive()
+            AppLog.w(TAG, "CMG 签名链超时 pid=$pid ${TIMEOUT_MS}ms")
+            throw CmgResolveException("签名超时")
         }
 
         val stream = buildResult(result.playUrl)
