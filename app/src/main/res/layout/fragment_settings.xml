@@ -29,8 +29,23 @@
         android:textSize="@dimen/px40"
         android:textStyle="bold"
         app:layout_constraintBottom_toBottomOf="@id/button_back"
-        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintEnd_toStartOf="@id/text_clock"
         app:layout_constraintStart_toEndOf="@id/button_back"
+        app:layout_constraintTop_toTopOf="@id/button_back" />
+
+    <!-- 顶栏右上角时间显示（issue#159 建议）：纯显示，不参与焦点链；标题长时让位 -->
+    <TextClock
+        android:id="@+id/text_clock"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="@dimen/px30"
+        android:format12Hour="h:mm a"
+        android:format24Hour="HH:mm"
+        android:textColor="?android:attr/textColorPrimary"
+        android:textSize="@dimen/px40"
+        android:textStyle="bold"
+        app:layout_constraintBottom_toBottomOf="@id/button_back"
+        app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="@id/button_back" />
 
     <androidx.constraintlayout.widget.ConstraintLayout
