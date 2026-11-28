@@ -10,6 +10,10 @@ import androidx.appcompat.widget.AppCompatTextView
  * 逐行上滚循环（停 1.8s → 滚一行 → 到底停 1.8s → 回顶），对齐主页视频卡片
  * 「双行显示 + 标题滚动」的阅读体验。原生 marquee 只支持单行，故自管 scrollY。
  * 字号由布局决定（选集列表保持 px30 不缩，避免一屏条数变少）。
+ *
+ * XML 使用注意（issue#159）：不得带 android:ellipsize——ellipsize 会把 layout
+ * 截断到 maxLines，getLineCount() 恒等于 maxLines，lineCount<=maxLines 滚动判定
+ * 永真，滚动永不启动。截断显示由 maxLines 硬裁负责，滚动即全文阅读入口。
  */
 class TwoLineScrollTextView @JvmOverloads constructor(
     context: Context,

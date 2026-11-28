@@ -20,7 +20,6 @@
     <com.mytvb.core.ui.view.TwoLineScrollTextView
         android:textSize="@dimen/px30"
         android:textColor="?android:attr/textColorPrimary"
-        android:ellipsize="end"
         android:id="@+id/text_title"
         android:layout_width="0dp"
         android:layout_height="wrap_content"

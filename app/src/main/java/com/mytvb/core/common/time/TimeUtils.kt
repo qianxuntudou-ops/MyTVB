@@ -92,7 +92,7 @@ object TimeUtils {
         }
         val targetDate = Date(timestamp * 1000)
         val nowDate = Date()
-        val diffDays = ((nowDate.time - targetDate.time) / 1000L) / 86400L
+        val diffDays = calendarDayDiff(targetDate, nowDate)
         return when (diffDays) {
             0L -> "今天 ${historyTimeFormat.format(targetDate)}"
             1L -> "昨天 ${historyTimeFormat.format(targetDate)}"
@@ -114,7 +114,7 @@ object TimeUtils {
         }
         val targetDate = Date(timestamp * 1000)
         val nowDate = Date()
-        val diffDays = ((nowDate.time - targetDate.time) / 1000L) / 86400L
+        val diffDays = calendarDayDiff(targetDate, nowDate)
         return when (diffDays) {
             0L -> context.getString(R.string.core_time_today_time_format, historyTimeFormat.format(targetDate))
             1L -> context.getString(R.string.core_time_yesterday_time_format, historyTimeFormat.format(targetDate))
@@ -127,6 +127,19 @@ object TimeUtils {
                 }
             }
         }
+    }
+
+    /**
+     * 本地日历日差（to 相对 from 的日历日期差，天数按自然日）。issue#159：
+     * 历史「今天/昨天/前天」按 24 小时整除会把昨晚播今天看（差值<24h）判成"今天"，
+     * 整体晚一天；改按日历日期差后与官方语义一致。
+     */
+    private fun calendarDayDiff(from: Date, to: Date): Long {
+        val a = Calendar.getInstance().apply { time = from }
+        val b = Calendar.getInstance().apply { time = to }
+        val aDay = a.get(Calendar.ERA) * 10_000_000L + a.get(Calendar.YEAR) * 10_000L + a.get(Calendar.DAY_OF_YEAR)
+        val bDay = b.get(Calendar.ERA) * 10_000_000L + b.get(Calendar.YEAR) * 10_000L + b.get(Calendar.DAY_OF_YEAR)
+        return bDay - aDay
     }
 
     private fun isSameYear(first: Date, second: Date): Boolean {
