@@ -63,8 +63,13 @@ data class SeriesModel(
     }
 
     companion object {
-        /** progress 原文（服务端下发）：「看到第201集 08:12」→ 集数前缀 + 当前时长 */
-        private val PROGRESS_PATTERN = Regex("^(.*\\d[集话])\\s+(\\d{1,3}(:\\d{2}){1,2})$")
+        /**
+         * progress 原文（服务端下发）：「看到第201集 08:12」→ 集数前缀 + 当前时长。
+         * 集数前缀可能是中文数字（issue#159 实测：影视「我的追剧」下发「看到第二集 5:57」），
+         * 原 `.*\d[集话]` 只认阿拉伯数字致中文数字形态换算失败回退原文（不显示百分比）。
+         */
+        private val PROGRESS_PATTERN =
+            Regex("^(.*?(?:\\d|[一二三四五六七八九十百千零两]+)[集话])\\s+(\\d{1,3}(:\\d{2}){1,2})$")
 
         private fun parseClockToSeconds(clock: String): Long? {
             val parts = clock.split(":").mapNotNull { it.toLongOrNull() }
