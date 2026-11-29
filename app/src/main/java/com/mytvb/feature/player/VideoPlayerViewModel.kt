@@ -2588,6 +2588,8 @@ class VideoPlayerViewModel(
 
         val episodeItems = episodeCatalogBuilder.buildUgcEpisodes(detail)
         _episodes.value = episodeItems
+        // 目录标题诊断（issue#159 合集编辑标题 vs 投稿原标题）
+        AppLog.i(TAG, "episode_catalog ugc count=${episodeItems.size} titles=${episodeItems.take(4).joinToString("|") { it.title }}")
 
         // 分P/合集 选择：优先按 cid 精确匹配；cid 未指定（搜索/收藏夹等稿件级入口）时，
         // 先按 bvid/aid 把「点击的那个稿件」定位进合集目录——合集场景点谁播谁。

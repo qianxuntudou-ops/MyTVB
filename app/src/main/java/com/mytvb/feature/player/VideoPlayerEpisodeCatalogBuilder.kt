@@ -235,12 +235,16 @@ class VideoPlayerEpisodeCatalogBuilder(
         )
         val archiveAid = firstOrNull { it.displayAid > 0L }?.displayAid ?: 0L
         val archiveBvid = firstOrNull { it.displayBvid.isNotBlank() }?.displayBvid.orEmpty()
-        // 当前稿件优先用详情页 View.title 校正（恒为渲染后的成品标题），其余候选过滤占位符模板。
-        val archiveTitle = currentArchiveTitle
-            ?.takeIf { currentBvid.isNotBlank() && archiveBvid == currentBvid }
-            ?: asSequence().mapNotNull { it.arc?.title?.let(::cleanArchiveTitle) }.firstOrNull()
-            ?: asSequence().mapNotNull { cleanArchiveTitle(it.title) }.firstOrNull()
-            ?: candidatePages.firstOrNull()?.part?.let(::cleanArchiveTitle)
+        // 合集上下文里 B 站把 ep.title 与 arc.title 都替换成 UP 二次编辑的合集标题
+        // （issue#159 实测 BV1E11xzqEQu：view.title=投稿原标题全文，ep/arc.title=「韩国妹子上海」），
+        // 合集列表应对齐官方显示编辑标题，故不再用 view.title 顶替当前稿件；
+        // view.title 降为链尾兜底——仅当前稿件且全部候选是占位符模板/空白时启用
+        // （投稿工具 {{title}} 模板串修复的保底，非当前稿件不可借用别家的 view.title）。
+        val archiveTitle =
+            asSequence().mapNotNull { it.arc?.title?.let(::cleanArchiveTitle) }.firstOrNull()
+                ?: asSequence().mapNotNull { cleanArchiveTitle(it.title) }.firstOrNull()
+                ?: candidatePages.firstOrNull()?.part?.let(::cleanArchiveTitle)
+                ?: currentArchiveTitle?.takeIf { currentBvid.isNotBlank() && archiveBvid == currentBvid }
         val archiveCover = firstOrNull { it.displayCover.isNotBlank() }?.displayCover.orEmpty()
         val archiveCid = firstOrNull { it.displayCid > 0L }?.displayCid ?: representative.displayCid
         val archivePubDate = asSequence()
