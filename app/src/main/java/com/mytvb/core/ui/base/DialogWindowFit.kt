@@ -69,6 +69,26 @@ object DialogWindowFit {
     /** 自绘遮罩色：60% 黑，等效系统默认 dimAmount(0.6)。 */
     private const val DIM_BACKGROUND = 0x99000000.toInt()
 
+    /** 浅色主题下的自绘遮罩：黑 32%（Material scrim on light），深黑罩在白底上观感突兀（issue#161）。 */
+    private const val DIM_BACKGROUND_LIGHT_THEME = 0x52000000.toInt()
+
+    /**
+     * 遮罩色随主题深浅（issue#161：白主题下弹窗四周恒黑被报告为「修改项底色不跟随主题」）。
+     * 解析宿主主题 backgroundColor 亮度判定深浅；解析失败/透明（经典主题）回落深色遮罩。
+     */
+    private fun resolveDimBackground(context: Context): Int {
+        val tv = android.util.TypedValue()
+        if (context.theme.resolveAttribute(com.mytvb.R.attr.backgroundColor, tv, true)) {
+            val bg = tv.data and 0xFFFFFF
+            val luminance =
+                (0.299 * (bg shr 16 and 0xFF) + 0.587 * (bg shr 8 and 0xFF) + 0.114 * (bg and 0xFF)) / 255.0
+            if (luminance > 0.5) {
+                return DIM_BACKGROUND_LIGHT_THEME
+            }
+        }
+        return DIM_BACKGROUND
+    }
+
     /**
      * 宿主全屏开关镜像（默认开=沉浸），由 BaseActivity.applyFullscreenMode
      * 随设置项同步。用户显式关掉全屏时弹窗跟随显示系统栏，不强行 hide。
@@ -208,7 +228,7 @@ object DialogWindowFit {
         // 遮罩由容器自绘（blbl PopupHost 同款）而非系统 FLAG_DIM_BEHIND：
         // fill 窗口下系统 dim 的实际效果在不同系统上不一致（Android 15 实测
         // 不可感知），自绘保证任何载体下视觉恒定；clear 防止与系统 dim 叠加过暗。
-        container.setBackgroundColor(DIM_BACKGROUND)
+        container.setBackgroundColor(resolveDimBackground(context))
         dialog.window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         container.addView(
             content,
