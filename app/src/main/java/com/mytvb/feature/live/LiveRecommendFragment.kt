@@ -262,9 +262,15 @@ class LiveRecommendFragment : BaseFragment<FragmentLiveBaseListBinding>(), LiveT
                     binding.recyclerView.scrollToPosition(0)
                     if (pendingFocusFirstItem) {
                         pendingFocusFirstItem = false
+                        // 双段 post：等 scrollToPosition(0) 的回顶 layout 落定再追焦，
+                        // 否则 firstVisible 语义会聚到回顶前的旧行（分区宫格实测踩中）
                         binding.recyclerView.post {
-                            if (isAdded && view != null && adapter.itemCount > 0) {
-                                focusPrimaryContent()
+                            if (!isAdded || view == null || adapter.itemCount <= 0) return@post
+                            binding.recyclerView.scrollToPosition(0)
+                            binding.recyclerView.post {
+                                if (isAdded && view != null && adapter.itemCount > 0) {
+                                    focusPrimaryContent()
+                                }
                             }
                         }
                     }
