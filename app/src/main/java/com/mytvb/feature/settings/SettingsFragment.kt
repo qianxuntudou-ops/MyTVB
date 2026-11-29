@@ -56,6 +56,7 @@ import com.mytvb.core.ui.base.UiScale
 import com.mytvb.core.ui.decoration.LinearSpacingItemDecoration
 import com.mytvb.core.ui.decoration.SettingGroupSpacingDecoration
 import com.mytvb.core.ui.focus.EdgeTabSwitch
+import com.mytvb.core.ui.focus.FocusAutoSwitch
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.common.cache.FileCacheManager
 import com.mytvb.core.common.settings.AppSettingsDataStore
@@ -128,6 +129,8 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         private const val KEY_HOME_TABS = "action_home_tabs"
         // 与 EdgeTabSwitch 同键（存储值"开/关"），默认开：卡片左右移到列表边缘切换顶部 tab
         private const val KEY_EDGE_TAB_SWITCH = EdgeTabSwitch.KEY
+        // 与 FocusAutoSwitch 同键（存储值"开/关"），默认关：焦点移到侧栏/页签/设置分类上停留即切换（issue#161）
+        private const val KEY_FOCUS_AUTO_SWITCH = FocusAutoSwitch.KEY
         // 与 ExitDoubleConfirm.KEY 同键（存储值"开/关"），默认开：双击 BACK 才退出播放/应用。
         private const val KEY_EXIT_DOUBLE_CONFIRM = ExitDoubleConfirm.KEY
         // 自定义播放快捷键（issue#116）：动作型条目（非 DataStore 开关），显示值=已绑定数
@@ -374,6 +377,8 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             )),
             SettingGroup(R.string.setting_group_interact, listOf(
                 stored(KEY_EDGE_TAB_SWITCH, R.string.edge_tab_switch, "关"),
+                // 焦点自动切换（issue#161）：开=焦点移到侧栏/首页页签/设置分类上停留即切页（默认关）
+                stored(KEY_FOCUS_AUTO_SWITCH, R.string.focus_auto_switch, "关", R.string.focus_auto_switch_desc),
                 // 退出二次确认（issue#118）：开=双击 BACK 才退出播放页/应用（默认）；关=单次直接退
                 stored(KEY_EXIT_DOUBLE_CONFIRM, R.string.exit_double_confirm, "开"),
                 stored(KEY_GIVE_COIN_NUMBER, R.string.give_coin_number, "2"),
@@ -739,8 +744,33 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
                     event.action == KeyEvent.ACTION_DOWN &&
                     focusFirstSettingItem()
             }
+            // 「焦点自动切换」（issue#161）：焦点移到左侧分类上停留即切右侧列表并聚焦第一项。
+            // 失焦（含 RIGHT 进右侧）时作废挂起，避免切页追着已离开的焦点跑
+            categoryButtonOf(category).setOnFocusChangeListener { _, hasFocus ->
+                if (!hasFocus) {
+                    categoryAutoSwitchToken++
+                    return@setOnFocusChangeListener
+                }
+                if (!FocusAutoSwitch.enabled(appSettings)) return@setOnFocusChangeListener
+                if (category == currentCategory) return@setOnFocusChangeListener
+                val token = ++categoryAutoSwitchToken
+                view?.postDelayed({
+                    if (token != categoryAutoSwitchToken) return@postDelayed
+                    if (!isAdded) return@postDelayed
+                    // onListSettled：列表 diff 落地后才聚焦第一项——立即聚焦会落在
+                    // 尚未刷新的旧列表行上（animate 路径 90ms 动画 withEndAction 才 setData）
+                    showCategory(category, onListSettled = {
+                        if (token == categoryAutoSwitchToken && isAdded) {
+                            focusFirstSettingItem()
+                        }
+                    })
+                }, FocusAutoSwitch.DWELL_DELAY_MS)
+            }
         }
     }
+
+    /** 「焦点自动切换」分类按钮防抖 token：新焦点事件/失焦时递增作废挂起。 */
+    private var categoryAutoSwitchToken = 0
 
     /** 分类下标 → 左侧分类按钮（列表只有这一组按钮，顺序与分类一一对应）。 */
     private fun categoryButtonOf(category: Int): View = when (category) {
@@ -815,14 +845,14 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         return false
     }
 
-    private fun showCategory(category: Int) {
+    private fun showCategory(category: Int, onListSettled: (() -> Unit)? = null) {
         if (currentCategory == category) {
             return
         }
         val animate = currentCategory != -1
         currentCategory = category
         updateCategorySelection(category)
-        showListCategory(groupsOf(category), animate)
+        showListCategory(groupsOf(category), animate, onListSettled)
     }
 
     private fun updateCategorySelection(category: Int) {
@@ -877,6 +907,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
                 (activity as? MainActivity)?.applyLiveEntryVisibility()
             }
             KEY_EDGE_TAB_SWITCH -> toggle(key)
+            KEY_FOCUS_AUTO_SWITCH -> toggle(key)
             KEY_EXIT_DOUBLE_CONFIRM -> toggle(key)
             KEY_PLAYER_SHORTCUTS -> ShortcutManageDialog(requireContext()) {
                 updateInfo(KEY_PLAYER_SHORTCUTS, shortcutCountLabel())
@@ -1553,6 +1584,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         // 动态页 UP 主排序（issue#142）：恢复显示已存值（默认/最常访问）
         applyStored(KEY_DYNAMIC_UP_SORT)
         applyStored(KEY_EDGE_TAB_SWITCH)
+        applyStored(KEY_FOCUS_AUTO_SWITCH)
         applyStored(KEY_EXIT_DOUBLE_CONFIRM)
         applyStored(KEY_CCTV_LIVE_ENTRY)
         applyStored(KEY_CCTV_NATIVE_LIVE)
@@ -2040,9 +2072,9 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         dialog.show()
     }
 
-    private fun showListCategory(groups: List<SettingGroup>, animate: Boolean) {
+    private fun showListCategory(groups: List<SettingGroup>, animate: Boolean, onSettled: (() -> Unit)? = null) {
         swapPanels(animate = animate)
-        updateSettingsList(buildRows(groups), animate)
+        updateSettingsList(buildRows(groups), animate, onSettled)
     }
 
     private fun swapPanels(animate: Boolean) {
@@ -2068,7 +2100,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             .start()
     }
 
-    private fun updateSettingsList(rows: List<SettingRow>, animate: Boolean) {
+    private fun updateSettingsList(rows: List<SettingRow>, animate: Boolean, onSettled: (() -> Unit)? = null) {
         val recyclerView = binding.recyclerViewSetting
         val switchVersion = ++categorySwitchVersion
         recyclerView.animate().cancel()
@@ -2077,6 +2109,8 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             recyclerView.alpha = 1f
             recyclerView.translationY = 0f
             recyclerView.scrollToPosition(0)
+            // post 到下一帧：setData 后布局完成再回调，调用方才能可靠落焦新列表
+            onSettled?.let { recyclerView.post(it) }
             return
         }
         val offset = resources.getDimension(R.dimen.px8)
@@ -2095,6 +2129,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
                     .translationY(0f)
                     .setDuration(140L)
                     .start()
+                onSettled?.let { recyclerView.post(it) }
             }
             .start()
     }

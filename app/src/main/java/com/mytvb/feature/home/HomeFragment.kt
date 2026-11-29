@@ -93,7 +93,9 @@ class HomeFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler, Secon
                 // 重选当前 tab = 刷新（v2.0.9 行为，对齐 blbl refreshCurrentPageFromTabReselect；
                 // feed 页 refresh 自带刷新后回顶，"没看完的视频"顾虑在 blbl 同语义下未成立）
                 (adapter.getCurrentFragment(index) as? HomeTabPage)?.refresh()
-            }
+            },
+            // 焦点移到页签上停留即切页（issue#161，开关控制，扩展内防抖）
+            autoSwitchOnFocus = true
         )
 
         tabSelectedListener = object : TabLayout.OnTabSelectedListener {

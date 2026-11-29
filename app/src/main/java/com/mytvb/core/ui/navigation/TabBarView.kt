@@ -13,6 +13,7 @@ import com.mytvb.R
 import com.mytvb.core.ui.image.AvatarBadgeView
 import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.core.ui.focus.SpatialFocusNavigator
+import com.mytvb.core.ui.focus.FocusAutoSwitch
 
 class TabBarView @JvmOverloads constructor(
     context: Context,
@@ -36,6 +37,12 @@ class TabBarView @JvmOverloads constructor(
     private val searchIndex: Int get() = tabButtons.indexOf(buttonSearch)
     private var currentSelectedIndex = -1
     private var onTabClickListener: OnTabClickListener? = null
+
+    // 「焦点自动切换」（issue#161）：记录上一个获得焦点的侧栏按钮，用于区分
+    // 「侧栏内按键导航」（触发自动切换）与「程序化落焦」（首次启动/从内容区或
+    // 二级页返回侧栏的焦点恢复，不触发——回侧栏落的就是当前页按钮，避免误切/重开页面）
+    private var lastFocusedAutoSwitchButton: Int? = null
+    private var autoSwitchToken = 0
 
     private val selectedColor: Int
     private val normalColor: Int
@@ -117,6 +124,21 @@ class TabBarView @JvmOverloads constructor(
             button.setOnClickListener {
                 selectTab(index)
             }
+            button.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) {
+                    val previousFocused = lastFocusedAutoSwitchButton
+                    lastFocusedAutoSwitchButton = index
+                    if (previousFocused == null) return@setOnFocusChangeListener
+                    if (!FocusAutoSwitch.enabled()) return@setOnFocusChangeListener
+                    // 全屏/弹层类入口路过不自动触发（issue#161：容易误开，保留按确认键）
+                    if (button === buttonCctvLive || button === buttonMe) return@setOnFocusChangeListener
+                    if (index == currentSelectedIndex) return@setOnFocusChangeListener
+                    scheduleAutoSwitch(index)
+                } else {
+                    // 焦点离开侧栏（含 RIGHT 进内容区）：作废挂起的自动切换
+                    autoSwitchToken++
+                }
+            }
             button.setOnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) {
                     return@setOnKeyListener false
@@ -165,6 +187,22 @@ class TabBarView @JvmOverloads constructor(
                 else -> false
             }
         }
+    }
+
+    /**
+     * 焦点停留 [FocusAutoSwitch.DWELL_DELAY_MS] 后才真正切页：token 在新的焦点事件/
+     * 失焦时递增作废旧挂起，按住方向键连发划过不会连续切页（issue#161）。
+     */
+    private fun scheduleAutoSwitch(index: Int) {
+        val token = ++autoSwitchToken
+        postDelayed({
+            if (token != autoSwitchToken) return@postDelayed
+            com.mytvb.core.common.log.AppLog.d(
+                "FocusTrace",
+                "autoSwitch trigger index=$index"
+            )
+            selectTab(index)
+        }, FocusAutoSwitch.DWELL_DELAY_MS)
     }
 
     fun selectTab(index: Int) {

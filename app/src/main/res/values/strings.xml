@@ -367,6 +367,8 @@
     <string name="home_tabs_keep_one">至少保留一个页签</string>
     <string name="home_tabs_summary">显示 %1$d/%2$d</string>
     <string name="edge_tab_switch">卡片边缘切换标签</string>
+    <string name="focus_auto_switch">焦点自动切换</string>
+    <string name="focus_auto_switch_desc">开启后焦点移到侧栏按钮、首页页签或设置分类上稍作停留即切换到对应内容，无需按确认键；CCTV直播与我的仍按确认键进入</string>
     <string name="exit_double_confirm">退出二次确认</string>
     <string name="cctv_live">CCTV直播</string>
     <string name="cctv_native_live">直播极速模式</string>

@@ -15,6 +15,7 @@ import androidx.viewpager.widget.ViewPager
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.tabs.TabLayout
 import com.mytvb.R
+import com.mytvb.core.ui.focus.FocusAutoSwitch
 
 private const val TAB_DIRECT_SWITCH_OUT_DURATION_MS = 120L
 private const val TAB_DIRECT_SWITCH_IN_DURATION_MS = 150L
@@ -29,9 +30,14 @@ fun TabLayout.enableTouchNavigation(
     onNavigateUp: (() -> Boolean)? = null,
     onNavigateLeft: (() -> Boolean)? = null,
     onNavigateRight: (() -> Boolean)? = null,
-    onTabReselected: ((index: Int) -> Unit)? = null
+    onTabReselected: ((index: Int) -> Unit)? = null,
+    autoSwitchOnFocus: Boolean = false
 ) {
     viewPager.isUserInputEnabled = true
+    // 「焦点自动切换」防抖 token（issue#161）：必须放在本函数作用域而非
+    // installTabNavigation 内——install 幂等重装会重建闭包变量，挂起的
+    // postDelayed 捕获旧 token 就永远作废不了
+    var autoSwitchToken = 0
     // 立即装一遍（tab 已填充时生效）+ post 补装（mediator 异步填充）+ layout 时重装：
     // mediator 在数据集变化（如分类页设置改动后 refreshVisibleCategories → notifyDataSetChanged）
     // 会 removeAllTabs+addTab 重建 TabView（tabViewPool 还会复用旧实例），单次绑定会丢/错位
@@ -44,7 +50,24 @@ fun TabLayout.enableTouchNavigation(
             onNavigateUp = onNavigateUp,
             onNavigateLeft = onNavigateLeft,
             onNavigateRight = onNavigateRight,
-            onTabReselected = onTabReselected
+            onTabReselected = onTabReselected,
+            onAutoSwitchFocused = if (autoSwitchOnFocus) {
+                { index ->
+                    if (FocusAutoSwitch.enabled()) {
+                        val token = ++autoSwitchToken
+                        postDelayed({
+                            if (token != autoSwitchToken) return@postDelayed
+                            if (!isAttachedToWindow) return@postDelayed
+                            if (viewPager.currentItem != index) {
+                                viewPager.setCurrentItemFromTab(
+                                    item = index,
+                                    smoothScroll = smoothScrollOnSelection
+                                )
+                            }
+                        }, FocusAutoSwitch.DWELL_DELAY_MS)
+                    }
+                }
+            } else null
         )
     }
     install()
@@ -66,7 +89,8 @@ private fun TabLayout.installTabNavigation(
     onNavigateUp: (() -> Boolean)?,
     onNavigateLeft: (() -> Boolean)?,
     onNavigateRight: (() -> Boolean)?,
-    onTabReselected: ((index: Int) -> Unit)?
+    onTabReselected: ((index: Int) -> Unit)?,
+    onAutoSwitchFocused: ((index: Int) -> Unit)? = null
 ) {
     val tabStrip = getChildAt(0) as? ViewGroup ?: return
     if (tabStrip.childCount == 0) return
@@ -78,7 +102,7 @@ private fun TabLayout.installTabNavigation(
         applyTabBackground(tabView)
         bindTabTouchTextColor(tabView)
         if (!tabFocusable) continue
-        bindTabFocusTextColor(tabView, revealOnFocus = true)
+        bindTabFocusTextColor(tabView, revealOnFocus = true, onFocused = onAutoSwitchFocused)
         tabView.setOnKeyListener { v, keyCode, event ->
             if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
             val index = tabStrip.indexOfChild(v)
@@ -354,11 +378,20 @@ private fun applyTabBackground(tabView: View) {
  * 颜色全部取自 tabTextColors（含 tabSelectedTextColor 合入后的 selected 态），不硬编码。
  * revealOnFocus=true 时获焦额外滚进视口（scrollable tab 栏超一屏的场景，见 revealTabInViewport）。
  */
-private fun TabLayout.bindTabFocusTextColor(tabView: View, revealOnFocus: Boolean = false) {
+private fun TabLayout.bindTabFocusTextColor(
+    tabView: View,
+    revealOnFocus: Boolean = false,
+    onFocused: ((index: Int) -> Unit)? = null
+) {
     tabView.setOnFocusChangeListener { _, hasFocus ->
         applyTabTextColor(tabView, hasFocus)
         if (hasFocus && revealOnFocus) {
             revealTabInViewport(tabView)
+        }
+        if (hasFocus && onFocused != null) {
+            // index 经 indexOfChild 动态求取（tab 重建复用旧 TabView 时捕获的 index 会错位）
+            val index = (tabView.parent as? ViewGroup)?.indexOfChild(tabView) ?: -1
+            if (index >= 0) onFocused(index)
         }
     }
     if (tabView.hasFocus()) {
