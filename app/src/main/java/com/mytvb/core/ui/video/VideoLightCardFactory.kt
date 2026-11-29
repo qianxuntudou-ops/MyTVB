@@ -669,6 +669,16 @@ internal fun resolveThemedTextColor(context: Context, attr: Int, fallback: Int):
     return if (value.resourceId != 0) ContextCompat.getColor(context, value.resourceId) else value.data
 }
 
+/** 主题是否浅色（backgroundColor 亮度 >0.5）；解析失败/透明（经典主题）按深色处理。 */
+internal fun isLightTheme(context: Context): Boolean {
+    val value = TypedValue()
+    if (!context.theme.resolveAttribute(com.mytvb.R.attr.backgroundColor, value, true)) return false
+    val bg = value.data and 0xFFFFFF
+    val luminance =
+        (0.299 * (bg shr 16 and 0xFF) + 0.587 * (bg shr 8 and 0xFF) + 0.114 * (bg and 0xFF)) / 255.0
+    return luminance > 0.5
+}
+
 class VideoCardTextLayerView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
@@ -682,6 +692,7 @@ class VideoCardTextLayerView @JvmOverloads constructor(
         resolveThemedTextColor(context, android.R.attr.textColorSecondary, fallback = 0xFFCCCCCC.toInt())
     // 聚焦卡整卡铺 ?attr/colorControlHighlight 彩色底，文字恒白保证对比（对齐主钮白字惯例）
     private val focusedTextColor = 0xFFFFFFFF.toInt()
+    private val lightTheme = isLightTheme(context)
     private var assets = TextLayerAssets.get(context, metrics, ownerTextColor)
     private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = defaultTitleColor
@@ -928,9 +939,11 @@ class VideoCardTextLayerView @JvmOverloads constructor(
         val focused = isFocusOnThisCard(rootView.findFocus())
         val nextTitle = if (focused) focusedTextColor else titleColor
         val nextOwner = if (focused) focusedTextColor else ownerTextColor
-        // UP行标签（推荐理由/已关注）同切：粉底上橙字不可读，聚焦=白字+暗胶囊底
-        val nextBadgeText = if (focused) focusedTextColor else badgeAccentColor
-        val nextBadgeFill = if (focused) badgeFillColorFocused else badgeFillColorNormal
+        // UP行标签（推荐理由/已关注）仅浅色主题聚焦时切换：亮/粉底上橙字不可读（白主题实测）→
+        // 白字+暗胶囊底；深色主题聚焦底上橙字本就可读（用户实测），保持原色不变（issue#161 追加）
+        val badgeNeedsFocusSwap = focused && lightTheme
+        val nextBadgeText = if (badgeNeedsFocusSwap) focusedTextColor else badgeAccentColor
+        val nextBadgeFill = if (badgeNeedsFocusSwap) badgeFillColorFocused else badgeFillColorNormal
         if (titlePaint.color != nextTitle || ownerPaint.color != nextOwner ||
             badgeTextPaint.color != nextBadgeText || badgeFillPaint.color != nextBadgeFill
         ) {
