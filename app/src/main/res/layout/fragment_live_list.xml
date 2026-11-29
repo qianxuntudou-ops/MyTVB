@@ -34,7 +34,8 @@
         app:layout_constraintStart_toEndOf="@id/button_back"
         app:layout_constraintTop_toTopOf="@id/button_back" />
 
-    <androidx.recyclerview.widget.RecyclerView
+    <!-- ClampRecyclerView：列表底部 DOWN 焦点逃逸钳制（issue#159），UP/LEFT/RIGHT 放行 -->
+    <com.mytvb.core.ui.focus.tv.ClampRecyclerView
         android:id="@+id/recycler_view"
         android:focusable="false"
         android:layout_width="0dp"

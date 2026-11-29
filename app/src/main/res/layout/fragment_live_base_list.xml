@@ -4,7 +4,8 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <androidx.recyclerview.widget.RecyclerView
+    <!-- ClampRecyclerView：列表底部 DOWN 焦点逃逸钳制（issue#159），UP/LEFT/RIGHT 放行 -->
+    <com.mytvb.core.ui.focus.tv.ClampRecyclerView
         android:id="@+id/recyclerView"
         android:paddingLeft="@dimen/px10"
         android:paddingTop="@dimen/px10"
