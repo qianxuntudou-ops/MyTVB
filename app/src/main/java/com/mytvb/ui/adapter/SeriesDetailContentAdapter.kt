@@ -31,6 +31,7 @@ import com.mytvb.model.series.EpisodesDetailModel
 import com.mytvb.model.series.SectionModel
 import com.mytvb.model.series.SeriesModel
 import com.mytvb.model.video.VideoModel
+import com.mytvb.core.common.settings.EpisodeOrderPrefs
 import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.core.common.format.NumberUtils
 import com.mytvb.core.ui.system.ScreenUtils
@@ -55,7 +56,8 @@ class SeriesDetailContentAdapter(
 
         data class Episodes(
             val items: List<EpisodeModel>,
-            val currentEpId: Long = 0L
+            val currentEpId: Long = 0L,
+            val seasonId: Long = 0L
         ) : Row
 
         data class Section(
@@ -161,7 +163,7 @@ class SeriesDetailContentAdapter(
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val row = getItem(position)) {
             is Row.Header -> (holder as HeaderViewHolder).bind(row.detail, row.followed)
-            is Row.Episodes -> (holder as EpisodeLaneViewHolder).bind(row.items, row.currentEpId)
+            is Row.Episodes -> (holder as EpisodeLaneViewHolder).bind(row.items, row.currentEpId, row.seasonId)
             is Row.Section -> (holder as SectionLaneViewHolder).bind(row.section, row.currentEpId)
             is Row.Seasons -> (holder as SeasonLaneViewHolder).bind(row.title, row.items)
             is Row.Recommend -> (holder as RecommendLaneViewHolder).bind(row.items)
@@ -426,6 +428,7 @@ class SeriesDetailContentAdapter(
             }
         )
         private var inReverseOrder = false
+        private var orderPrefsKey: String = EpisodeOrderPrefs.keyForSeries(0L)
         private var items: List<EpisodeModel> = emptyList()
         private var currentEpId: Long = 0L
         private var orderButtonFocused = false
@@ -455,6 +458,8 @@ class SeriesDetailContentAdapter(
             binding.textOrder.setText(R.string.positive_sequence)
             binding.buttonOrder.setOnClickListener {
                 inReverseOrder = !inReverseOrder
+                // 手动选择落盘记忆（issue#161）：退出重进不再被默认规则覆盖
+                EpisodeOrderPrefs.save(orderPrefsKey, inReverseOrder)
                 // 切换排序同样把正在看的集顶到最前（用户要求「永远第一」）：
                 // 正序/倒序都定位当前集，不再回列表开头
                 submitOrderedItems(locateCurrent = true)
@@ -484,13 +489,14 @@ class SeriesDetailContentAdapter(
             }
         }
 
-        fun bind(items: List<EpisodeModel>, currentEpId: Long) {
+        fun bind(items: List<EpisodeModel>, currentEpId: Long, seasonId: Long) {
             binding.topTitle.setText(R.string.episodes)
             this.items = items
             this.currentEpId = currentEpId
-            // 有观看记录→默认倒序（最新一集排最前，追番时少翻列表直接到最新进度）；
-            // 没看过→正序从第 1 集开始
-            inReverseOrder = currentEpId > 0L
+            // 手动选过→用该番剧记忆的排序（issue#161，按 seasonId 逐个记忆）；
+            // 没选过→默认规则：有观看记录→倒序（最新一集排最前，追番时少翻列表直接到最新进度），没看过→正序从第 1 集开始
+            orderPrefsKey = EpisodeOrderPrefs.keyForSeries(seasonId)
+            inReverseOrder = EpisodeOrderPrefs.loadManualChoice(orderPrefsKey) ?: (currentEpId > 0L)
             binding.buttonOrder.visibility = if (items.size > 1) View.VISIBLE else View.GONE
             if (binding.buttonOrder.visibility != View.VISIBLE) {
                 orderButtonFocused = false
@@ -1029,7 +1035,7 @@ class SeriesDetailContentAdapter(
 
             detail.episodes.orEmpty()
                 .takeIf { it.isNotEmpty() }
-                ?.let { add(Row.Episodes(it, detail.userStatus?.progress?.lastEpId ?: 0L)) }
+                ?.let { add(Row.Episodes(it, detail.userStatus?.progress?.lastEpId ?: 0L, detail.seasonId)) }
 
             detail.section.orEmpty()
                 .filter { it.episodes.isNotEmpty() }

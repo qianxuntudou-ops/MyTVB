@@ -21,6 +21,7 @@ import com.mytvb.R
 import com.mytvb.core.common.content.ContentFilter
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.common.settings.AppSettingsDataStore
+import com.mytvb.core.common.settings.EpisodeOrderPrefs
 import com.mytvb.core.common.time.TimeUtils
 import com.mytvb.core.navigation.VideoRouteNavigator
 import com.mytvb.core.ui.navigation.navigateBackFromUi
@@ -124,6 +125,9 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
     private var favoriteCountDelta = 0
 
     private var ugcEpisodes: List<UgcEpisode> = emptyList()
+
+    // 手动选过→用该合集记忆的排序（issue#161，按 aid 逐个记忆）；没选过→默认正序。
+    // aid 在 Fragment 构造期未知，等详情数据落地（applyViewDetail）时按当前 aid 加载
     private var ugcReverseOrder = false
 
     private var pendingFocusAid: Long = 0
@@ -485,6 +489,8 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
         if (bvid.isNullOrBlank()) bvid = view.bvid
 
         ugcEpisodes = view.ugcSeason?.sections?.flatMap { it.episodes ?: emptyList() } ?: emptyList()
+        // 每次详情数据落地按当前 aid 重读记忆（切视频/刷新都会走这里，与 toggleUgcOrder 的落盘值天然一致）
+        ugcReverseOrder = EpisodeOrderPrefs.loadManualChoice(EpisodeOrderPrefs.keyForUgcSeason(view.aid)) ?: false
 
         if (pendingFocusAid > 0) {
             updateUIForEpisodeSwitch(detail)
@@ -832,6 +838,8 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
 
     private fun toggleUgcOrder() {
         ugcReverseOrder = !ugcReverseOrder
+        // 手动选择落盘记忆（issue#161）：退出重进不再回到默认正序
+        videoView?.aid?.takeIf { it > 0L }?.let { EpisodeOrderPrefs.save(EpisodeOrderPrefs.keyForUgcSeason(it), ugcReverseOrder) }
         val view = videoView ?: return
         val ugcSeasonIndex = contentAdapter.currentList.indexOfFirst {
             it is VideoDetailContentAdapter.Row.UgcSeason
