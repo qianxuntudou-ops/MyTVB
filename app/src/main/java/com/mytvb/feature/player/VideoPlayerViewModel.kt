@@ -105,8 +105,16 @@ class VideoPlayerViewModel(
         private const val TAG = "VideoPlayerViewModel"
         private const val FIRST_FRAME_DEFERRED_WORK_DELAY_MS = 250L
         private const val FIRST_FRAME_SPONSOR_LOAD_DELAY_MS = 1_500L
-        // 起播首帧看门狗：prepare 后超过该时长仍未 READY 即判定首帧超时，提前触发换线。
+        // 起播首帧看门狗：prepare 后超过该时长仍未 READY，进入首帧超时判定（先判因再决定是否换线）。
         private const val FIRST_FRAME_WATCHDOG_TIMEOUT_MS = 2_500L
+        // 判因：缓冲前方已有这么多数据却还没出首帧 = 数据侧没问题，是解码/初始化慢。
+        private const val FIRST_FRAME_ENOUGH_BUFFERED_MS = 1_500L
+        // 判因：已 open 的流在该窗口内仍有新字节到达 = 数据在流动，不是断粮。
+        private const val FIRST_FRAME_DATA_FLOW_WINDOW_MS = 1_000L
+        // 判因为"数据正常"时顺延复查，最长等到该时长；仍未出首帧才按线路问题换线
+        //（峰米 4K AV1 续播首帧 render 2.2s，2.5s 一刀切会把它掐掉并陷入换线死循环）。
+        private const val FIRST_FRAME_RECHECK_INTERVAL_MS = 1_000L
+        private const val FIRST_FRAME_MAX_WAIT_MS = 8_000L
         private const val ONLINE_WATCHING_REFRESH_MS = 60_000L
         private const val ONLINE_WATCHING_TICK_MS = 1_000L
 
@@ -829,6 +837,8 @@ class VideoPlayerViewModel(
             this@VideoPlayerViewModel.currentCdnStates = states
         }
 
+        override fun isFirstFrameRendered(): Boolean = this@VideoPlayerViewModel.cdnSessionReadyRecorded
+
         // ===== VM 私有方法转发 =====
         override fun currentPlayRequestIdentity(): PlayRequestIdentity? =
             this@VideoPlayerViewModel.currentPlayRequestIdentity()
@@ -927,9 +937,13 @@ class VideoPlayerViewModel(
     private var firstFrameWatchdogJob: Job? = null
     // 武装时刻的起播位置快照：仅当宿主实时位置不可用（未挂 provider 或 player 未起播=0）时回退使用。
     private var armedWatchdogResumePositionMs: Long = 0L
-    // 宿主提供的实时播放位置：看门狗到点时读取，避免用武装时刻快照作废用户起播期的 seek
-    // （新视频 seekPositionMs=0，用户已快进到中段时按快照换线重建=从头播放）。
-    var livePlaybackPositionProvider: (() -> Long)? = null
+    // 诊断与判因共用：宿主提供的实时播放状态快照，未挂或 player 已释放时返回 null。
+    // 首帧看门狗到点时用其中的缓冲水位判断"起播慢是不是线路的锅"（数据够而首帧未出 =
+    // 解码/初始化慢，换线无益）；rebuffer 日志用它带出实时缓冲水位与加载状态。
+    internal var livePlaybackDiagProvider: (() -> PlaybackDiag?)? = null
+    // 上次无缝切档（用户发起且实际生效）的时刻：切档会丢弃旧档队列只留 1.5s，其后的
+    // BUFFERING 不是线路的锅，但三判据救援不区分原因。诊断日志据此算「距切档多久」。
+    private var lastSeamlessSwitchAtElapsedMs = 0L
     // 本播放会话（当前 MediaSource）是否已记过 READY 健康分；同时用于区分起播与播放中途 rebuffer。
     private var cdnSessionReadyRecorded: Boolean = false
     private var preloadedPlayback: PreloadedPlayback? = null
@@ -1451,6 +1465,7 @@ class VideoPlayerViewModel(
         if (catalog != null && codec != null && seamlessSourceAttached && catalog.hasTrack(quality.id, codec)) {
             capturePlaybackSnapshot(currentPositionMs, playWhenReady)
             SeamlessQualitySelector.setTarget(quality.id, codec.id)
+            lastSeamlessSwitchAtElapsedMs = SystemClock.elapsedRealtime()
             currentDashSession = currentDashSession?.copy(actualQualityId = quality.id)
             // 回写复用缓存快照档位：否则快速重进会恢复起播档而非用户刚选的档。
             updateCachedSelectionQuality(currentBvid, currentCid, quality.id)
@@ -1499,6 +1514,8 @@ class VideoPlayerViewModel(
         if (currentSeamlessCatalog == null) return
         val codec = VideoCodecEnum.fromId(codecid)
         currentSeamlessCodec = codec
+        // 诊断：实际生效的档位回调（初始挂载与切档都会到这），刷新切档时刻
+        lastSeamlessSwitchAtElapsedMs = SystemClock.elapsedRealtime()
         if (qn > 0) {
             currentDashSession = currentDashSession?.copy(actualQualityId = qn, actualCodec = codec)
             val selected = _selectedQuality.value
@@ -3004,6 +3021,7 @@ class VideoPlayerViewModel(
         val startupTraceStartElapsedMs = currentStartupTraceStartElapsedMs
 
         return withContext(Dispatchers.Default) {
+            val sourceBuildStartMs = SystemClock.elapsedRealtime()
             val initialQualities = streamResolver.buildQualityList(initialPlayInfo)
             val resolvedQualityId = fallbackController.resolvePlayableQualityId(
                 requestedQualityId = effectiveRequestedQualityId,
@@ -3043,7 +3061,8 @@ class VideoPlayerViewModel(
 
                     val sessionExpiryMs = VideoPlayerUrlUtils.resolveSessionExpiryMs(firstRoute)
                     try {
-                        val sourceWithState = dashMediaSourceFactory.createMediaSourceWithCdnState(firstRoute)
+                        // 初次构建不重排：firstRoute 的候选在 resolveDashRoutePlan 里刚排过
+                        val sourceWithState = dashMediaSourceFactory.createMediaSourceWithCdnState(firstRoute, rerank = false)
                         dashMediaSource = sourceWithState.mediaSource
                         preparedCdnStates = sourceWithState.cdnFailoverStates
                         // 无缝优先：满足条件时把单档 Progressive+Merging 源替换为多清晰度 DASH MPD 源，
@@ -3101,6 +3120,13 @@ class VideoPlayerViewModel(
                 }
             }
 
+            // 媒源构建耗时（选流 + 候选排序 + MPD/DataSource 搭建）：这段串行卡在点击与 prepare
+            // 之间，是起播 blindSpot 的主要成分。峰米 4K 实测曾接近 1 秒。
+            AppLog.i(
+                TAG,
+                "playback_diag source_build elapsedMs=${SystemClock.elapsedRealtime() - sourceBuildStartMs} " +
+                    "dash=${dashMediaSource != null} seamless=${preparedSeamlessCatalog != null}"
+            )
             val progressiveSelection = if (dashMediaSource == null) {
                 streamResolver.buildMediaSource(
                     playInfo = initialPlayInfo,
@@ -3446,12 +3472,30 @@ class VideoPlayerViewModel(
         fallbackController.handleNetworkStall(positionMs, stalledMs)
 
     /**
-     * 视频主承载流的 CDN state（供 CdnAdaptiveScheduler 的宿主快照采集）：
-     * 首个已 open 的视频流 state；无缝目录挂载时 cdnStates 含全部档位，未 open 的不算。
+     * 诊断：当前真正 open 过的流一览（v/a:host:码率），即救援链记账（FFT/BUFFERING/penalize）
+     * 会波及的范围。无缝目录挂载时 cdnStates 含全部档位，这里只列实际承载过数据的。
+     */
+    internal fun cdnOpenedHostsDesc(): String {
+        return currentCdnStates
+            .filter { it.hasOpened() }
+            .joinToString(prefix = "[", postfix = "]", separator = ", ") { state ->
+                val host = state.currentHostUrl()?.let(CdnProfile::extractHost) ?: "?"
+                "${if (state.isVideoStream) "v" else "a"}:$host:${state.streamBitrateBps / 1000}kbps"
+            }
+    }
+
+    /**
+     * 视频主承载流的 CDN state（供 CdnAdaptiveScheduler 的宿主快照采集）。
+     * 无缝目录挂载时 cdnStates 含全部档位：取"最近一次收到字节最晚"的已 open 视频流
+     *（= 当前真正承载画面的档位）。切档后旧档位的 state 仍排在前面但不再有 read，
+     * 调度器若盯着它，EWMA 冻结在切档前的值，会按旧码率误判甚至错标好节点。
+     * 按"最晚"而不是"最近窗口内"选：缓冲下满后二三十秒没有新字节是常态，窗口判断会误退回旧档位。
      */
     internal fun primaryVideoCdnState(): VideoPlayerCdnFailoverState? {
-        return currentCdnStates.firstOrNull { it.isVideoStream && it.hasOpened() }
-            ?: currentCdnStates.firstOrNull { it.isVideoStream }
+        val videoStates = currentCdnStates.filter { it.isVideoStream }
+        return videoStates.filter { it.hasOpened() }.maxByOrNull { it.lastByteAtElapsedMs() }
+            ?: videoStates.firstOrNull()
+            ?: currentCdnStates.firstOrNull()
     }
 
     /**
@@ -3464,6 +3508,19 @@ class VideoPlayerViewModel(
     fun reportCdnPlaybackState(playbackState: Int, isSeeking: Boolean) {
         val primaryVideoState = currentCdnStates.firstOrNull { it.isVideoStream }
             ?: currentCdnStates.firstOrNull()
+        if (playbackState == Player.STATE_BUFFERING && cdnSessionReadyRecorded) {
+            // 诊断：播放中（READY 之后）的 BUFFERING 一律记一条，带原因线索——是否 seek、
+            // 距上次无缝切档多久、实时缓冲水位与加载状态、已 open 流的 host。三判据救援
+            // 不区分原因，卡顿归属（线路 / 切档 / 解码 / 调度器自身）靠这条与心跳对照判读。
+        val nowMs = SystemClock.elapsedRealtime()
+        AppLog.w(
+            "PlaybackCdn",
+            "cdn_diag rebuffer isSeeking=$isSeeking " +
+                "sinceSeamlessSwitchMs=" +
+                (if (lastSeamlessSwitchAtElapsedMs > 0L) nowMs - lastSeamlessSwitchAtElapsedMs else -1L) +
+                " player={${livePlaybackDiagProvider?.invoke()?.format() ?: "n/a"}} opened=${cdnOpenedHostsDesc()}"
+        )
+        }
         when (playbackState) {
             Player.STATE_READY -> {
                 disarmFirstFrameWatchdog()
@@ -3495,22 +3552,94 @@ class VideoPlayerViewModel(
     }
 
     /**
-     * 看门狗到点：优先取宿主实时位置。武装后 2.5s 内用户可能已主动 seek（新视频快进跳片头），
-     * 武装时刻快照（新视频=0）会把用户 seek 的位置整体作废——换线重建从 0 起播，表现为
-     * "调进度时视频突然从头开始"。实时位置 >0 时以实时为准，并带双值日志便于复现判别。
+     * 看门狗到点：先判因，再决定是否换线。
+     *
+     * 峰米实测教训：4K AV1 续播首帧要 2.6s（CDN 仅 195ms，解码出帧 2.2s），2.5s 一刀切
+     * 会把即将出帧的起播掐掉并换线重建，重建后又是 2.5s+，于是陷入"超时→重建→超时"
+     * 死循环（23 秒 7 次 prepare），还把每个换到的机房节点都记成首帧超时。所以到点时
+     * 若缓冲已够起播、或数据仍在到达，就不是线路问题：继续等，但有上限。
+     *
+     * 位置取宿主实时值优先：武装后 2.5s 内用户可能已主动 seek（新视频快进跳片头），
+     * 武装时刻快照（新视频=0）会把用户 seek 的位置整体作废——换线重建从 0 起播，
+     * 表现为"调进度时视频突然从头开始"。
      */
     private suspend fun fireFirstFrameWatchdogTimeout() {
+        val armedAtMs = SystemClock.elapsedRealtime()
         delay(FIRST_FRAME_WATCHDOG_TIMEOUT_MS)
-        val liveMs = livePlaybackPositionProvider?.invoke() ?: 0L
-        val resumePositionMs = if (liveMs > 0L) liveMs else armedWatchdogResumePositionMs
-        AppLog.w(
-            "PlaybackCdn",
-            "cdn_health first_frame_timeout watchdog fired armedMs=$armedWatchdogResumePositionMs " +
-                "liveMs=$liveMs resumeMs=$resumePositionMs cdnStates=${currentCdnStates.size}"
-        )
-        if (!fallbackController.handleFirstFrameTimeout(resumePositionMs)) {
-            // 换线与刷新都未派发（候选/重试耗尽）：放回原链，等 read 超时错误兜底。
-            AppLog.w("PlaybackCdn", "first_frame_timeout: no fallback dispatched, wait for error chain")
+        var deferrals = 0
+        val triage = StartupTriageState()
+        while (true) {
+            // READY 回调已 disarm 本 job，但协程取消是协作式的：到点瞬间可能与 READY 回调相邻
+            if (cdnSessionReadyRecorded) return
+            val diag = livePlaybackDiagProvider?.invoke()
+            val nowMs = SystemClock.elapsedRealtime()
+            val elapsedMs = nowMs - armedAtMs
+            val dataHealthy = triage.isDataHealthy(
+                diag = diag,
+                nowMs = nowMs,
+                hasRecentBytes = currentCdnStates.any { it.hasRecentBytes(FIRST_FRAME_DATA_FLOW_WINDOW_MS) }
+            )
+            if (elapsedMs < FIRST_FRAME_MAX_WAIT_MS && dataHealthy) {
+                deferrals += 1
+                AppLog.i(
+                    "PlaybackCdn",
+                    "cdn_diag first_frame_watchdog_deferred elapsedMs=$elapsedMs deferrals=$deferrals " +
+                        "bufferedAheadMs=${diag?.bufferedAheadMs ?: -1L} opened=${cdnOpenedHostsDesc()}"
+                )
+                delay(FIRST_FRAME_RECHECK_INTERVAL_MS)
+                continue
+            }
+            val liveMs = diag?.positionMs ?: 0L
+            val resumePositionMs = if (liveMs > 0L) liveMs else armedWatchdogResumePositionMs
+            AppLog.w(
+                "PlaybackCdn",
+                "cdn_health first_frame_timeout watchdog fired armedMs=$armedWatchdogResumePositionMs " +
+                    "liveMs=$liveMs resumeMs=$resumePositionMs cdnStates=${currentCdnStates.size} " +
+                    "elapsedMs=$elapsedMs deferrals=$deferrals dataHealthy=$dataHealthy " +
+                    "player={${diag?.format() ?: "n/a"}} opened=${cdnOpenedHostsDesc()}"
+            )
+            if (!fallbackController.handleFirstFrameTimeout(resumePositionMs, dataHealthy)) {
+                // 换线与刷新都未派发（候选/重试耗尽，或熔断）：放回原链，等 read 超时错误兜底。
+                AppLog.w("PlaybackCdn", "first_frame_timeout: no fallback dispatched, wait for error chain")
+            }
+            return
+        }
+    }
+
+    /**
+     * 首帧迟迟不出时的起播判因状态：记录上一次检查点的缓冲水位，用来算缓冲的增速。
+     *
+     * 判"数据侧是否正常"要三条一起看：
+     * - 缓冲前方已够起播 → 数据充足，是解码/初始化慢，换线无益；
+     * - 已 open 的流最近没有新字节 → 断粮，该换线；
+     * - 有字节在到、但两次检查之间缓冲增长不到实时的一半 → 慢而不断，等下去也攒不够起播量，
+     *   同样按线路问题处理。只看"字节在到"会让这种线路白等到上限。
+     *
+     * 纯逻辑，JVM 可单测。
+     */
+    internal class StartupTriageState {
+        private var lastAheadMs: Long = -1L
+        private var lastCheckAtMs: Long = -1L
+
+        fun isDataHealthy(
+            diag: PlaybackDiag?,
+            nowMs: Long,
+            hasRecentBytes: Boolean,
+            enoughBufferedMs: Long = FIRST_FRAME_ENOUGH_BUFFERED_MS
+        ): Boolean {
+            val aheadMs = diag?.bufferedAheadMs ?: -1L
+            val lastAhead = lastAheadMs
+            val lastCheckAt = lastCheckAtMs
+            lastAheadMs = aheadMs
+            lastCheckAtMs = nowMs
+            if (aheadMs >= enoughBufferedMs) return true
+            if (!hasRecentBytes) return false
+            if (aheadMs >= 0L && lastAhead >= 0L && lastCheckAt > 0L) {
+                val grewMs = aheadMs - lastAhead
+                val spanMs = nowMs - lastCheckAt
+                if (spanMs > 0L && grewMs * 2L < spanMs) return false
+            }
+            return true
         }
     }
 

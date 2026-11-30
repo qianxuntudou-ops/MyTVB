@@ -34,6 +34,8 @@ import androidx.core.view.isVisible
 
 import androidx.lifecycle.lifecycleScope
 import com.mytvb.feature.player.CdnAdaptiveSchedulerHost
+import com.mytvb.feature.player.VideoFrameHeartbeat
+import com.mytvb.feature.player.snapshotPlaybackDiag
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -553,6 +555,8 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         sponsorMuteRestoreAtMs = null
     }
 
+    private val videoFrameHeartbeat = VideoFrameHeartbeat()
+
     private val playerPerfListener = object : AnalyticsListener {
         // 当前视频流规格缓存：掉帧(video_dropped_frames)行尾自动附带，
         // 中途导出的日志无需依赖起播时的 video_format 行也能判断 4K/帧率/编码。
@@ -713,14 +717,21 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         ) {
             if (frameCount <= 0) return
             val avgOffsetMs = totalProcessingOffsetUs / frameCount / 1000L
-            if (avgOffsetMs > 20L) {
-                AppLog.w(
-                    "PlaybackPerf",
-                    "video_frame_offset pos=${eventTime.eventPlaybackPositionMs}ms " +
-                        "avgOffsetMs=${avgOffsetMs} frames=${frameCount}"
-                )
-            }
+            // 迟到（负数）同样是关键信号：视频帧 PTS 落后播放时钟时会被判迟到并 skip，
+            // 表现为"画面定格、声音正常、位置继续涨"（峰米实测 skipped=46）。
+            // 只记负数曾让这类故障在日志里完全隐形，这里两侧都记，2s 节流防刷屏。
+            if (avgOffsetMs <= 20L && avgOffsetMs >= -100L) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastFrameOffsetLogAtMs < 2_000L) return
+            lastFrameOffsetLogAtMs = now
+            AppLog.w(
+                "PlaybackPerf",
+                "video_frame_offset pos=${eventTime.eventPlaybackPositionMs}ms " +
+                    "avgOffsetMs=${avgOffsetMs} frames=${frameCount} video=$lastVideoFormatDesc"
+            )
         }
+
+        private var lastFrameOffsetLogAtMs: Long = 0L
     }
 
     private val playerListener = object : Player.Listener {
@@ -1205,8 +1216,8 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
             it.addListener(playerListener)
             it.addAnalyticsListener(playerPerfListener)
         }
-        // 首帧看门狗到点时读实时位置：lambda 每次读当前字段，release 置 null 后安全返回 0（回退快照）
-        viewModel.livePlaybackPositionProvider = { player?.currentPosition ?: 0L }
+        // 首帧看门狗判因与 rebuffer 诊断读实时播放状态：lambda 每次读当前字段，player 释放后返回 null
+        viewModel.livePlaybackDiagProvider = { player?.let(::snapshotPlaybackDiag) }
         playerView.setPlayer(player)
         // CDN 预测性调度：TV 宿主同样接决策器（MuMu/电视端点播走本宿主，
         // 只接 VideoPlayerFragment 会导致决策静默不跑）
@@ -1230,6 +1241,7 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         }
         playerView.setRenderEventListener(object : MyPlayerView.RenderEventListener {
             override fun onRenderedFirstFrame() {
+                videoFrameHeartbeat.start { player }
                 // 统计切后台回来后的黑屏时长（onStart 到首帧渲染）。
                 val recoverStart = surfaceRecoverStartMs
                 if (recoverStart > 0L) {
@@ -2169,6 +2181,11 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         stopTeenModeTicker()
         resumeHintController.release()
         player?.removeListener(playerListener)
+        // 播放器是跨会话复用的池化实例：不移除的话，本 Activity 的监听器会一直挂在上面，
+        // 既让每个事件重复回调 N 次，也让已销毁的 Activity 被播放器持有而无法回收
+        //（峰米日志实锤：第 5 次进播放页时每条 PlaybackPerf 打 5 遍、其中 4 遍来自已销毁的旧实例）。
+        player?.removeAnalyticsListener(playerPerfListener)
+        videoFrameHeartbeat.stop()
         cdnAdaptiveSchedulerHost?.stop()
         cdnAdaptiveSchedulerHost = null
         playerView.destroy()

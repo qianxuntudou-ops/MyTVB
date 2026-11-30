@@ -265,6 +265,8 @@ class VideoPlayerFragment : Fragment() {
         sponsorMuteRestoreAtMs = null
     }
 
+    private val videoFrameHeartbeat = VideoFrameHeartbeat()
+
     private val playerPerfListener = object : AnalyticsListener {
         override fun onLoadStarted(
             eventTime: AnalyticsListener.EventTime,
@@ -745,10 +747,13 @@ class VideoPlayerFragment : Fragment() {
             it.addListener(playerListener)
             it.addAnalyticsListener(playerPerfListener)
         }
+        // 首帧看门狗判因与 rebuffer 诊断读实时播放状态：lambda 每次读当前字段，player 释放后返回 null
+        viewModel.livePlaybackDiagProvider = { player?.let(::snapshotPlaybackDiag) }
         playerView.setPlayer(player)
         startCdnAdaptiveScheduler()
         playerView.setRenderEventListener(object : MyPlayerView.RenderEventListener {
             override fun onRenderedFirstFrame() {
+                videoFrameHeartbeat.start { player }
                 val trace = playerPerfTrace
                 if (trace != null) {
                     trace.firstFrameMs = System.currentTimeMillis()
@@ -1917,6 +1922,7 @@ class VideoPlayerFragment : Fragment() {
         // playerPerfListener 此前未移除：player 是 PlayerInstancePool 的共享单例，
         // 不移除会跨 Fragment 重建累积泄漏，每次重建都叠加一份 AnalyticsListener。
         player?.removeAnalyticsListener(playerPerfListener)
+        videoFrameHeartbeat.stop()
         cdnAdaptiveSchedulerHost?.stop()
         cdnAdaptiveSchedulerHost = null
         playerView.destroy()
