@@ -44,5 +44,9 @@ object MarmotModels {
         @Transient var favorite: Boolean = false
         /** 云端源编码标注（H264/HEVC，空=未知）：无 HEVC 硬解的设备据此选 H264 回退。 */
         @Transient var codec: String = ""
+        /** 云端源上游声明的 UA（凤凰官方 FLV 需 iPhone，空=默认）。 */
+        @Transient var ua: String = ""
+        /** 是否 FLV 流（ProgressiveMediaSource 播放；否则按 HLS m3u8）。 */
+        @Transient var flv: Boolean = false
     }
 }

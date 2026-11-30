@@ -46,14 +46,18 @@ object CloudChannelSource {
 
     private fun cacheFile(context: Context) = File(context.filesDir, CACHE_NAME)
 
-    /** 候选下载地址：镜像前缀 → jsDelivr → 直连。 */
+    /** 候选下载地址：直连优先（永远最新）→ 镜像 → jsDelivr。 */
     private fun candidates(): List<String> {
         val list = ArrayList<String>(MIRRORS.size + 2)
+        list += RAW_URL
         MIRRORS.forEach { list += it + RAW_URL }
         list += JSDELIVR_URL
-        list += RAW_URL
         return list
     }
+
+    /** 解析清单生成时间（"# 生成: 2026-11-30 12:49 UTC"），用于拒绝镜像旧版覆盖缓存。 */
+    private fun generatedAt(text: String): String? =
+        Regex("生成: (\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2})").find(text)?.groupValues?.get(1)
 
     /** 读取磁盘缓存（有则返回分组，无/损坏返回空）。[prefix] 为分组显示名前缀。 */
     fun loadCached(context: Context, prefix: String = ""): List<Live> {
@@ -69,10 +73,20 @@ object CloudChannelSource {
      * 必须在 IO 线程调用。
      */
     fun fetchAndCache(context: Context, prefix: String): List<Live> {
+        // 现有缓存的生成时间：镜像/CDN 常缓存旧版，旧版不覆盖新缓存（宁可用旧缓存等下次）
+        val cachedGen = runCatching {
+            if (cacheFile(context).isFile) generatedAt(cacheFile(context).readText()) else null
+        }.getOrNull()
         for (url in candidates()) {
-            val body = runCatching { httpGet(url) }.getOrNull()
+            // 直连给短超时（国内常不通，快速落到镜像）；镜像给宽一点
+            val body = runCatching { httpGet(url, if (url == RAW_URL) 3_000 else 8_000) }.getOrNull()
             if (body == null || !body.trimStart().startsWith("#EXTM3U")) {
                 AppLog.w(TAG, "拉取失败，尝试下一个镜像: ${url.take(60)}")
+                continue
+            }
+            val gen = generatedAt(body)
+            if (cachedGen != null && gen != null && gen <= cachedGen) {
+                AppLog.w(TAG, "镜像返回旧版($gen <= $cachedGen)，跳过: ${url.take(50)}")
                 continue
             }
             val lives = parse(body, prefix)
@@ -87,10 +101,10 @@ object CloudChannelSource {
         return emptyList()
     }
 
-    private fun httpGet(url: String): String {
+    private fun httpGet(url: String, connectTimeoutMs: Int = 8_000): String {
         val conn = URL(url).openConnection() as HttpURLConnection
         return try {
-            conn.connectTimeout = 8_000
+            conn.connectTimeout = connectTimeoutMs
             conn.readTimeout = 15_000
             conn.setRequestProperty("User-Agent", "MyTVB")
             conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
@@ -105,7 +119,7 @@ object CloudChannelSource {
      */
     fun parse(text: String, prefix: String = ""): List<Live> {
         val groups = LinkedHashMap<String, MutableList<Vod>>()
-        var pending: Triple<String, String, String>? = null // (name, groupTitle, codec)
+        var pending: Pair<String, Vod>? = null // (groupTitle, vod 半成品)
         for (line in text.lineSequence()) {
             val s = line.trim()
             if (s.startsWith("#EXTINF")) {
@@ -116,13 +130,24 @@ object CloudChannelSource {
                 // 编码标注（H264/HEVC）：无 HEVC 硬解的设备据此选 H264 回退源
                 val codec = Regex("\\[(H264|HEVC|H265)\\]", RegexOption.IGNORE_CASE)
                     .find(name)?.groupValues?.get(1)?.uppercase().orEmpty()
+                // FLV 容器（ProgressiveMediaSource 播放，端口/扩展名不可靠所以按标记）
+                val flv = name.contains("[FLV]", ignoreCase = true)
+                // 上游声明的 UA（凤凰官方 FLV 需 iPhone）
+                val ua = Regex("http-user-agent=\"([^\"]*)\"").find(attrs)?.groupValues?.get(1).orEmpty()
                 // 去掉 [1080][H264] 等标注，保留纯频道名
                 val clean = name.replace(Regex("\\[[^\\]]*\\]"), "").trim()
-                pending = Triple(clean, grp.ifEmpty { "其他" }, codec)
+                pending = Pair(
+                    grp.ifEmpty { "其他" },
+                    Vod(name = clean, url = "").also {
+                        it.codec = codec
+                        it.ua = ua
+                        it.flv = flv
+                    }
+                )
             } else if (s.isNotEmpty() && !s.startsWith("#") && pending != null) {
-                val (name, grp, codec) = pending!!
-                groups.getOrPut(grp) { ArrayList() }
-                    .add(Vod(name = name, url = s).also { it.codec = codec })
+                val (grp, vod) = pending!!
+                vod.url = s
+                groups.getOrPut(grp) { ArrayList() }.add(vod)
                 pending = null
             }
         }
