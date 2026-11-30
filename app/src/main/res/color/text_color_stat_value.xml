@@ -2,5 +2,6 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true" android:color="@color/focus_btn_text" />
     <item android:state_pressed="true" android:color="@color/focus_btn_text" />
-    <item android:color="@color/textColor" />
+    <!-- 正常态跟随主题文字色：白/粉浅主题下卡片为白底，写死深色主题的 #eeeeee 会白底白字 -->
+    <item android:color="?android:attr/textColorPrimary" />
 </selector>

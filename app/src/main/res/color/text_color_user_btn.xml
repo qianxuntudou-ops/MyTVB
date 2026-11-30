@@ -2,5 +2,7 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true" android:color="@color/focus_btn_text" />
     <item android:state_pressed="true" android:color="@color/focus_btn_text" />
-    <item android:color="@color/textColor" />
+    <!-- 正常态跟随主题文字色：弹窗布局由宿主 Activity（用户所选主题）inflate，
+         白/粉浅主题下卡片是白底，此前写死 @color/textColor(#eeeeee) 导致白底白字不可见 -->
+    <item android:color="?android:attr/textColorPrimary" />
 </selector>
