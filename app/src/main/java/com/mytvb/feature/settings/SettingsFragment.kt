@@ -270,9 +270,13 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
          */
         private val TEEN_TIME_OPTIONS = arrayOf("0", "1") + (10..120 step 10).map { it.toString() }
 
-        // 默认首页：与「首页页签」可选项一致（位置按用户当前页签顺序动态解析，
-        // 在本页签被隐藏时回退第一个可见页签）。原「动态」不是首页页签，已移除。
-        private val HOME_START_PAGE_OPTIONS = arrayOf("推荐", "热门", "历史", "稍后观看", "番剧", "影视", "收藏")
+        // 默认首页：推荐/热门/历史/稍后观看/番剧/影视/收藏为首页页签（位置按用户当前页签
+        // 顺序动态解析，在本页签被隐藏时回退第一个可见页签）；「动态」是主 tab 特例
+        // （MainActivity 按 "动态"→tab2 解析），issue#162 反馈后加回（v2.1.35 曾误删）。
+        private val HOME_START_PAGE_OPTIONS = arrayOf("推荐", "热门", "历史", "稍后观看", "番剧", "影视", "收藏", "动态")
+
+        // 旧整型键 defaultStartPage 的索引语义（v2.1.35 前的五项数组），迁移时先还原成标签
+        private val LEGACY_START_PAGE_LABELS = arrayOf("推荐", "热门", "番剧", "影视", "动态")
 
         /** 界面语言选项：tag 空串=跟随系统；语言名固定显示各自语言原文（业界惯例，不随 UI 语言翻译）。 */
         private val UI_LANGUAGE_TAGS = arrayOf("", "zh-CN", "zh-TW", "en")
@@ -1589,8 +1593,11 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         applyStored(KEY_CACHE_LIMIT)
         val defaultStartPage = appSettings.getCachedInt("defaultStartPage", -1)
         if (defaultStartPage >= 0) {
-            val stored = HOME_START_PAGE_OPTIONS
+            // 旧索引按 v2.1.35 前的五项数组语义还原成标签，不能直接查现数组——
+            // 页签补全后索引含义已变（旧 2=番剧/4=动态，现 2=历史/4=影视，直接查必错位）
+            val stored = LEGACY_START_PAGE_LABELS
                 .getOrNull(defaultStartPage)
+                ?.takeIf { it in HOME_START_PAGE_OPTIONS }
                 ?: HOME_START_PAGE_OPTIONS.first()
             setStored(KEY_DEFAULT_START_PAGE, stored)
         } else {
