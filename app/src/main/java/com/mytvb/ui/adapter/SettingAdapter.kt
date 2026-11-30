@@ -60,9 +60,10 @@ class SettingAdapter(
 
     private var focusedPosition = RecyclerView.NO_POSITION
 
-    fun setData(newRows: List<SettingRow>) {
+    /** commitCallback：diff 落地（新列表已生效）后才回调，调用方才能可靠按新列表落焦。 */
+    fun setData(newRows: List<SettingRow>, commitCallback: (() -> Unit)? = null) {
         focusedPosition = RecyclerView.NO_POSITION
-        submitList(newRows)
+        submitList(newRows, commitCallback)
     }
 
     override fun getItemViewType(position: Int): Int {

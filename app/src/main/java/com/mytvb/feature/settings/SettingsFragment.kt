@@ -305,6 +305,11 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
     private lateinit var adapter: SettingAdapter
     private var currentCategory = -1
     private var categorySwitchVersion = 0
+    /** 列表数据版本：每次 setData 递增；[settledListVersion] 在 diff 落地后追上（issue#163）。 */
+    private var listVersion = 0
+    private var settledListVersion = 0
+    /** diff 未落地期间收到的「聚焦首条」请求，落地后再执行（issue#163）。 */
+    private var pendingFocusAfterLanding = false
     private var shouldRequestInitialCategoryFocus = false
 
     private val gaiaVgateLauncher = registerForActivityResult(
@@ -744,7 +749,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
                     event.action == KeyEvent.ACTION_DOWN &&
                     focusFirstSettingItem()
             }
-            // 「焦点自动切换」（issue#161）：焦点移到左侧分类上停留即切右侧列表并聚焦第一项。
+            // 「焦点自动切换」（issue#161）：焦点移到左侧分类上停留即切右侧列表。
             // 失焦（含 RIGHT 进右侧）时作废挂起，避免切页追着已离开的焦点跑
             categoryButtonOf(category).setOnFocusChangeListener { _, hasFocus ->
                 if (!hasFocus) {
@@ -757,13 +762,11 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
                 view?.postDelayed({
                     if (token != categoryAutoSwitchToken) return@postDelayed
                     if (!isAdded) return@postDelayed
-                    // onListSettled：列表 diff 落地后才聚焦第一项——立即聚焦会落在
-                    // 尚未刷新的旧列表行上（animate 路径 90ms 动画 withEndAction 才 setData）
-                    showCategory(category, onListSettled = {
-                        if (token == categoryAutoSwitchToken && isAdded) {
-                            focusFirstSettingItem()
-                        }
-                    })
+                    // 只切分类，不把焦点拽到右侧（issue#163）：焦点留在左侧分类按钮上，
+                    // 与侧栏按钮/首页页签两个入口一致（切页后焦点仍在入口，按右键再进内容区）。
+                    // 抢焦点会让正在用 UP/DOWN 浏览分类的用户焦点被拽走——体感是「上下移动
+                    // 焦点自动跳走」「右键无法再进右侧」，连续切换还带出画面抖动
+                    showCategory(category)
                 }, FocusAutoSwitch.DWELL_DELAY_MS)
             }
         }
@@ -788,10 +791,17 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
     private fun focusFirstSettingItem(): Boolean {
         val recyclerView = binding.recyclerViewSetting
         val layoutManager = recyclerView.layoutManager as? LinearLayoutManager ?: return false
+        // 新分类的 diff 还没落地（currentList 仍是旧分类）：挂起，落地后由 onLanded 补做，
+        // 否则会按旧列表算位置、聚焦到随后被回收的行上，焦点丢失后系统乱搜（issue#163）
+        if (settledListVersion != listVersion) {
+            pendingFocusAfterLanding = true
+            return true
+        }
         val firstItemPosition = adapter.currentList.indexOfFirst { it is SettingRow.Item }
         if (firstItemPosition < 0) {
             return false
         }
+        val token = ++firstItemFocusToken
         fun focusTarget(): Boolean =
             layoutManager.findViewByPosition(firstItemPosition)
                 ?.let(::firstFocusable)?.requestFocus() == true
@@ -799,10 +809,21 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         // 列表可能已下滚，回到顶部后首条才在可见范围
         layoutManager.scrollToPosition(0)
         if (!focusTarget()) {
-            recyclerView.doOnNextLayout { focusTarget() }
+            // 挂起的下一布局聚焦必须可作废（issue#163）：新调用作废旧挂起（token），
+            // 且执行时焦点宿主已不是挂起时的那个（用户已手动移走焦点）就不再抢焦，
+            // 否则挂起会在任意后续布局把焦点拽回首条，与用户手动导航互相踩踏
+            val pendingFocus = activity?.currentFocus
+            recyclerView.doOnNextLayout {
+                if (token != firstItemFocusToken) return@doOnNextLayout
+                if (activity?.currentFocus !== pendingFocus) return@doOnNextLayout
+                focusTarget()
+            }
         }
         return true
     }
+
+    /** focusFirstSettingItem 挂起的「下一布局聚焦」防抖 token：新调用递增作废旧挂起。 */
+    private var firstItemFocusToken = 0
 
     private fun firstFocusable(view: View): View? {
         if (view.visibility != View.VISIBLE) {
@@ -845,14 +866,14 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         return false
     }
 
-    private fun showCategory(category: Int, onListSettled: (() -> Unit)? = null) {
+    private fun showCategory(category: Int) {
         if (currentCategory == category) {
             return
         }
         val animate = currentCategory != -1
         currentCategory = category
         updateCategorySelection(category)
-        showListCategory(groupsOf(category), animate, onListSettled)
+        showListCategory(groupsOf(category), animate)
     }
 
     private fun updateCategorySelection(category: Int) {
@@ -2072,9 +2093,9 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         dialog.show()
     }
 
-    private fun showListCategory(groups: List<SettingGroup>, animate: Boolean, onSettled: (() -> Unit)? = null) {
+    private fun showListCategory(groups: List<SettingGroup>, animate: Boolean) {
         swapPanels(animate = animate)
-        updateSettingsList(buildRows(groups), animate, onSettled)
+        updateSettingsList(buildRows(groups), animate)
     }
 
     private fun swapPanels(animate: Boolean) {
@@ -2100,17 +2121,33 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             .start()
     }
 
-    private fun updateSettingsList(rows: List<SettingRow>, animate: Boolean, onSettled: (() -> Unit)? = null) {
+    private fun updateSettingsList(rows: List<SettingRow>, animate: Boolean) {
         val recyclerView = binding.recyclerViewSetting
         val switchVersion = ++categorySwitchVersion
+        val version = ++listVersion
         recyclerView.animate().cancel()
+        // issue#163：submitList 是异步 diff，只要 diff 没落地，currentList/子 view 都还是
+        // 旧分类的——此时按旧列表找 view 落焦，焦点会落在随后被回收的行上乱跳。
+        // 统一在 commitCallback（新列表已生效）里记版本并补做挂起的聚焦
+        val onLanded = {
+            // 防倒退：被取代的旧 submitList 回调可能晚到，不能把已落地版本改回旧值
+            if (version > settledListVersion) {
+                settledListVersion = version
+            }
+            if (pendingFocusAfterLanding && settledListVersion == listVersion) {
+                pendingFocusAfterLanding = false
+                recyclerView.post {
+                    if (isAdded && view != null) {
+                        focusFirstSettingItem()
+                    }
+                }
+            }
+        }
         if (!animate) {
-            adapter.setData(rows)
+            adapter.setData(rows, onLanded)
             recyclerView.alpha = 1f
             recyclerView.translationY = 0f
             recyclerView.scrollToPosition(0)
-            // post 到下一帧：setData 后布局完成再回调，调用方才能可靠落焦新列表
-            onSettled?.let { recyclerView.post(it) }
             return
         }
         val offset = resources.getDimension(R.dimen.px8)
@@ -2122,14 +2159,13 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
                 if (switchVersion != categorySwitchVersion) {
                     return@withEndAction
                 }
-                adapter.setData(rows)
+                adapter.setData(rows, onLanded)
                 recyclerView.scrollToPosition(0)
                 recyclerView.animate()
                     .alpha(1f)
                     .translationY(0f)
                     .setDuration(140L)
                     .start()
-                onSettled?.let { recyclerView.post(it) }
             }
             .start()
     }
