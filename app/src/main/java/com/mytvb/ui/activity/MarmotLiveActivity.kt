@@ -69,6 +69,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         private const val TAG = "MarmotLiveActivity"
         /** DataStore key：上次观看频道的 URL（下次进直播恢复）。 */
         private const val KEY_LAST_CHANNEL_URL = "marmot_last_channel_url"
+        /** DataStore key：收藏频道 URL 集合（「我的收藏」分组数据源，issue#165）。 */
+        private const val KEY_FAVORITE_CHANNEL_URLS = "marmot_favorite_channel_urls"
         /** 播放UI无操作自动隐藏延时（对齐普通视频播放器控制栏 5s）。 */
         private const val CONTROLLER_HIDE_DELAY_MS = 5_000L
         /** 掀盖后播放停滞监测：轮询间隔 / 判定卡顿阈值 / 单频道自动重载上限。 */
@@ -130,7 +132,14 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var currentVod: Vod? = null
     /** 全部分组（频道列表数据）。 */
     private val provinces = ArrayList<Live>()
-    /** 频道列表当前选中的分组索引。 */
+    /** 收藏频道 URL 集合（持久化，Vod.favorite 的落盘形态，issue#165）。 */
+    private val favoriteUrls = LinkedHashSet<String>()
+    /** 「我的收藏」虚拟分组（左排置顶，聚合各分组的收藏频道；vods 由 [rebuildFavoriteLive] 重建）。 */
+    private val favoriteLive by lazy {
+        // lazy：字段初始化器早于 attach()，getString 不可用（见 cctvQualityProvider 注释）
+        Live(tag = "favorite", name = getString(R.string.marmot_favorite_group))
+    }
+    /** 频道列表当前选中的分组索引（左排显示列表位置，「我的收藏」恒为 0）。 */
     private var currentProvinceIndex = 0
     /** 频道列表是否显示。 */
     private var isChannelMenuShowing = false
@@ -354,6 +363,11 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 AppToast.show(this@MarmotLiveActivity, R.string.activity_no_cctv_channels)
                 return@launch
             }
+            // 收藏回填（issue#165）：读持久化 URL 集合 → 标记 Vod.favorite → 聚合「我的收藏」分组
+            favoriteUrls.clear()
+            favoriteUrls.addAll(appSettings.getCachedStringSet(KEY_FAVORITE_CHANNEL_URLS))
+            provinces.flatMap { it.vods }.forEach { vod -> if (vod.url in favoriteUrls) vod.favorite = true }
+            rebuildFavoriteLive()
             // 3. 恢复上次观看频道：优先按保存的 URL 反查（白名单频道），否则回退首个频道
             val lastUrl = appSettings.getCachedString(KEY_LAST_CHANNEL_URL, null)
             currentVod = provinces.flatMap { it.vods }.firstOrNull { it.url == lastUrl }
@@ -1204,6 +1218,9 @@ $scriptTags
     private val groupAdapter = com.mytvb.ui.adapter.GroupAdapter { index, live ->
         currentProvinceIndex = index
         // 展开右排频道列表（不切焦点，焦点留在左排当前分组）
+        if (live.tag == "favorite" && live.vods.isEmpty()) {
+            AppToast.show(this, R.string.marmot_favorite_empty)
+        }
         channelAdapter.currentPlayingUrl = currentVod?.url
         channelAdapter.submitList(live.vods)
     }
@@ -1218,8 +1235,44 @@ $scriptTags
         groupAdapter.channelRecyclerView = binding.channelList
         channelAdapter.groupRecyclerView = binding.groupList
         channelAdapter.groupAdapter = groupAdapter
+        // OK 长按 / 右键 → 切换收藏（持久化 + 浮层实时刷新，issue#165）
+        channelAdapter.onFavoriteToggle = { vod, pos -> toggleFavorite(vod, pos) }
         // 空白区点击关闭
         binding.menuBlankArea.setOnClickListener { hideChannelMenu() }
+    }
+
+    /** 左排显示列表：「我的收藏」置顶 + 各频道分组（四向切台仍走 provinces/tagIndex，不受影响）。 */
+    private val displayGroups: List<Live>
+        get() = ArrayList<Live>(provinces.size + 1).apply { add(favoriteLive); addAll(provinces) }
+
+    /** 重建「我的收藏」聚合（favoriteLive.vods 是单例 MutableList，clear+addAll 保持引用稳定）。 */
+    private fun rebuildFavoriteLive() {
+        favoriteLive.vods.clear()
+        favoriteLive.vods.addAll(provinces.flatMap { it.vods }.filter { it.favorite })
+    }
+
+    /**
+     * 收藏/取消收藏（OK 长按或右键，issue#165）。
+     * 改 Vod.favorite → 持久化 URL 集合 → 当前项 payload 刷爱心 → 浏览「我的收藏」时右排实时增删。
+     */
+    private fun toggleFavorite(vod: Vod, pos: Int) {
+        vod.favorite = !vod.favorite
+        if (vod.favorite) favoriteUrls.add(vod.url) else favoriteUrls.remove(vod.url)
+        appSettings.putStringSetBlocking(KEY_FAVORITE_CHANNEL_URLS, favoriteUrls)
+        rebuildFavoriteLive()
+        AppLog.i(TAG, "toggleFavorite: ${vod.name} -> ${vod.favorite}（共 ${favoriteUrls.size} 个收藏）")
+        // 当前项只刷爱心（payload 部分刷新，full rebind 的 change 动画会丢焦点）
+        channelAdapter.notifyItemChanged(pos, com.mytvb.ui.adapter.ChannelAdapter.PAYLOAD_FAVORITE)
+        // 正在浏览「我的收藏」分组：收藏变化要实时增删列表项（同引用 submitList 会被跳过，传副本）
+        if (isChannelMenuShowing && currentProvinceIndex == 0) {
+            channelAdapter.submitList(favoriteLive.vods.toList()) {
+                val rv = binding.channelList
+                rv.post {
+                    val target = pos.coerceIn(0, (channelAdapter.itemCount - 1).coerceAtLeast(0))
+                    rv.layoutManager?.findViewByPosition(target)?.requestFocus()
+                }
+            }
+        }
     }
 
     /** 显示频道列表浮层（双排）。 */
@@ -1230,20 +1283,20 @@ $scriptTags
         }
         isChannelMenuShowing = true
         binding.menuContainer.visibility = View.VISIBLE
-        // 定位到当前频道所在分组
-        currentVod?.let { currentProvinceIndex = it.tagIndex }
+        // 定位到当前频道所在分组（左排「我的收藏」置顶占 0，原分组显示位 = tagIndex + 1）
+        currentVod?.let { currentProvinceIndex = it.tagIndex + 1 }
         // 初始化左排分组列表（滚动定位当前分组，不抢焦点）
         groupAdapter.currentSelected = currentProvinceIndex
-        groupAdapter.submitList(provinces) {
+        groupAdapter.submitList(displayGroups) {
             binding.groupList.scrollToPosition(currentProvinceIndex)
         }
         // 右排显示当前分组频道，焦点给当前播放频道（用户直接选频道）
-        if (currentProvinceIndex < provinces.size) {
-            val live = provinces[currentProvinceIndex]
+        if (currentProvinceIndex < displayGroups.size) {
+            val live = displayGroups[currentProvinceIndex]
             channelAdapter.currentPlayingUrl = currentVod?.url
             channelAdapter.submitList(live.vods) {
                 binding.channelList.post {
-                    val idx = if (currentVod != null && currentVod!!.tagIndex == currentProvinceIndex) {
+                    val idx = if (currentVod != null && currentVod!!.tagIndex + 1 == currentProvinceIndex) {
                         currentVod!!.detailIndex.coerceAtLeast(0).coerceAtMost(live.vods.lastIndex)
                     } else 0
                     binding.channelList.scrollToPosition(idx)

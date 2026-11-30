@@ -300,18 +300,36 @@
             android:overScrollMode="never"
             android:padding="@dimen/px18" />
 
-        <!-- 右侧：频道列表 -->
-        <com.mytvb.core.ui.focus.FocusLockRecyclerView
-            android:id="@+id/channel_list"
+        <!-- 右侧：频道列表（顶部一行操作提示，issue#165 长按收藏入口此前全靠用户自己发现） -->
+        <LinearLayout
             android:layout_width="@dimen/px675"
             android:layout_height="match_parent"
             android:background="#AA000000"
-            android:clipToPadding="false"
-            android:descendantFocusability="afterDescendants"
-            android:focusable="true"
-            android:focusableInTouchMode="true"
-            android:overScrollMode="never"
-            android:padding="@dimen/px18" />
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="@dimen/px18"
+                android:paddingTop="@dimen/px14"
+                android:paddingEnd="@dimen/px18"
+                android:singleLine="true"
+                android:text="@string/marmot_channel_menu_hint"
+                android:textColor="#99FFFFFF"
+                android:textSize="@dimen/px20" />
+
+            <com.mytvb.core.ui.focus.FocusLockRecyclerView
+                android:id="@+id/channel_list"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:descendantFocusability="afterDescendants"
+                android:focusable="true"
+                android:focusableInTouchMode="true"
+                android:overScrollMode="never"
+                android:padding="@dimen/px18" />
+        </LinearLayout>
 
         <!-- 右侧空白区：点击关闭菜单 -->
         <FrameLayout

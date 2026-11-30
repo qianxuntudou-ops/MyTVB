@@ -23,6 +23,7 @@ import com.mytvb.feature.marmot.domain.MarmotModels.Vod
  * - 下键在最后项 → 跳到第一（环形），return true
  * - 左键 → 焦点切到左排当前选中分组，return true
  * - 右键 → 切换收藏，return true
+ * - OK 短按 → 播放（click）；OK 长按 → 切换收藏（issue#165，标准 View 长按）
  * - 其他 → return false（交给系统，正常上下移动）
  */
 class ChannelAdapter(
@@ -35,6 +36,9 @@ class ChannelAdapter(
             // 只刷新可见项（避免 notifyDataSetChanged 重建 View 丢焦点）
             notifyItemRangeChanged(0, itemCount)
         }
+
+    /** 收藏切换回调（OK 长按 / 右键触发），由宿主改数据模型 + 持久化 + 刷新浮层。 */
+    var onFavoriteToggle: ((Vod, Int) -> Unit)? = null
 
     var groupRecyclerView: RecyclerView? = null
     var groupAdapter: GroupAdapter? = null
@@ -81,6 +85,17 @@ class ChannelAdapter(
             if (pos != RecyclerView.NO_POSITION) onChannelClick(getItem(pos))
         }
 
+        // OK 长按 → 切换收藏（短按仍走上面的 click 播放；长按触发后系统不再派发 click）
+        holder.itemView.setOnLongClickListener {
+            val pos = holder.bindingAdapterPosition
+            if (pos == RecyclerView.NO_POSITION) {
+                false
+            } else {
+                onFavoriteToggle?.invoke(getItem(pos), pos)
+                true
+            }
+        }
+
         holder.itemView.setOnKeyListener { v, keyCode, event ->
             val pos = holder.bindingAdapterPosition
             // 严格对标参考：只 ACTION_DOWN 处理，否则返回 false
@@ -123,9 +138,7 @@ class ChannelAdapter(
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
                     val newPos = holder.bindingAdapterPosition
                     if (newPos != RecyclerView.NO_POSITION) {
-                        val vod = getItem(newPos)
-                        vod.favorite = !vod.favorite
-                        notifyItemChanged(newPos)
+                        onFavoriteToggle?.invoke(getItem(newPos), newPos)
                     }
                     return@setOnKeyListener true
                 }
@@ -135,13 +148,36 @@ class ChannelAdapter(
         }
     }
 
+    override fun onBindViewHolder(holder: VH, position: Int, payloads: List<Any>) {
+        // 收藏切换走 payload 部分刷新：只刷爱心，不重建整项（full rebind 的 change 动画
+        // 会换 ViewHolder 挂焦点，长按/右键后焦点原地丢失）
+        if (payloads.contains(PAYLOAD_FAVORITE)) {
+            val item = getItem(position)
+            holder.favoriteIcon.visibility = if (item.favorite) View.VISIBLE else View.GONE
+            holder.favoriteIcon.setImageResource(
+                if (item.favorite) R.drawable.ic_marmot_favorite_filled
+                else R.drawable.ic_marmot_favorite_border
+            )
+            return
+        }
+        super.onBindViewHolder(holder, position, payloads)
+    }
+
     private fun scrollToPositionAndFocus(itemView: View, pos: Int) {
         val rv = itemView.parent as? RecyclerView ?: return
-        rv.smoothScrollToPosition(pos)
+        // 环形跳转必须瞬间落位：smoothScrollToPosition 是异步长滚动，post 执行时目标 view
+        // 还没 layout（findViewByPosition=null）焦点落空，原焦点项随后被滚动带出屏幕回收，
+        // 系统 focusSearch 在滚动中途的可见项里乱搜，焦点漂到列表中间（issue#165）。
+        // scrollToPosition 单帧完成 layout，post 时目标 view 已就位，requestFocus 稳定命中
+        // （同 showChannelMenu 打开浮层定位当前频道的形态）。
+        rv.scrollToPosition(pos)
         rv.post { rv.layoutManager?.findViewByPosition(pos)?.requestFocus() }
     }
 
     companion object {
+        /** 收藏态部分刷新 payload（notifyItemChanged 带 payload 走 onBindViewHolder(payloads)）。 */
+        const val PAYLOAD_FAVORITE = "payload_favorite"
+
         private val DIFF = object : DiffUtil.ItemCallback<Vod>() {
             override fun areItemsTheSame(o: Vod, n: Vod) = o.url == n.url
             override fun areContentsTheSame(o: Vod, n: Vod) = o.name == n.name && o.url == n.url && o.favorite == n.favorite

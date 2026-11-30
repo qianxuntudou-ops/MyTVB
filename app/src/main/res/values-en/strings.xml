@@ -328,6 +328,9 @@
     <string name="cctv_channel_select">Channels</string>
     <string name="channel">Channel</string>
     <string name="marmot_player_hint">Up/Down to switch channels · OK/tap to show controls · MENU for channel list</string>
+    <string name="marmot_favorite_group">My Favorites</string>
+    <string name="marmot_favorite_empty">Favorites is empty. Long-press OK on a channel to add it</string>
+    <string name="marmot_channel_menu_hint">OK to play · Long-press OK to favorite/unfavorite</string>
     <string name="marmot_stall_auto_recover">Stream stalled, auto refreshing…</string>
     <string name="marmot_stall_give_up">Stream keeps stalling, please refresh or switch channel</string>
     <string name="cctv_vod">CCTV VOD</string>

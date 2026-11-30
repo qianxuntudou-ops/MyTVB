@@ -96,7 +96,9 @@ class GroupAdapter(
 
     private fun scrollToPositionAndFocus(itemView: View, pos: Int) {
         val rv = itemView.parent as? RecyclerView ?: return
-        rv.smoothScrollToPosition(pos)
+        // 与 ChannelAdapter 同款（issue#165）：smoothScrollToPosition 异步长滚动会让 post 时
+        // 目标 view 尚未 layout、焦点落空后被系统 focusSearch 漂移到列表中间，改瞬间落位。
+        rv.scrollToPosition(pos)
         rv.post { rv.layoutManager?.findViewByPosition(pos)?.requestFocus() }
     }
 

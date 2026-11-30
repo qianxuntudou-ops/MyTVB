@@ -428,6 +428,9 @@
     <string name="cctv_channel_select">频道选择</string>
     <string name="channel">频道</string>
     <string name="marmot_player_hint">上下键切换频道 · 确定键/点击屏幕呼出控制栏 · 菜单键选择频道</string>
+    <string name="marmot_favorite_group">我的收藏</string>
+    <string name="marmot_favorite_empty">收藏夹是空的，在频道上长按确定键即可收藏</string>
+    <string name="marmot_channel_menu_hint">确定键播放 · 长按确定键收藏/取消收藏</string>
     <string name="marmot_stall_auto_recover">直播卡顿，自动刷新中…</string>
     <string name="marmot_stall_give_up">直播多次卡顿，请手动刷新或切换频道</string>
     <string name="minor_protection">青少年保护</string>
