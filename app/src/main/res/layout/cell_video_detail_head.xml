@@ -274,7 +274,7 @@
             android:layout_width="@dimen/px30"
             android:layout_height="@dimen/px30"
             app:srcCompat="@drawable/ic_plus"
-            app:tint="@android:color/white" />
+            app:tint="?android:attr/textColorPrimary" />
 
         <androidx.appcompat.widget.AppCompatTextView
             android:id="@+id/text_follow"
@@ -282,7 +282,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/px8"
             android:text="@string/follow"
-            android:textColor="@android:color/white"
+            android:textColor="?android:attr/textColorPrimary"
             android:textSize="@dimen/px26" />
     </androidx.appcompat.widget.LinearLayoutCompat>
 
@@ -410,7 +410,7 @@
             android:paddingEnd="@dimen/px20"
             android:paddingBottom="@dimen/px10"
             android:text="@string/detail"
-            android:textColor="@android:color/white"
+            android:textColor="?android:attr/textColorPrimary"
             android:textSize="@dimen/px26"
             android:visibility="gone" />
     </androidx.appcompat.widget.LinearLayoutCompat>

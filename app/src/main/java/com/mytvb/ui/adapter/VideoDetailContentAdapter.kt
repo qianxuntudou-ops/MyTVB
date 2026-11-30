@@ -602,22 +602,27 @@ internal class VideoDetailContentAdapter(
             relationAttribute = attribute
             val isMutual = attribute == 6
             val isFollowing = attribute == 2 || attribute == 6
-            val white = ContextCompat.getColorStateList(context, android.R.color.white)
+            // 按钮底色走 ?attr/buttonBackgroundColor（白/粉浅主题为浅灰底），文字/图标必须跟随主题：
+            // 浅主题深色、深主题白色；写死白色会让浅主题下白底白字不可见（issue#166）
+            val buttonTextColor = resolveThemedTextColor(
+                context, android.R.attr.textColorPrimary, 0xFFEEEEEE.toInt()
+            )
+            val tint = android.content.res.ColorStateList.valueOf(buttonTextColor)
             if (isMutual) {
                 binding.textFollow.text = context.getString(R.string.follow_as_friend)
-                binding.textFollow.setTextColor(ContextCompat.getColor(context, android.R.color.white))
+                binding.textFollow.setTextColor(buttonTextColor)
                 binding.iconFollow.setImageResource(R.drawable.ic_check)
-                binding.iconFollow.imageTintList = white
+                binding.iconFollow.imageTintList = tint
             } else if (isFollowing) {
                 binding.textFollow.text = context.getString(R.string.followed)
-                binding.textFollow.setTextColor(ContextCompat.getColor(context, android.R.color.white))
+                binding.textFollow.setTextColor(buttonTextColor)
                 binding.iconFollow.setImageResource(R.drawable.ic_check)
-                binding.iconFollow.imageTintList = white
+                binding.iconFollow.imageTintList = tint
             } else {
                 binding.textFollow.text = context.getString(R.string.follow)
-                binding.textFollow.setTextColor(ContextCompat.getColor(context, android.R.color.white))
+                binding.textFollow.setTextColor(buttonTextColor)
                 binding.iconFollow.setImageResource(R.drawable.ic_plus)
-                binding.iconFollow.imageTintList = white
+                binding.iconFollow.imageTintList = tint
             }
         }
 
