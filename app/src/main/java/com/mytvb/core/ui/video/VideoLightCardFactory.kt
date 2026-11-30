@@ -158,7 +158,9 @@ class VideoCoverMetaOverlayView @JvmOverloads constructor(
     private val gradientClipPath = Path()
     private val gradientClipRect = RectF()
     private val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = resolveThemedTextColor(context, android.R.attr.textColorPrimary, 0xFFEEEEEE.toInt())
+        // meta 行压在封面恒黑 scrim 上（rebuildCoverGradient），不随主题变色：
+        // 主题 textColorPrimary 在白/粉主题解析成近黑 #18191C，深色封面下不可见（issue#166）
+        color = 0xFFFFFFFF.toInt()
         textSize = metrics.metaTextSize
     }
     private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
