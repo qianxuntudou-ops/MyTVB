@@ -1370,7 +1370,10 @@ class VideoPlayerViewModel(
 
     fun playRelatedVideo(video: VideoModel, preferLastPlayTime: Boolean = true) {
         val targetAid = video.aid.takeIf { it > 0L } ?: currentAid
-        val targetBvid = video.bvid.takeIf { it.isNotBlank() } ?: currentBvid
+        // 目标 bvid 只取条目自带值，不回退 currentBvid：APP 端推荐流条目 bvid 有意留空，
+        // 回退会把「下一个视频」的 detail 定位到「上一个视频」的稿件上（bvid 优先于 aid），
+        // 上下滑永远切到同一个稿件（issue#164）；bvid 留空走 view?aid= 解析链取真实稿件
+        val targetBvid = video.bvid.takeIf { it.isNotBlank() }
         val targetSeasonId = video.playbackSeasonId.takeIf { it > 0L }
         val targetEpId = video.playbackEpId.takeIf { it > 0L }
         if (targetAid == null && targetBvid.isNullOrBlank() && targetEpId == null && targetSeasonId == null) {

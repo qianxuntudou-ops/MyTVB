@@ -2210,11 +2210,17 @@ private fun com.mytvb.model.video.VideoModel.douyinDebugId(): String {
 }
 
 private fun com.mytvb.model.video.VideoModel.douyinIdentityKey(): String {
-    val epKey = playbackEpId.takeIf { it > 0L }?.let { "ep:$it" }
-    val bvidKey = bvid.takeIf { it.isNotBlank() }?.let { "bvid:$it" }
-    val aidKey = aid.takeIf { it > 0L }?.let { "aid:$it" }
-    val cidKey = cid.takeIf { it > 0L }?.let { "cid:$it" }
-    return listOfNotNull(epKey, bvidKey, aidKey, cidKey).joinToString("|")
+    // 规范形身份键，与 isSameDouyinVideo 同语义（aid 优先）。不能用逐段拼接：
+    // APP 端推荐流条目 bvid 有意留空（parseAppFeedItem），detail 回来后
+    // mergeCurrentVideo 会把真实 bvid 修正进 currentVideo，拼接键必漂移，
+    // resetDouyinModeIfNeeded 会把队列内导航误判成外部导航整队 reset，
+    // 重建从 freshIdx=1 拉回同一批第 1 页 → 上下滑永远切到同一个视频（issue#164）
+    return when {
+        aid > 0L -> "aid:$aid"
+        bvid.isNotBlank() -> "bvid:$bvid"
+        playbackEpId > 0L -> "ep:$playbackEpId"
+        else -> ""
+    }
 }
 
 private fun com.mytvb.model.video.VideoModel.isSameDouyinVideo(other: com.mytvb.model.video.VideoModel?): Boolean {
