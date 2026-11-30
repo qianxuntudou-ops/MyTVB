@@ -36,6 +36,7 @@ import com.mytvb.databinding.ActivityMarmotLiveBinding
 import com.mytvb.feature.cctv.CctvLiveQuality
 import com.mytvb.feature.player.settings.PlayerSettingsStore
 import com.mytvb.feature.cctv.CctvLiveQualityHook
+import com.mytvb.feature.marmot.CloudChannelSource
 import com.mytvb.feature.marmot.MarmotCloudUpdate
 import com.mytvb.feature.marmot.MarmotJsBridge
 import com.mytvb.feature.marmot.MarmotLiveData
@@ -139,6 +140,11 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         // lazy：字段初始化器早于 attach()，getString 不可用（见 cctvQualityProvider 注释）
         Live(tag = "favorite", name = getString(R.string.marmot_favorite_group))
     }
+    /**
+     * 播放上下文是否来自「我的收藏」组（2026-11-30）：从收藏组选台播放后，
+     * 上下键应在收藏组内循环，而不是回到频道的原属分组。其它入口播放时置 false。
+     */
+    private var playContextFavorites = false
     /** 频道列表当前选中的分组索引（左排显示列表位置，「我的收藏」恒为 0）。 */
     private var currentProvinceIndex = 0
     /** 频道列表是否显示。 */
@@ -357,6 +363,46 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 provinces.add(filteredLive)
                 cctvIndex++
             }
+            // 云端精选源（GitHub 每日筛选产物）：追加到列表尾部。
+            // 先读磁盘缓存让列表秒出；后台拉最新版（下次进入生效，与 MarmotCloudUpdate
+            // 同模式，不阻塞首播）。直链 HLS 由 playCurrent 的 startDirectHlsLive 播放。
+            val cloudPrefix = getString(R.string.marmot_cloud_source_prefix)
+            val cloudCached = CloudChannelSource.loadCached(this@MarmotLiveActivity, cloudPrefix)
+            // H.264 回退（2026-11-30 用户定）：设备无 HEVC 硬解时，云端源只留非 HEVC 的
+            // （清单里同频道会带一条 H264 回退源 [FB]，优先用它）；某频道只有 HEVC 源
+            // （如 4K）则整组隐藏——留着只会让用户点到必然失败的源。
+            val hasHevcHw = runCatching {
+                com.mytvb.core.common.media.VideoCodecSupport.getHardwareSupportedCodecs()
+                    .contains(com.mytvb.model.video.quality.VideoCodecEnum.HEVC)
+            }.getOrDefault(false)
+            for (live in cloudCached) {
+                val useVods = if (hasHevcHw) {
+                    live.vods
+                } else {
+                    live.vods.filter { it.codec != "HEVC" }
+                }
+                if (useVods.isEmpty()) {
+                    AppLog.i(TAG, "initData: 云端组 ${live.name} 无 HEVC 硬解且无 H264 源，隐藏")
+                    continue
+                }
+                if (!hasHevcHw) {
+                    AppLog.i(TAG, "initData: 云端组 ${live.name} ${live.vods.size}→" +
+                        "${useVods.size} 条（无 HEVC 硬解，已过滤 HEVC）")
+                }
+                val filteredLive = Live(tag = live.tag, name = live.name, index = cctvIndex,
+                    vods = useVods.toMutableList())
+                useVods.forEachIndexed { j, vod ->
+                    vod.tagIndex = cctvIndex
+                    vod.detailIndex = j
+                    vod.key = "${cctvIndex}_$j"
+                }
+                provinces.add(filteredLive)
+                cctvIndex++
+            }
+            if (cloudCached.isNotEmpty()) {
+                AppLog.i(TAG, "initData: 云端源缓存 ${cloudCached.size} 组/" +
+                    "${cloudCached.sumOf { it.vods.size }} 频道")
+            }
             AppLog.i(TAG, "initData: 频道白名单过滤后 ${provinces.size} 个分组，" +
                 "${provinces.sumOf { it.vods.size }} 个频道")
             if (provinces.isEmpty()) {
@@ -366,7 +412,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             // 收藏回填（issue#165）：读持久化 URL 集合 → 标记 Vod.favorite → 聚合「我的收藏」分组
             favoriteUrls.clear()
             favoriteUrls.addAll(appSettings.getCachedStringSet(KEY_FAVORITE_CHANNEL_URLS))
-            provinces.flatMap { it.vods }.forEach { vod -> if (vod.url in favoriteUrls) vod.favorite = true }
+            provinces.flatMap { it.vods }.forEach { vod -> if (favoriteKey(vod) in favoriteUrls) vod.favorite = true }
             rebuildFavoriteLive()
             // 3. 恢复上次观看频道：优先按保存的 URL 反查（白名单频道），否则回退首个频道
             val lastUrl = appSettings.getCachedString(KEY_LAST_CHANNEL_URL, null)
@@ -386,6 +432,15 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                         .getOrDefault(false)
                 }
                 AppLog.i(TAG, "initData: 云端更新结果=$updated（后台，下次进入生效）")
+            }
+            // 3. 后台刷新云端精选源（带镜像轮换；成功后写缓存，下次进入生效）
+            launch {
+                val fresh = withContext(Dispatchers.IO) {
+                    runCatching { CloudChannelSource.fetchAndCache(this@MarmotLiveActivity, cloudPrefix) }
+                        .onFailure { AppLog.e(TAG, "云端源刷新异常: ${it.javaClass.simpleName}: ${it.message}", it) }
+                        .getOrDefault(emptyList())
+                }
+                AppLog.i(TAG, "initData: 云端源刷新结果=${fresh.size} 组（后台，下次进入生效）")
             }
         }
     }
@@ -425,6 +480,11 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 startCmgNativeLive(cmgPid, cmgCnlid)
             } else if (channelId != null) {
                 playCctvViaWebView(channelId)
+            } else if (vod.url.contains(".m3u8", ignoreCase = true)) {
+                // 云端精选源（直链 HLS，每频道一条最高画质源）：原生 ExoPlayer 直拉，
+                // 不走央视 vdn 解密链（那是受保护流专用）
+                AppLog.i(TAG, "playCurrent: 云端直链 HLS url=${vod.url.take(80)}")
+                startDirectHlsLive(vod.url)
             } else {
                 AppLog.i(TAG, "playCurrent: Marmot 模式 url=${vod.url}")
                 // 非 CCTV 整页劫持：先显示全黑遮罩，并确保遮罩真正绘制上屏后再加载官网网页，
@@ -527,6 +587,77 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         AppLog.w(TAG, "原生直拉回退 WebView：$reason")
         vdnNativeBrokenForSession = true
         playCctvViaWebView(channelId)
+    }
+
+    /**
+     * 云端精选源直链 HLS 原生播放（不经 vdn 解析/解密，普通 ExoPlayer + HttpDataSource）。
+     * 首帧回调掀盖；失败只提示不自动回退（直链源没有 WebView 回退路径）。
+     */
+    private fun startDirectHlsLive(url: String) {
+        showVideoCover(pollWeb = false) {
+            updateVideoCoverText(getString(R.string.cctv_stage_connecting))
+            stopNativeLivePlayer()
+            binding.webviewWrapper.visibility = View.GONE
+            binding.nativePlayerView.visibility = View.VISIBLE
+            val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+                .setDefaultRequestProperties(
+                    mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
+                )
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(8_000)
+                .setReadTimeoutMs(8_000)
+            val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                .setBufferDurationsMs(10_000, 30_000, 1_500, 4_000)
+                .build()
+            val player = androidx.media3.exoplayer.ExoPlayer.Builder(this@MarmotLiveActivity)
+                .setMediaSourceFactory(
+                    androidx.media3.exoplayer.source.DefaultMediaSourceFactory(httpFactory)
+                )
+                .setLoadControl(loadControl)
+                .build()
+            nativePlayer = player
+            binding.nativePlayerView.player = player
+            player.addListener(directHlsListener)
+            player.addAnalyticsListener(nativeAnalyticsListener)
+            player.setMediaItem(
+                androidx.media3.common.MediaItem.Builder()
+                    .setUri(url)
+                    .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                    .build()
+            )
+            player.playWhenReady = true
+            player.prepare()
+            updateVideoCoverText(getString(R.string.cctv_stage_buffering))
+            AppLog.i(TAG, "云端直链起播 url=${url.take(80)}")
+        }
+    }
+
+    /** 直链 HLS 播放器监听（失败只提示，不接央视的 vdn 回退链）。 */
+    private val directHlsListener = object : androidx.media3.common.Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            val name = when (playbackState) {
+                androidx.media3.common.Player.STATE_IDLE -> "IDLE"
+                androidx.media3.common.Player.STATE_BUFFERING -> "BUFFERING"
+                androidx.media3.common.Player.STATE_READY -> "READY"
+                androidx.media3.common.Player.STATE_ENDED -> "ENDED"
+                else -> "$playbackState"
+            }
+            AppLog.i(TAG, "directHls state=$name")
+        }
+
+        override fun onRenderedFirstFrame() {
+            if (binding.videoCover.visibility == View.VISIBLE) {
+                AppLog.i(TAG, "云端直链首帧，掀盖")
+                hideVideoCover()
+            }
+        }
+
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            // HEVC 源在无 HEVC 解码器的设备上会走到这里（MediaCodec 找不到解码器）
+            AppLog.e(TAG, "云端直链播放错误: ${error.errorCodeName} ${error.message}")
+            hideVideoCover()
+            AppToast.show(this@MarmotLiveActivity, "该源无法播放: ${error.errorCodeName}")
+        }
     }
 
     /**
@@ -1272,6 +1403,8 @@ $scriptTags
     /** 频道列表适配器（RecyclerView，对标截图样式）。 */
     private val channelAdapter = com.mytvb.ui.adapter.ChannelAdapter { vod ->
         if (vod.url.isNotEmpty()) {
+            // 从「我的收藏」组选台：播放态上下键在收藏组内循环（用户 2026-11-30 期望）
+            playContextFavorites = isChannelMenuShowing && currentProvinceIndex == 0
             currentVod = vod
             playCurrent()
             hideChannelMenu()
@@ -1315,12 +1448,27 @@ $scriptTags
     }
 
     /**
+     * 收藏键（2026-11-30 用户提出的稳定性问题）：云端源每天更新、同频道 URL 会换，
+     * 用 URL 作收藏键会导致更新后收藏丢失。云端组用「组 tag#频道名」作稳定身份；
+     * 本地源 URL 固定，继续用 URL（兼容既有收藏数据）。
+     */
+    private fun favoriteKey(vod: Vod): String {
+        val live = provinces.getOrNull(vod.tagIndex)
+        return if (live != null && live.tag.startsWith("cloud_")) {
+            "${live.tag}#${vod.name}"
+        } else {
+            vod.url
+        }
+    }
+
+    /**
      * 收藏/取消收藏（OK 长按或右键，issue#165）。
      * 改 Vod.favorite → 持久化 URL 集合 → 当前项 payload 刷爱心 → 浏览「我的收藏」时右排实时增删。
      */
     private fun toggleFavorite(vod: Vod, pos: Int) {
         vod.favorite = !vod.favorite
-        if (vod.favorite) favoriteUrls.add(vod.url) else favoriteUrls.remove(vod.url)
+        val fk = favoriteKey(vod)
+        if (vod.favorite) favoriteUrls.add(fk) else favoriteUrls.remove(fk)
         appSettings.putStringSetBlocking(KEY_FAVORITE_CHANNEL_URLS, favoriteUrls)
         rebuildFavoriteLive()
         AppLog.i(TAG, "toggleFavorite: ${vod.name} -> ${vod.favorite}（共 ${favoriteUrls.size} 个收藏）")
@@ -1575,6 +1723,19 @@ $scriptTags
         if (provinces.isEmpty()) return null
         val vod = currentVod ?: provinces.first().vods.firstOrNull()?.also { currentVod = it } ?: return null
         // 基于过滤后的 provinces 做 D-pad 四向环形切台（不再用 MarmotLiveData 的全量导航 map）
+        // 从「我的收藏」组选台播放：上下键在收藏列表内环形循环（不回到原属分组）
+        val favs = favoriteLive.vods
+        if (playContextFavorites && favs.size > 1 && (direction == "up" || direction == "down")) {
+            val ci = favs.indexOfFirst { it.url == vod.url }
+            if (ci >= 0) {
+                val ni = if (direction == "up") {
+                    if (ci == 0) favs.lastIndex else ci - 1
+                } else {
+                    if (ci == favs.lastIndex) 0 else ci + 1
+                }
+                return favs[ni]
+            }
+        }
         val tagIdx = vod.tagIndex.coerceIn(0, provinces.lastIndex)
         val detailIdx = vod.detailIndex.coerceIn(0, provinces[tagIdx].vods.lastIndex)
         return when (direction) {

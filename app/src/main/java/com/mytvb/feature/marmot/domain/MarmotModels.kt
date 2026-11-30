@@ -42,5 +42,7 @@ object MarmotModels {
         @Transient var detailIndex: Int = 0
         @Transient var key: String = ""
         @Transient var favorite: Boolean = false
+        /** 云端源编码标注（H264/HEVC，空=未知）：无 HEVC 硬解的设备据此选 H264 回退。 */
+        @Transient var codec: String = ""
     }
 }

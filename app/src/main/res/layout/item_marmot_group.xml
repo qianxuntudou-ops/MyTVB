@@ -2,13 +2,13 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="@dimen/px9"
+    android:layout_marginBottom="@dimen/px6"
     android:background="@drawable/bg_marmot_channel_item"
     android:clickable="true"
     android:focusable="true"
     android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="@dimen/px27">
+    android:padding="@dimen/px16">
 
     <TextView
         android:id="@+id/group_name"
@@ -18,5 +18,5 @@
         android:gravity="center_vertical"
         android:maxLines="1"
         android:textColor="@android:color/white"
-        android:textSize="@dimen/px36" />
+        android:textSize="@dimen/px30" />
 </LinearLayout>

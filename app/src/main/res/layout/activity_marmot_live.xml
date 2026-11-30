@@ -298,6 +298,7 @@
             android:focusable="true"
             android:focusableInTouchMode="true"
             android:overScrollMode="never"
+            android:scrollbars="vertical"
             android:padding="@dimen/px18" />
 
         <!-- 右侧：频道列表（顶部一行操作提示，issue#165 长按收藏入口此前全靠用户自己发现） -->
