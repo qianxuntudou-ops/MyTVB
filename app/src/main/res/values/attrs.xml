@@ -36,6 +36,10 @@
     <attr name="tabBarSelected" format="color|reference" />
     <attr name="dividerColor" format="color|reference" />
     <attr name="thirdBackgroundColor" format="color|reference" />
+    <!-- 右上角时钟胶囊底板（design/myblbl-ui-redesign.html .clock）：半透明填充+细描边，
+         深底主题（黑/蓝/紫/红/经典壁纸）用白系、浅底主题（白/粉）用黑系，各主题在 styles 赋值 -->
+    <attr name="clockPillBackground" format="color|reference" />
+    <attr name="clockPillStroke" format="color" />
     <!-- 弹窗壳底图（叠加在 thirdBackgroundColor 之上、描边之下）。
          经典主题壁纸本身就是粉紫插画，弹窗只铺纯色 #2E1A24 与整页割裂，
          由 ClassicsTheme 指向壁纸同源暗化图，其余主题指 dialog_card_image_empty（全透明）。

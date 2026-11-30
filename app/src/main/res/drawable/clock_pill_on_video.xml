@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 播放器右上角时钟胶囊底板（design/myblbl-ui-redesign.html .p-top .clock）：
+     播放画面恒黑，不走主题 attr，写死白系半透明（填充 16% + 描边 26%） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/clockPillBgOnVideo" />
+    <stroke
+        android:width="@dimen/px3"
+        android:color="@color/clockPillStrokeOnVideo" />
+    <corners android:radius="@dimen/px50" />
+</shape>

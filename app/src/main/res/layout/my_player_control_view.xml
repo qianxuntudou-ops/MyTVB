@@ -38,10 +38,13 @@
             android:id="@+id/text_clock"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:background="@drawable/clock_pill_on_video"
+            android:paddingStart="@dimen/px28"
+            android:paddingEnd="@dimen/px28"
+            android:paddingTop="@dimen/px8"
+            android:paddingBottom="@dimen/px8"
             android:layout_marginTop="@dimen/px8"
-            android:layout_marginEnd="@dimen/px20"
-            android:shadowColor="@color/black"
-            android:shadowRadius="7"/>
+            android:layout_marginEnd="@dimen/px20"/>
     </FrameLayout>
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_gravity="bottom"

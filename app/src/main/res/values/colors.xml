@@ -26,6 +26,15 @@
     <color name="call_notification_decline_color">#d93025</color>
     <color name="cardview_dark_background">#424242</color>
     <color name="cardview_light_background">#ffffff</color>
+    <!-- 时钟胶囊底板（clock_pill_page）：深底主题白系 / 浅底主题黑系，透明度对齐设计稿
+         （deep: fill 14% + stroke 26%；light: fill 7% + stroke 16%）；OnVideo 供播放器
+         恒黑画面用（fill 16%，设计稿 .p-top .clock） -->
+    <color name="clockPillBgDark">#24ffffff</color>
+    <color name="clockPillBgLight">#12000000</color>
+    <color name="clockPillBgOnVideo">#29ffffff</color>
+    <color name="clockPillStrokeDark">#42ffffff</color>
+    <color name="clockPillStrokeLight">#29000000</color>
+    <color name="clockPillStrokeOnVideo">#42ffffff</color>
     <color name="colorAccent">#bb86fc</color>
     <color name="colorAccent2">#88bb86fc</color>
     <color name="design_dark_default_color_background">#121212</color>

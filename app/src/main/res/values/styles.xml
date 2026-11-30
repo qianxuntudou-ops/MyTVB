@@ -214,6 +214,10 @@
              归位到 thirdBackgroundColor(#454545)，与 issue#144 前静态 #3D3D3D 同语义 -->
         <item name="thirdBackgroundColor">@color/thirdBackgroundColor</item>
         <item name="buttonStrokeColor">@color/buttonStrokeDark</item>
+        <!-- 时钟胶囊底板白系：基座各主题（黑/蓝/紫/红/经典壁纸）页面底都是深色，
+             白/粉浅底在 WhiteTheme 覆写 -->
+        <item name="clockPillBackground">@color/clockPillBgDark</item>
+        <item name="clockPillStroke">@color/clockPillStrokeDark</item>
     </style>
     <!-- 以下三个 manifest 主题直接作为 Activity/Application 主题，兜底 dialogCardImage，
          避免冷启动/启动页阶段 inflate 弹窗布局时 ?attr/dialogCardImage 解析不到而抛
@@ -280,6 +284,9 @@
         <item name="thirdBackgroundColor">@color/backgroundColorLight</item>
         <item name="buttonStrokeColor">@color/divideColorLight</item>
         <item name="dialogCardImage">@drawable/dialog_card_image_empty</item>
+        <!-- 时钟胶囊底板黑系：白/粉浅底页面（LightTheme/PinkTheme 继承） -->
+        <item name="clockPillBackground">@color/clockPillBgLight</item>
+        <item name="clockPillStroke">@color/clockPillStrokeLight</item>
     </style>
     <style name="WindowAnimationTransition" parent="">
         <item name="android:windowEnterAnimation">@android:anim/fade_in</item>

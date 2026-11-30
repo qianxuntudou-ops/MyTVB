@@ -55,8 +55,11 @@
             android:id="@+id/text_clock"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:shadowColor="@color/black"
-            android:shadowRadius="7"/>
+            android:background="@drawable/clock_pill_on_video"
+            android:paddingStart="@dimen/px28"
+            android:paddingEnd="@dimen/px28"
+            android:paddingTop="@dimen/px8"
+            android:paddingBottom="@dimen/px8"/>
     </LinearLayout>
     <!-- 底栏：标题 + 进度条 + 播放/暂停/快退/快进 + 时间（对齐 B 站 exo_bottom_bar 结构） -->
     <LinearLayout
@@ -238,8 +241,11 @@
         android:layout_marginEnd="@dimen/px30"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:shadowColor="@color/black"
-        android:shadowRadius="7"
+        android:background="@drawable/clock_pill_on_video"
+        android:paddingStart="@dimen/px28"
+        android:paddingEnd="@dimen/px28"
+        android:paddingTop="@dimen/px8"
+        android:paddingBottom="@dimen/px8"
         android:visibility="gone"/>
     <!-- 暂停大图标：暂停+控制栏隐藏时右下角定格提示（尺寸/边距/透明度全套对齐 B 站 image_pause_indicator） -->
     <androidx.appcompat.widget.AppCompatImageView
