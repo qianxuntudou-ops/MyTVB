@@ -1118,6 +1118,16 @@ class HongguoRepository private constructor(context: Context) {
 
     fun history(): List<WatchRecord> = readRecords("history")
 
+    /**
+     * 删除一条观看历史（历史货架长按菜单）：移除本地 history 记录；登录态后台发
+     * 云端软删除（官方 update/v 同款），失败不回滚本地——本地为准，云端尽力。
+     * 只动 history 列表，收藏不受影响；续播进度随记录一并清除（再播从头开始）。
+     */
+    fun removeHistory(seriesId: String) {
+        writeRecords("history", history().filter { it.seriesId != seriesId })
+        cloudAsync { sync.deleteHistory(seriesId) }
+    }
+
     fun saveProgress(record: WatchRecord, vid: String = record.seriesId, pushCloud: Boolean = true) {
         val list = history().filter { it.seriesId != record.seriesId }.toMutableList()
         list.add(0, record)

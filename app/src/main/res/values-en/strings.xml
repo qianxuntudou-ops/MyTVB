@@ -93,6 +93,10 @@
     <string name="hongguo_menu_related_summary">Viewers also watched</string>
     <string name="hongguo_menu_related_empty">No related works yet</string>
     <string name="hongguo_menu_related_failed">Failed to load related</string>
+    <string name="hongguo_menu_delete_history">Remove from history</string>
+    <string name="hongguo_menu_delete_history_summary">Removes this title from history; watching starts over</string>
+    <string name="hongguo_menu_delete_history_done">Removed from history</string>
+    <string name="hongguo_menu_delete_history_failed">Failed to remove, try again later</string>
     <string name="hongguo_not_logged_in">Not signed in</string>
     <string name="hongguo_login">Sign in to Hongguo</string>
     <string name="hongguo_login_p2">Hongguo sign-in arrives in the next version, separate from bilibili</string>

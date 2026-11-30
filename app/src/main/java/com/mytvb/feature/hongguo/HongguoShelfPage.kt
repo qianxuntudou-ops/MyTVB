@@ -39,7 +39,12 @@ class HongguoShelfPage : Fragment(), HongguoPageFocus {
         HongguoDramaAdapter(
             onItemClick = ::openDetail,
             onItemLongPress = { item, _ ->
-                HongguoCardMenuDialog.show(requireContext(), repository, item)
+                // 历史货架菜单带「删除观看记录」；删除成功重拉列表（issue#159 反馈）
+                HongguoCardMenuDialog.show(
+                    requireContext(), repository, item,
+                    showDeleteHistory = source == Source.HISTORY,
+                    onHistoryDeleted = { load(Source.HISTORY) }
+                )
             }
         )
     }

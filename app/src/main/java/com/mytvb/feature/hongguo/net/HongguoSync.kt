@@ -153,6 +153,19 @@ class HongguoSync(
         return accountPost("/reading/bookapi/read_history/update/v", body).optInt("code") == 0
     }
 
+    /**
+     * 删除云端观看历史：官方历史页删除同款——同 update 端点发 is_delete=true 软删除
+     * 条目（HGTV AbstractC0162h1 history_delete 实录：全零字段+update_timestamp_ms，
+     * vid_index 恒 1），列表接口 query_soft_deleted=false 即不再下发。
+     */
+    fun deleteHistory(seriesId: String): Boolean {
+        val body = JSONObject().put(
+            "update_datas",
+            JSONArray().put(historyItem(seriesId, episodeIndex1 = 1, playMs = 0L, totalMs = 0L, epCount = 0, delete = true))
+        )
+        return accountPost("/reading/bookapi/read_history/update/v", body).optInt("code") == 0
+    }
+
     // ---- 3.5 云端历史读取（HGTV cloud.go：read_history/list GET） ----
 
     /** 云端历史条目（read_history/list/v 的 data_list，同剧多条取最近播放）。 */

@@ -93,6 +93,10 @@
     <string name="hongguo_menu_related_summary">看過這部的人也在看</string>
     <string name="hongguo_menu_related_empty">暫時沒有相關作品</string>
     <string name="hongguo_menu_related_failed">相關作品載入失敗</string>
+    <string name="hongguo_menu_delete_history">刪除觀看記錄</string>
+    <string name="hongguo_menu_delete_history_summary">從歷史中移除，再次觀看將從頭開始</string>
+    <string name="hongguo_menu_delete_history_done">已刪除觀看記錄</string>
+    <string name="hongguo_menu_delete_history_failed">刪除失敗，請稍後重試</string>
     <string name="hongguo_not_logged_in">未登入</string>
     <string name="hongguo_login">登入紅果帳號</string>
     <string name="hongguo_login_p2">紅果帳號登入將在下一版本提供，與 B 站帳號完全獨立</string>

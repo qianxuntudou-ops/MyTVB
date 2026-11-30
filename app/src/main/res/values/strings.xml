@@ -116,6 +116,10 @@
     <string name="hongguo_menu_related_summary">看过这部的人也在看</string>
     <string name="hongguo_menu_related_empty">暂时没有相关作品</string>
     <string name="hongguo_menu_related_failed">相关作品加载失败</string>
+    <string name="hongguo_menu_delete_history">删除观看记录</string>
+    <string name="hongguo_menu_delete_history_summary">从历史中移除，再次观看将从头开始</string>
+    <string name="hongguo_menu_delete_history_done">已删除观看记录</string>
+    <string name="hongguo_menu_delete_history_failed">删除失败，请稍后重试</string>
     <string name="hongguo_not_logged_in">未登录</string>
     <string name="hongguo_login">登录红果账号</string>
     <string name="hongguo_login_p2">红果账号登录将在下一版本提供，与 B 站账号完全独立</string>

@@ -33,7 +33,11 @@ import kotlinx.coroutines.launch
 class HongguoCardMenuDialog(
     context: Context,
     private val item: DramaUi,
-    private val repository: HongguoRepository
+    private val repository: HongguoRepository,
+    /** 历史货架打开时为 true：显示「删除观看记录」（其余货架无历史语义，不显示）。 */
+    private val showDeleteHistory: Boolean = false,
+    /** 删除成功后回调（历史货架重拉列表）。 */
+    private val onHistoryDeleted: (() -> Unit)? = null
 ) : AppCompatDialog(context, R.style.DialogTheme) {
 
     // Dialog.getContext()（ContextThemeWrapper→DialogTheme 恒黑）会遮蔽构造参数 context：
@@ -86,8 +90,14 @@ class HongguoCardMenuDialog(
         private const val MAX_TITLE_CHARS = 30
         private const val TITLE_ELLIPSIS = "···"
 
-        fun show(context: Context, repository: HongguoRepository, item: DramaUi) {
-            HongguoCardMenuDialog(context, item, repository).show()
+        fun show(
+            context: Context,
+            repository: HongguoRepository,
+            item: DramaUi,
+            showDeleteHistory: Boolean = false,
+            onHistoryDeleted: (() -> Unit)? = null
+        ) {
+            HongguoCardMenuDialog(context, item, repository, showDeleteHistory, onHistoryDeleted).show()
         }
     }
 
@@ -114,6 +124,9 @@ class HongguoCardMenuDialog(
         binding.buttonFavorite.setOnClickListener { toggleFavorite() }
         binding.buttonCreator.setOnClickListener { openCreatorWorks() }
         binding.buttonRelated.setOnClickListener { openRelated() }
+        binding.buttonDeleteHistory.visibility =
+            if (showDeleteHistory) View.VISIBLE else View.GONE
+        binding.buttonDeleteHistory.setOnClickListener { deleteHistory() }
         refreshFavoriteState()
         setOnShowListener {
             binding.root.post { binding.buttonFavorite.requestFocus() }
@@ -150,6 +163,23 @@ class HongguoCardMenuDialog(
             )
         )
         refreshFavoriteState()
+    }
+
+    // ---- 删除观看记录（历史货架专属；本地移除立即生效，登录态后台云软删除） ----
+
+    private fun deleteHistory() {
+        if (actionInProgress) return
+        actionInProgress = true
+        runCatching { repository.removeHistory(item.seriesId) }
+            .onSuccess {
+                toast(hostContext.getString(R.string.hongguo_menu_delete_history_done))
+                dismiss()
+                onHistoryDeleted?.invoke()
+            }
+            .onFailure {
+                toast(hostContext.getString(R.string.hongguo_menu_delete_history_failed))
+            }
+        actionInProgress = false
     }
 
     private fun openCreatorWorks() {

@@ -178,6 +178,7 @@
         android:clickable="true"
         android:focusable="true"
         android:nextFocusUp="@id/button_creator"
+        android:nextFocusDown="@id/button_delete_history"
         android:gravity="center_vertical"
         android:minHeight="@dimen/px64"
         android:orientation="horizontal"
@@ -223,6 +224,67 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/px4"
                 android:text="@string/hongguo_menu_related_summary"
+                android:textColor="?android:attr/textColorSecondary"
+                android:textSize="@dimen/px18" />
+        </androidx.appcompat.widget.LinearLayoutCompat>
+    </androidx.appcompat.widget.LinearLayoutCompat>
+
+    <!-- 删除观看记录：仅历史货架菜单显示（GONE 时焦点链自动跳过），置于末位防误触 -->
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/button_delete_history"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/px2"
+        android:background="@drawable/bg_menu_button"
+        android:clickable="true"
+        android:focusable="true"
+        android:nextFocusUp="@id/button_related"
+        android:gravity="center_vertical"
+        android:minHeight="@dimen/px64"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/px12"
+        android:paddingTop="@dimen/px6"
+        android:paddingEnd="@dimen/px12"
+        android:paddingBottom="@dimen/px6">
+
+        <FrameLayout
+            android:layout_width="@dimen/px52"
+            android:layout_height="@dimen/px52"
+            android:background="@drawable/dialog_menu_icon_background">
+
+            <androidx.appcompat.widget.AppCompatImageView
+                android:layout_width="@dimen/px30"
+                android:layout_height="@dimen/px30"
+                android:layout_gravity="center"
+                app:srcCompat="@drawable/ic_delete"
+                app:tint="?android:attr/textColorPrimary" />
+        </FrameLayout>
+
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/px12"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/text_delete_history_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:text="@string/hongguo_menu_delete_history"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="@dimen/px26"
+                android:textStyle="bold" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/text_delete_history_summary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/px4"
+                android:text="@string/hongguo_menu_delete_history_summary"
                 android:textColor="?android:attr/textColorSecondary"
                 android:textSize="@dimen/px18" />
         </androidx.appcompat.widget.LinearLayoutCompat>
