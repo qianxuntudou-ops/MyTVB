@@ -399,6 +399,9 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             stallWatchChannelUrl = vod.url
             stallRecoveryCount = 0
             nativeErrorCount = 0
+            // 假档校验状态随频道重置（换台才重置；同频道降档重播不重置，防降档循环）
+            qualityVerifiedForChannel = false
+            qualityFallbackDone = false
             // 自动降档只作用于发生卡顿的那个频道：换台回到用户手选档（未手选=最高档），
             // 否则某个台卡顿降档后，后续切到的所有频道都会被拖在低档（issue#132）
             cctvQualityProvider.restoreUserChoiceOnChannelSwitch()
@@ -472,6 +475,15 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
     /** 原生连续错误计数（1 次重试、2 次回退 WebView；切台/手动刷新清零）。 */
     private var nativeErrorCount = 0
+
+    /**
+     * 假档校验（2026-11-30）：本频道是否已校验过实际解码分辨率（只校验首帧一次）。
+     * 换台重置、同频道降档重播不重置。
+     */
+    private var qualityVerifiedForChannel = false
+
+    /** 假档校验：本频道是否已回落过一次（最多一次，防多档连续降档/循环）。 */
+    private var qualityFallbackDone = false
 
     /** 本次会话内 CCTV（vdn）原生是否已被熔断（解析失败/连续错误后不再尝试，直至重进页面）。 */
     private var vdnNativeBrokenForSession = false
@@ -587,8 +599,25 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 binding.nativePlayerView.player = player
                 player.addListener(nativePlayerListener)
                 player.addAnalyticsListener(nativeAnalyticsListener)
+                // P1080 档 1080p 变体单选（2026-11-30）：ExoPlayer 自适应选择器会按初始带宽
+                // 估计选 1800k 720p（实测 supported=true 但 selected=false，trackSelectionParameters
+                // 的 minVideoBitrate/forceHighest 对 HLS 自适应组无效）。改为把 b= 窗口收成
+                // 3200-9999 只留 1080p 变体——单选无歧义。无 1080p 变体的频道（如央3/6/8
+                // 最高 1800k/720p）不动窗口并跳过假档校验，避免空清单/无谓重播。
+                var playUrl = stream.hlsUrl
+                if (quality == com.mytvb.feature.cctv.CctvLiveQuality.P1080) {
+                    if (stream.maxVariantKbps >= 3000) {
+                        playUrl = playUrl.replace(
+                            Regex("([?&])b=\\d+-\\d+"), "$1b=3200-9999"
+                        )
+                        AppLog.i(TAG, "画质: 频道有 1080p 变体（最高 ${stream.maxVariantKbps}k），窗口单选 1080p")
+                    } else {
+                        qualityVerifiedForChannel = true
+                        AppLog.i(TAG, "画质: 频道无 1080p 变体（最高 ${stream.maxVariantKbps}k），保持当前档")
+                    }
+                }
                 val mediaItem = androidx.media3.common.MediaItem.Builder()
-                    .setUri(stream.hlsUrl)
+                    .setUri(playUrl)
                     .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
                     // 直播边沿退让（实测窗口 12s）：targetOffset 8s 在窗口内且距淘汰线恒留
                     // 一分片余量（4s）；6~10s 区间内 media3 自动微速维持目标偏移
@@ -763,6 +792,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 "nativePlayer 视频尺寸 ${videoSize.width}x${videoSize.height} " +
                     "par=${videoSize.pixelWidthHeightRatio}"
             )
+            verifyQualityIsReal(videoSize.height)
         }
     }
 
@@ -844,6 +874,39 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private fun stopNativeStallWatch() {
         mainHandler.removeCallbacks(nativeStallRunnable)
         nativeBufferingSinceMs = 0L
+    }
+
+    /**
+     * 假档校验（2026-11-30）：master 清单声明的分辨率不可信——个别频道的变体名不副实
+     * （如声明 1280x720 实际解码 960x540）。首帧出画后按实际解码高度与档位声明比对
+     * （容差见 [CctvLiveQuality.isRealDecode]），不达标则回落一档重播（每频道最多一次），
+     * 保证用户看到的画质与所选档位相符。P1080 档的「有无 1080p 变体」已在 startNativeLive
+     * 起播前按 maxVariantKbps 预判，此处只兜底真·假档。
+     */
+    private fun verifyQualityIsReal(actualHeight: Int) {
+        if (actualHeight <= 0 || qualityVerifiedForChannel) return
+        val quality = cctvQualityProvider.current
+        if (quality.isRealDecode(actualHeight)) {
+            qualityVerifiedForChannel = true
+            AppLog.i(TAG, "画质校验通过: 档位=${quality.label} 实际=${actualHeight}p")
+            return
+        }
+        qualityVerifiedForChannel = true
+        if (qualityFallbackDone) {
+            AppLog.w(TAG, "画质校验: 档位=${quality.label} 实际=${actualHeight}p 不符，但已回落过一次，不再降")
+            return
+        }
+        qualityFallbackDone = true
+        if (!cctvQualityProvider.fallbackToRealTier()) {
+            AppLog.w(TAG, "画质校验: 档位=${quality.label} 实际=${actualHeight}p 不符，已无可降档位")
+            return
+        }
+        val after = cctvQualityProvider.current
+        AppLog.w(TAG, "画质校验: 档位=${quality.label} 实际=${actualHeight}p 为假档，回落 ${after.label} 重播")
+        val channelId = currentVod?.let { extractCctvChannelId(it.url) }
+        if (channelId != null && nativeLiveEnabled) {
+            startNativeLive(channelId, after)
+        }
     }
 
     /** 停止并释放原生播放器（切台到 WebView/其它频道、退出页面时）。 */

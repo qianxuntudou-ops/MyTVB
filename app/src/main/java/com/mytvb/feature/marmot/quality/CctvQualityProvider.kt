@@ -88,6 +88,18 @@ class CctvQualityProvider(
         return true
     }
 
+    /**
+     * 假档回落（运行时画质校验，2026-11-30）：当前档实际解码高度不达标时降**一档**
+     * （不跳档——各档假档情况独立：1080 假档应回落 720 真档，而不是一律跳到 540）。
+     * 不写 [userChoice]；调用方保证同一频道只回落一次，防多档连续触发。
+     * @return 是否还有可降档位
+     */
+    fun fallbackToRealTier(): Boolean {
+        val next = current.nextLower() ?: return false
+        current = next
+        return true
+    }
+
     override fun switchTo(item: HzItem, onSwitched: () -> Unit): Boolean {
         val next = CctvLiveQuality.entries.firstOrNull { it.level == item.level }
             ?: CctvLiveQuality.entries.firstOrNull { it.label == item.name }

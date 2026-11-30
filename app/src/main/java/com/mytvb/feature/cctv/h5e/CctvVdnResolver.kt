@@ -36,7 +36,13 @@ object CctvVdnResolver {
     data class CctvLiveStream(
         /** hls_cdrm master 清单 URL（已按 [bRange] 改写 b= 码率窗口，未传则保留原窗口）。 */
         val hlsUrl: String,
-        val referer: String
+        val referer: String,
+        /**
+         * master 清单中的最高变体码率（kbps，探测失败=0）。
+         * 2026-11-30 画质校验用：≥3000 说明该频道有 1080p 变体（真假另由解码高度运行时判定），
+         * =1800 说明最高只有 720p（如央3/6/8 服务端只配两档）。
+         */
+        val maxVariantKbps: Int = 0
     )
 
     private val client: OkHttpClient by lazy {
@@ -127,10 +133,31 @@ object CctvVdnResolver {
             var hls = manifest?.optString("hls_cdrm").orEmpty()
             if (hls.isBlank()) hls = backup?.optString("hls_cdrm").orEmpty()
             if (hls.isBlank()) return null
+            // 变体最大值探测（画质档可用性判断）：用宽窗口拉一次 master 解析 BANDWIDTH。
+            // 失败不影响主流程（maxVariantKbps=0 时调用方不做档位干预）。
+            val maxKbps = runCatching { probeMaxVariantKbps(hls) }.getOrDefault(0)
             if (!bRange.isNullOrBlank()) {
                 hls = replaceBRange(hls, bRange)
             }
-            return CctvLiveStream(hlsUrl = hls, referer = REFERER)
+            return CctvLiveStream(hlsUrl = hls, referer = REFERER, maxVariantKbps = maxKbps)
+        }
+    }
+
+    /** 拉 master 清单（宽窗口 b=200-9999 拿全量变体）解析最高 BANDWIDTH（kbps）。 */
+    private fun probeMaxVariantKbps(masterUrl: String): Int {
+        val bRe = Regex("([?&])b=\\d+-\\d+")
+        val probeUrl = if (bRe.containsMatchIn(masterUrl)) {
+            masterUrl.replace(bRe, "$1b=200-9999")
+        } else {
+            masterUrl + (if (masterUrl.contains('?')) "&" else "?") + "b=200-9999"
+        }
+        val request = Request.Builder().url(probeUrl).header("Referer", REFERER).get().build()
+        client.newCall(request).execute().use { resp ->
+            if (!resp.isSuccessful) return 0
+            val body = resp.body?.string().orEmpty()
+            return Regex("BANDWIDTH=(\\d+)").findAll(body)
+                .mapNotNull { it.groupValues[1].toIntOrNull() }
+                .maxOrNull()?.div(1000) ?: 0
         }
     }
 
