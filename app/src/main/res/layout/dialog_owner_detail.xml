@@ -58,10 +58,10 @@
             android:layout_width="@dimen/px35"
             android:layout_height="@dimen/px35"
             app:srcCompat="@drawable/ic_plus"
-            app:tint="@color/white"/>
+            app:tint="?android:attr/textColorPrimary"/>
         <androidx.appcompat.widget.AppCompatTextView
             android:textSize="@dimen/px30"
-            android:textColor="@color/white"
+            android:textColor="?android:attr/textColorPrimary"
             android:id="@+id/text_follow"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -112,10 +112,10 @@
             android:layout_width="@dimen/px32"
             android:layout_height="@dimen/px32"
             app:srcCompat="@drawable/ic_order"
-            app:tint="@color/white"/>
+            app:tint="?android:attr/textColorPrimary"/>
         <androidx.appcompat.widget.AppCompatTextView
             android:textSize="@dimen/px28"
-            android:textColor="@color/white"
+            android:textColor="?android:attr/textColorPrimary"
             android:id="@+id/textOrder"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -127,7 +127,7 @@
             android:layout_height="@dimen/px20"
             android:layout_marginStart="@dimen/px6"
             app:srcCompat="@drawable/arrow_down"
-            app:tint="@color/white"/>
+            app:tint="?android:attr/textColorPrimary"/>
     </androidx.appcompat.widget.LinearLayoutCompat>
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerView"

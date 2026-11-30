@@ -11,6 +11,7 @@ import com.google.android.material.tabs.TabLayout
 import com.mytvb.core.ui.tab.enableDirectTabNavigation
 import com.mytvb.core.ui.tab.focusSelectedTab
 import com.mytvb.core.ui.user.UserBadgeText
+import com.mytvb.core.ui.video.resolveThemedTextColor
 import com.mytvb.R
 import com.mytvb.databinding.CellUserSpaceHeaderBinding
 import com.mytvb.model.user.UserSpaceInfo
@@ -57,7 +58,6 @@ class UserSpaceHeaderAdapter(
         // payload 局部刷新标记：DefaultItemAnimator 对带 payload 的 change 原位复用 holder，
         // 不做 cross-fade 新建 itemView——否则切 tab 时 tab 焦点随旧 itemView detach 丢失
         const val STATE_PAYLOAD = "header_state"
-        val FOLLOW_DIM_COLOR = android.graphics.Color.argb(0xB3, 0xFF, 0xFF, 0xFF)
     }
 
     private var state = HeaderState()
@@ -416,18 +416,24 @@ class UserSpaceHeaderAdapter(
                 requestFocus(FocusTarget.FOLLOWER)
         }
 
-        /** 官方描边式按钮的左侧图标（+ / ✓），随已关注态弱化。 */
+        /** 官方描边式按钮的左侧图标（+ / ✓）与文字，跟随主题；已关注态用次要文字色弱化。 */
         private fun bindFollowIcon(iconRes: Int, dimmed: Boolean) {
             val context = binding.root.context
+            // 按钮底色走 ?attr/buttonBackgroundColor（白/粉浅主题为浅灰底），写死白色会白底白字（issue#166）
+            val normalColor = resolveThemedTextColor(
+                context, android.R.attr.textColorPrimary, 0xFFEEEEEE.toInt()
+            )
+            val dimColor = resolveThemedTextColor(
+                context, android.R.attr.textColorSecondary, 0xFFCCCCCC.toInt()
+            )
+            val color = if (dimmed) dimColor else normalColor
             val size = context.resources.getDimensionPixelSize(R.dimen.px30)
             val icon = androidx.core.content.ContextCompat.getDrawable(context, iconRes)?.mutate()?.apply {
-                setTint(if (dimmed) FOLLOW_DIM_COLOR else android.graphics.Color.WHITE)
+                setTint(color)
                 setBounds(0, 0, size, size)
             }
             binding.userSpaceTop.buttonFollow.setCompoundDrawables(icon, null, null, null)
-            binding.userSpaceTop.buttonFollow.setTextColor(
-                if (dimmed) FOLLOW_DIM_COLOR else android.graphics.Color.WHITE
-            )
+            binding.userSpaceTop.buttonFollow.setTextColor(color)
         }
     }
 }

@@ -43,7 +43,7 @@
             android:layout_width="@dimen/px40"
             android:layout_height="@dimen/px40"
             app:srcCompat="@drawable/ic_order"
-            app:tint="@android:color/white" />
+            app:tint="?android:attr/textColorPrimary" />
 
         <androidx.appcompat.widget.AppCompatTextView
             android:id="@+id/text_order"
@@ -51,7 +51,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/px10"
             android:text="@string/negative_sequence"
-            android:textColor="@android:color/white"
+            android:textColor="?android:attr/textColorPrimary"
             android:textSize="@dimen/px30" />
     </androidx.appcompat.widget.LinearLayoutCompat>
 

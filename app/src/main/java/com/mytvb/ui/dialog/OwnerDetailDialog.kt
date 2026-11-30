@@ -21,6 +21,7 @@ import com.mytvb.core.ui.tab.focusNearestTabTo
 import com.mytvb.core.ui.tab.focusSelectedTab
 import com.mytvb.core.ui.user.UserBadgeText
 import com.mytvb.core.ui.user.UserBadgesStore
+import com.mytvb.core.ui.video.resolveThemedTextColor
 import com.mytvb.R
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.databinding.DialogOwnerDetailBinding
@@ -1057,16 +1058,22 @@ class OwnerDetailDialog(
         }
     }
 
-    /** 白描边胶囊按钮样式：文字/图标统一白色，状态差异仅靠文案与 +/✓ 图标区分。 */
+    /** 描边胶囊按钮样式：文字/图标跟随主题（浅主题深色、深主题白色），状态差异靠文案与 +/✓ 图标。 */
     private fun updateFollowUi(
         labelRes: Int,
         iconRes: Int
     ) {
+        // 按钮底色走 ?attr/buttonBackgroundColor（白/粉浅主题为浅灰底），写死白色会白底白字（issue#166）；
+        // 必须用视图上下文取主题色：布局按宿主 Activity 主题 inflate，而 Dialog 自带 DialogTheme（深色基座），
+        // 用 dialog context 解析 textColorPrimary 仍是 #eeeeee 白字
+        val buttonTextColor = resolveThemedTextColor(
+            binding.root.context, android.R.attr.textColorPrimary, 0xFFEEEEEE.toInt()
+        )
         binding.textFollow.text = context.getString(labelRes)
-        binding.textFollow.setTextColor(ContextCompat.getColor(context, R.color.white))
+        binding.textFollow.setTextColor(buttonTextColor)
         binding.iconFollow.setImageResource(iconRes)
         binding.iconFollow.imageTintList =
-            ContextCompat.getColorStateList(context, R.color.white)
+            android.content.res.ColorStateList.valueOf(buttonTextColor)
     }
 
     private fun toggleFollow() {
