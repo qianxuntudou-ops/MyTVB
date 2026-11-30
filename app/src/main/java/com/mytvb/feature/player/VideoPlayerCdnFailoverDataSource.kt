@@ -19,6 +19,18 @@ internal fun computeRotatedRange(position: Long, length: Long, bytesSinceOpen: L
 }
 
 /**
+ * 救援链记账用的 host 列表：只取真正 open 过的流，并按 host 去重。
+ * 视频流和音频流常落在同一个 host 上，逐流记账会让一次卡顿对该 host 扣两倍的分
+ * （峰米实测：一次首帧超时把同一节点连记两次 fft）。
+ */
+internal fun List<VideoPlayerCdnFailoverState>.openedHostUrls(): List<String> =
+    asSequence()
+        .filter { it.hasOpened() }
+        .mapNotNull { it.currentHostUrl() }
+        .distinct()
+        .toList()
+
+/**
  * 一条媒体流（一个 Representation / 一段 durl）的 CDN 候选状态。
  *
  * [streamBitrateBps] 携带该流码率上下文：吞吐样本上报 margin、贴地沉底判定、
@@ -29,16 +41,29 @@ internal fun computeRotatedRange(position: Long, length: Long, bytesSinceOpen: L
 internal class VideoPlayerCdnFailoverState(
     val candidates: List<Uri>,
     val streamBitrateBps: Long = 0L,
-    val isVideoStream: Boolean = false
+    val isVideoStream: Boolean = false,
+    /** 时间源注入（[markBytesReceived] / [hasRecentBytes]）：单测可冻结时间。 */
+    private val clock: () -> Long = SystemClock::elapsedRealtime
 ) {
+    private companion object {
+        private const val TAG = "PlaybackCdn"
+        private const val DIAG_VERBOSE_OPEN_COUNT = 12
+        private const val DIAG_SUMMARY_INTERVAL_MS = 30_000L
+    }
+
     @Volatile
     private var preferredIndex: Int = 0
     private var diagnosticOpenCount: Int = 0
+    // 主线程（调度器/宿主）置位、加载线程消费：三处访问统一加锁，保证跨线程可见与读改写原子。
     private var rotateRequested = false
 
     /** 本 state 是否真正 open 成功过（= 该流确实在用它传数据）。 */
     @Volatile
     private var opened = false
+
+    /** 最近一次收到媒体字节的时刻（elapsedRealtime），0 = 尚未收到过。 */
+    @Volatile
+    private var lastByteAtMs = 0L
 
     @Synchronized
     fun preferredIndex(): Int {
@@ -53,6 +78,26 @@ internal class VideoPlayerCdnFailoverState(
      * 冤枉成负分（S65 现场：一次看门狗 fired 对 19 个 state 记 fft，hwo1 被刷到 36 次）。
      */
     fun hasOpened(): Boolean = opened
+
+    /** 收到媒体字节（open 成功或 read 返回数据）时打点，供首帧看门狗判断"数据是否还在到"。 */
+    fun markBytesReceived() {
+        lastByteAtMs = clock()
+    }
+
+    /**
+     * 该流在 [windowMs] 内是否有新字节到达。首帧迟迟不出时用它区分两类原因：
+     * 数据还在到（解码/初始化慢，换线无益）与彻底断粮（线路卡死，该换线）。
+     * 从未 open 或从未收到字节的流一律返回 false。
+     */
+    fun hasRecentBytes(windowMs: Long): Boolean {
+        if (!opened) return false
+        val lastMs = lastByteAtMs
+        if (lastMs <= 0L) return false
+        return clock() - lastMs <= windowMs
+    }
+
+    /** 最近一次收到媒体字节的时刻（elapsedRealtime），未 open 或从未收到过返回 0。 */
+    fun lastByteAtElapsedMs(): Long = if (opened) lastByteAtMs else 0L
 
     @Synchronized
     fun markPreferred(index: Int) {
@@ -70,12 +115,51 @@ internal class VideoPlayerCdnFailoverState(
     @Synchronized
     fun nextDiagnosticOpenCount(): Int = ++diagnosticOpenCount
 
+    // ===== open TTFB 诊断（挂在 state 上跨 DataSource 实例累计：DASH 每个 chunk 新建实例）=====
+    private var diagOpenCount = 0
+    private var diagTtfbSumMs = 0L
+    private var diagTtfbMinMs = Long.MAX_VALUE
+    private var diagTtfbMaxMs = 0L
+    private var diagSummaryAtMs = 0L
+
+    /**
+     * 诊断：open 成功的 TTFB 记账。起播期（前 [DIAG_VERBOSE_OPEN_COUNT] 次）每次一条，
+     * 之后每 [DIAG_SUMMARY_INTERVAL_MS] 汇总一条——DASH 每个 chunk 一次 open，逐条打会刷屏。
+     * TTFB 明显小于一次完整握手耗时即连接被复用（拿不到 response.protocol，以此近似）。
+     */
+    @Synchronized
+    fun recordOpenTtfbForDiag(ttfbMs: Long, openCount: Int, host: String?) {
+        diagOpenCount += 1
+        diagTtfbSumMs += ttfbMs
+        if (ttfbMs < diagTtfbMinMs) diagTtfbMinMs = ttfbMs
+        if (ttfbMs > diagTtfbMaxMs) diagTtfbMaxMs = ttfbMs
+        val stream = if (isVideoStream) "video" else "audio"
+        if (openCount <= DIAG_VERBOSE_OPEN_COUNT) {
+            AppLog.i(TAG, "cdn_diag open stream=$stream sequence=$openCount host=$host ttfbMs=$ttfbMs")
+        }
+        val nowMs = SystemClock.elapsedRealtime()
+        if (openCount > DIAG_VERBOSE_OPEN_COUNT && nowMs - diagSummaryAtMs >= DIAG_SUMMARY_INTERVAL_MS) {
+            diagSummaryAtMs = nowMs
+            AppLog.i(
+                TAG,
+                "cdn_diag open_summary stream=$stream host=$host opens=$diagOpenCount " +
+                    "ttfbMinMs=$diagTtfbMinMs avgMs=${diagTtfbSumMs / diagOpenCount} maxMs=$diagTtfbMaxMs"
+            )
+            diagOpenCount = 0
+            diagTtfbSumMs = 0L
+            diagTtfbMinMs = Long.MAX_VALUE
+            diagTtfbMaxMs = 0L
+        }
+    }
+
     /** 请求无缝换线：只置标志，DataSource 在 read 间隙（或下次 open）执行，不中断当前传输。 */
+    @Synchronized
     fun requestRotate() {
         rotateRequested = true
     }
 
     /** 消费 rotate 请求（读走即清）。 */
+    @Synchronized
     fun consumeRotateRequest(): Boolean {
         val requested = rotateRequested
         rotateRequested = false
@@ -152,12 +236,21 @@ internal class VideoPlayerCdnFailoverDataSource(
     private var throughputWindowStartedAtMs = 0L
     // 本次 open 以来累计读取字节：rotate 续传时换算新 DataSpec 的 position/length。
     private var totalBytesSinceOpen = 0L
+    // ===== 吞吐窗口构成诊断 =====
+    // maxIdleGapMs：两次 read 之间调用方没来读的最长空档（Progressive 流缓冲满时
+    // loadCondition 暂停会到 20~30s 级）；maxReadBlockMs：单次 read 内部阻塞的最长耗时
+    // （网络慢）。两者都会稀释窗口吞吐，但归因完全不同，必须分开记。
+    private var lastReadExitMs = 0L
+    private var maxIdleGapMs = 0L
+    private var maxReadBlockMs = 0L
 
     private companion object {
         private const val TAG = "PlaybackCdn"
         private const val THROUGHPUT_SAMPLE_INTERVAL_MS = 5_000L
         // 窗口内至少 256KB 才上报：避免 BUFFERING 尾段"只读了几十 KB"的窗口把速率记成 0.0xMB/s
         private const val THROUGHPUT_MIN_SAMPLE_BYTES = 256 * 1024L
+        // 超过该时长的 read 空档视为调用方暂停取数（缓冲满），不计入吞吐窗口。
+        private const val THROUGHPUT_IDLE_GAP_EXCLUDE_MS = 500L
     }
 
     private fun reportThroughputSample(force: Boolean) {
@@ -170,6 +263,8 @@ internal class VideoPlayerCdnFailoverDataSource(
             // 数据量太小不代表稳态速率，丢弃本窗口重新累计（不污染画像）
             throughputWindowBytes = 0L
             throughputWindowStartedAtMs = nowMs
+            maxIdleGapMs = 0L
+            maxReadBlockMs = 0L
             return
         }
         val hostUrl = source.uri?.toString()
@@ -177,11 +272,16 @@ internal class VideoPlayerCdnFailoverDataSource(
             CdnProfile.recordThroughput(
                 hostUrl,
                 throughputWindowBytes * 1000L / windowMs,
-                state.streamBitrateBps
+                state.streamBitrateBps,
+                // 窗口构成随样本落进 cdn_sample 日志：rate 低时据此判断是空档稀释还是读阻塞
+                windowDiag = "bytes=$throughputWindowBytes windowMs=$windowMs " +
+                    "maxIdleGapMs=$maxIdleGapMs maxReadBlockMs=$maxReadBlockMs"
             )
         }
         throughputWindowBytes = 0L
         throughputWindowStartedAtMs = nowMs
+        maxIdleGapMs = 0L
+        maxReadBlockMs = 0L
     }
 
     override fun addTransferListener(transferListener: TransferListener) {
@@ -230,16 +330,21 @@ internal class VideoPlayerCdnFailoverDataSource(
                 val openedLength = upstreamSource.open(candidateSpec)
                 upstream = upstreamSource
                 state.markPreferred(index)
+                state.markBytesReceived()
                 currentDataSpec = candidateSpec
                 totalBytesSinceOpen = 0L
                 throughputWindowBytes = 0L
-                throughputWindowStartedAtMs = SystemClock.elapsedRealtime()
+                lastReadExitMs = 0L
+                maxIdleGapMs = 0L
+                maxReadBlockMs = 0L
                 // 采集 TTFB 到统一画像：open 成功 = 该 CDN 在当前网络下确实可达，
                 // 跨视频复用，让后续播放的候选排序把实测快的 host 排到前面。
-                CdnProfile.recordTtfb(
-                    candidateUri.toString(),
-                    SystemClock.elapsedRealtime() - candidateStartedAtMs
-                )
+                val ttfbMs = SystemClock.elapsedRealtime() - candidateStartedAtMs
+                CdnProfile.recordTtfb(candidateUri.toString(), ttfbMs)
+                state.recordOpenTtfbForDiag(ttfbMs, openCount, candidateUri.host.orEmpty())
+                // 吞吐窗口从记账之后起算：recordTtfb 同步落盘，不属于下载耗时，
+                // 计入会把小 chunk 的速率拉低。
+                throughputWindowStartedAtMs = SystemClock.elapsedRealtime()
                 if (logOpen) {
                     AppLog.i(
                         TAG,
@@ -264,10 +369,26 @@ internal class VideoPlayerCdnFailoverDataSource(
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         val activeUpstream = upstream ?: throw IllegalStateException("read() before open()")
+        val enterMs = SystemClock.elapsedRealtime()
+        if (lastReadExitMs > 0L) {
+            // 距上一次 read 返回的空档：调用方（Loader）没来读的时间，缓冲满暂停时会很大
+            val idleGapMs = enterMs - lastReadExitMs
+            if (idleGapMs > maxIdleGapMs) maxIdleGapMs = idleGapMs
+            // 调用方长时间没来读（缓冲满暂停加载）：这段空档不是下载耗时，从吞吐窗口里扣除。
+            // 否则恢复后的首个样本是「暂停前的字节 ÷ 含暂停的墙钟」，好节点被记成几十 KB/s；
+            // 网络越好下载期越短，这种稀释样本占比越高。
+            if (idleGapMs > THROUGHPUT_IDLE_GAP_EXCLUDE_MS) {
+                throughputWindowStartedAtMs = (throughputWindowStartedAtMs + idleGapMs).coerceAtMost(enterMs)
+            }
+        }
         val bytesRead = activeUpstream.read(buffer, offset, length)
+        val exitMs = SystemClock.elapsedRealtime()
         if (bytesRead > 0) {
             throughputWindowBytes += bytesRead
             totalBytesSinceOpen += bytesRead
+            state.markBytesReceived()
+            val readBlockMs = exitMs - enterMs
+            if (readBlockMs > maxReadBlockMs) maxReadBlockMs = readBlockMs
             reportThroughputSample(force = false)
         }
         // read 间隙消费 rotate：当前数据已读走，在下一个字节请求前切换连接。
@@ -275,6 +396,8 @@ internal class VideoPlayerCdnFailoverDataSource(
         if (state.consumeRotateRequest()) {
             rotateUpstream()
         }
+        // 出口时刻放在 rotate 之后：换线建连的阻塞不混进下一次 read 的空档统计
+        lastReadExitMs = SystemClock.elapsedRealtime()
         return bytesRead
     }
 
@@ -313,11 +436,15 @@ internal class VideoPlayerCdnFailoverDataSource(
             runCatching { oldUpstream.close() }
             upstream = newSource
             state.markPreferred(targetIndex)
+            state.markBytesReceived()
             currentDataSpec = rotatedSpec
             totalBytesSinceOpen = 0L
             throughputWindowBytes = 0L
-            throughputWindowStartedAtMs = SystemClock.elapsedRealtime()
+            lastReadExitMs = 0L
+            maxIdleGapMs = 0L
+            maxReadBlockMs = 0L
             CdnProfile.recordTtfb(targetUri.toString(), SystemClock.elapsedRealtime() - startedAtMs)
+            throughputWindowStartedAtMs = SystemClock.elapsedRealtime()
             AppLog.i(
                 TAG,
                 "cdn_rotate from=$fromHost to=${targetUri.host.orEmpty()} reason=margin " +

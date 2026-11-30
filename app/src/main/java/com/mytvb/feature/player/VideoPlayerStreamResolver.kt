@@ -206,9 +206,11 @@ internal class VideoPlayerStreamResolver(
             .groupBy { it.id to it.codecId }
             .mapNotNull { (_, streams) ->
                 val video = streams.maxByOrNull { it.bandwidth } ?: return@mapNotNull null
+                // 逐档静默排序：十几个档位各打一条 cdn_rank 会刷上百条日志并拖慢构建，末尾打一条汇总
                 val urls = CdnProfile.rankCandidates(
                     buildDistinctUrls(video.realBaseUrl, video.realBackupUrl),
-                    video.bandwidth
+                    video.bandwidth,
+                    log = false
                 )
                 if (urls.isEmpty()) return@mapNotNull null
                 SeamlessVideoOption(
@@ -258,6 +260,14 @@ internal class VideoPlayerStreamResolver(
                 )
             }
         )
+        // 各档首选 host 汇总：替代逐档的 cdn_rank，一行看清这次起播把各档位分到了哪些节点
+        val firstHosts = options
+            .groupingBy { CdnProfile.extractHost(it.representation.baseUrl) ?: "?" }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .joinToString(",") { "${it.key}×${it.value}" }
+        AppLog.i(TAG, "seamless catalog built: options=${options.size} firstHosts=$firstHosts")
         return SeamlessQualityCatalog(
             options = options,
             audioRepresentation = audioRepresentation,

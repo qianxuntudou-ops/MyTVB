@@ -1,5 +1,6 @@
 package com.mytvb.feature.player
 
+import android.os.SystemClock
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.Player
@@ -210,8 +211,14 @@ internal class CdnAdaptiveSchedulerHost(
     private val playerProvider: () -> Player?,
     private val viewModelProvider: () -> VideoPlayerViewModel
 ) {
+    private companion object {
+        private const val TAG = "PlaybackCdn"
+        private const val HEARTBEAT_LOG_INTERVAL_MS = 10_000L
+    }
+
     private val scheduler = CdnAdaptiveScheduler()
     private var job: Job? = null
+    private var lastHeartbeatLogAtMs = 0L
 
     fun start() {
         job?.cancel()
@@ -232,6 +239,7 @@ internal class CdnAdaptiveSchedulerHost(
         val player = playerProvider() ?: return
         val videoState = viewModelProvider().primaryVideoCdnState() ?: return
         val currentUrl = videoState.currentHostUrl() ?: return
+        logHeartbeat(player, videoState, currentUrl)
         scheduler.evaluate(
             CdnAdaptiveScheduler.EvalSnapshot(
                 smartRoutingEnabled = CdnProfile.isEnabled(),
@@ -245,4 +253,59 @@ internal class CdnAdaptiveSchedulerHost(
             )
         )
     }
+
+    /**
+     * 诊断心跳（10s 一条）：稳态下的吞吐余量、缓冲水位与加载状态轨迹。卡顿复盘时对照
+     * 「cdn_diag rebuffer」前后几条，即可分清是余量不足（margin 长期贴地）、缓冲攒不起来
+     * （bufferedAhead 长期低位），还是水位充足却掉 BUFFERING（与 CDN 无关）。
+     */
+    private fun logHeartbeat(player: Player, videoState: VideoPlayerCdnFailoverState, currentUrl: String) {
+        val nowMs = SystemClock.elapsedRealtime()
+        if (lastHeartbeatLogAtMs > 0L && nowMs - lastHeartbeatLogAtMs < HEARTBEAT_LOG_INTERVAL_MS) return
+        lastHeartbeatLogAtMs = nowMs
+        val bitrate = videoState.streamBitrateBps
+        val margin = CdnProfile.margin(currentUrl, bitrate)
+        AppLog.i(
+            TAG,
+            "cdn_diag scheduler host=${CdnProfile.extractHost(currentUrl)} bitrate=${bitrate / 1000}kbps " +
+                "margin=${if (margin >= 0f) "%.2f".format(margin) else "n/a"} " +
+                "bufferedAheadMs=${(player.bufferedPosition - player.currentPosition).coerceAtLeast(0L)} " +
+                "isLoading=${player.isLoading} opened=${viewModelProvider().cdnOpenedHostsDesc()}"
+        )
+    }
 }
+
+/** 诊断用：宿主实时播放状态的快照（看门狗判因与日志共用，双宿主同一口径）。 */
+internal data class PlaybackDiag(
+    val state: Int,
+    val playWhenReady: Boolean,
+    val isLoading: Boolean,
+    val positionMs: Long,
+    val bufferedAheadMs: Long,
+    val videoWidth: Int,
+    val videoHeight: Int
+) {
+    val stateName: String
+        get() = when (state) {
+            Player.STATE_IDLE -> "IDLE"
+            Player.STATE_BUFFERING -> "BUFFERING"
+            Player.STATE_READY -> "READY"
+            Player.STATE_ENDED -> "ENDED"
+            else -> "UNKNOWN($state)"
+        }
+
+    fun format(): String =
+        "state=$stateName playWhenReady=$playWhenReady isLoading=$isLoading " +
+            "positionMs=$positionMs bufferedAheadMs=$bufferedAheadMs " +
+            "videoSize=${videoWidth}x${videoHeight}"
+}
+
+internal fun snapshotPlaybackDiag(player: Player): PlaybackDiag = PlaybackDiag(
+    state = player.playbackState,
+    playWhenReady = player.playWhenReady,
+    isLoading = player.isLoading,
+    positionMs = player.currentPosition.coerceAtLeast(0L),
+    bufferedAheadMs = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0L),
+    videoWidth = player.videoSize.width,
+    videoHeight = player.videoSize.height
+)

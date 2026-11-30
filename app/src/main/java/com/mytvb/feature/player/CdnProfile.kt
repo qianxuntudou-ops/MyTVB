@@ -57,6 +57,10 @@ internal object CdnProfile {
     internal const val STARVED_APPLY_FACTOR = 0.8
     // margin ≥ 2.5 时清除贴地档位（滞回解禁：落档判据 1.5，解禁 2.5，中间留死区）。
     internal const val MARGIN_RECOVER = 2.5f
+    // cdn_expand 日志：同一 donor 在该时长内只报一次
+    private const val EXPAND_LOG_THROTTLE_MS = 10_000L
+    // cdn_rank 日志最多列出的候选数
+    private const val RANK_LOG_HOSTS = 4
 
     internal enum class CdnProfileEvent {
         READY,
@@ -88,6 +92,8 @@ internal object CdnProfile {
 
     private val signals = ConcurrentHashMap<String, CdnHostSignal>()
     private val lastBufferingAtMsByHost = ConcurrentHashMap<String, Long>()
+    // cdn_expand 日志节流：donor host → 上次输出的时刻
+    private val lastExpandLogAtMsByDonor = ConcurrentHashMap<String, Long>()
 
     @Volatile
     private var loaded = false
@@ -182,8 +188,15 @@ internal object CdnProfile {
     /**
      * 记一条实测吞吐（视频主承载流传码率上下文参与余量与解禁，音频流传 0 只记账）。
      * [contextBitrateBps] > 0 时计算 margin 并在 ≥ [MARGIN_RECOVER] 时清除贴地档位（滞回解禁）。
+     * [windowDiag] 仅诊断：窗口构成（字节数/时长/最长空档/最长读阻塞），随样本拼进 cdn_sample
+     * 日志，不参与任何决策。rate 偏低时据此区分「加载暂停稀释了窗口」与「网络读阻塞」。
      */
-    fun recordThroughput(url: String, bytesPerSecond: Long, contextBitrateBps: Long = 0L) {
+    fun recordThroughput(
+        url: String,
+        bytesPerSecond: Long,
+        contextBitrateBps: Long = 0L,
+        windowDiag: String? = null
+    ) {
         if (bytesPerSecond <= 0L) return
         val host = extractHost(url) ?: return
         val nowMs = clock()
@@ -223,7 +236,8 @@ internal object CdnProfile {
             TAG,
             "cdn_sample host=$host rate=${"%.2f".format(updated.throughputEwmaBps / 1_000_000.0)}MB/s " +
                 "margin=${if (margin >= 0f) "%.2f".format(margin) else "n/a"} " +
-                "starved=${updated.starvedBitrateBps}"
+                "starved=${updated.starvedBitrateBps}" +
+                (if (windowDiag != null) " [$windowDiag]" else "")
         )
     }
 
@@ -307,8 +321,12 @@ internal object CdnProfile {
      * 排序时合成候选健康分中性、TTFB 无记录自然沉底，不干扰既有偏好；实测 403
      * 会被 FailoverDataSource 的 attempt 循环跳过并记健康分沉底，无机制冲突。
      * 幂等：已合成过的列表再次合成，distinct 兜底不膨胀（rotate 重排重入安全）。
+     *
+     * [log]：批量构建路径（无缝目录一次排十几个档位）传 false 并由调用方打一条汇总。
+     * 此前每个档位都各打一条 cdn_expand / cdn_rank，一次起播刷上百条长日志，
+     * 既拖慢构建，又把 2000 条日志缓冲里的关键现场冲掉。
      */
-    internal fun expandCandidatesInternal(urls: List<String>, enabled: Boolean): List<String> {
+    internal fun expandCandidatesInternal(urls: List<String>, enabled: Boolean, log: Boolean = true): List<String> {
         if (!enabled || urls.isEmpty()) return urls
         // donor 准入：普通（非中继）的 bilivideo 系或 akamai DASH 分片地址。直播流
         //（.flv 路径）、progressive mp4、其他域都不合成——直播签名是另一套，upos 节点不认。
@@ -328,7 +346,8 @@ internal object CdnProfile {
             .toList()
         if (synthetic.isEmpty()) return urls
         val expanded = (urls + synthetic).distinct()
-        if (expanded.size > urls.size) {
+        // 同一 donor 短时间内只报一次：一次起播里十几个档位往往共用同一个 donor
+        if (log && expanded.size > urls.size && shouldLogExpand(donor.second)) {
             AppLog.i(
                 TAG,
                 "cdn_expand from=${urls.size} to=${expanded.size} donor=${donor.second} " +
@@ -336,6 +355,14 @@ internal object CdnProfile {
             )
         }
         return expanded
+    }
+
+    private fun shouldLogExpand(donorHost: String): Boolean {
+        val nowMs = clock()
+        val lastMs = lastExpandLogAtMsByDonor[donorHost] ?: 0L
+        if (nowMs - lastMs < EXPAND_LOG_THROTTLE_MS) return false
+        lastExpandLogAtMsByDonor[donorHost] = nowMs
+        return true
     }
 
     private fun parseMediaUrlParts(url: String): MediaUrlParts? = runCatching {
@@ -384,47 +411,63 @@ internal object CdnProfile {
      * 先把 playurl 已签名地址经 [expandCandidatesInternal] 换 host 扩池（原始地址优先、
      * 合成候选垫后），再按 cdn 基础偏好 → 贴地档位沉底（相对当前流码率）→ 绝对慢吞吐
      * 沉底 → 健康分 → TTFB 重排。[contextBitrateBps] 为当前流码率，0 时退化为绝对阈值口径。
+     *
+     * [log]：是否输出 cdn_rank / cdn_expand。批量构建路径（无缝目录一次排十几个档位）
+     * 传 false，由调用方打一条汇总。
      */
-    fun rankCandidates(urls: List<String>, contextBitrateBps: Long): List<String> {
-        val expanded = expandCandidates(urls)
+    fun rankCandidates(urls: List<String>, contextBitrateBps: Long, log: Boolean = true): List<String> {
+        val enabled = isEnabled()
+        val expanded = expandCandidatesInternal(urls, enabled, log)
         if (expanded.size <= 1) return expanded
         val nowMs = clock()
-        val useSmartRanking = isEnabled()
-        val ranked = rankCandidatesInternal(
-            urls = expanded,
-            contextBitrateBps = contextBitrateBps,
-            signalsSnapshot = synchronized(signals) { signals.toMap() },
-            useSmartRanking = useSmartRanking,
-            nowMs = nowMs
-        )
-        if (useSmartRanking && expanded.any { throughputEwmaBps(it) >= 0L }) {
-            AppLog.i(
-                TAG,
-                "cdn_rank bitrate=${if (contextBitrateBps > 0L) "${contextBitrateBps / 1000}kbps" else "n/a"} " +
-                    "hosts=" + ranked.joinToString(" -> ") { url ->
-                        val host = extractHost(url) ?: "?"
-                        val signal = synchronized(signals) { signals[host] }
-                        buildString {
-                            append(host)
-                            val ewma = signal?.throughputEwmaBps?.takeIf { it > 0L }
-                            if (ewma != null) {
-                                append("(").append("%.1f".format(ewma / 1_000_000.0)).append("MB/s")
-                                if (contextBitrateBps > 0L) {
-                                    append(" m=").append("%.1f".format(ewma.toFloat() / contextBitrateBps))
-                                }
-                                if (signal.starvedBitrateBps > 0L) {
-                                    append(" starved=").append(signal.starvedBitrateBps / 1000).append("k")
-                                }
-                                append(")")
-                            }
-                        }
-                    }
-            )
+        val signalsSnapshot = synchronized(signals) { signals.toMap() }
+        val ranked = rankCandidatesInternal(expanded, contextBitrateBps, signalsSnapshot, enabled, nowMs)
+        if (log && enabled) {
+            logRank(ranked, contextBitrateBps, signalsSnapshot)
         }
         return ranked
     }
 
-    /** 纯函数排序核心（单测直接喂快照，不碰 object 状态与设置开关）。 */
+    /** 排序结果日志：只列前几个候选。没有任何吞吐记录时不打（此时顺序只由 TTFB/健康分决定，无余量信息）。 */
+    private fun logRank(
+        ranked: List<String>,
+        contextBitrateBps: Long,
+        signalsSnapshot: Map<String, CdnHostSignal>
+    ) {
+        fun ewmaOf(url: String): Long =
+            extractHost(url)?.let { signalsSnapshot[it]?.throughputEwmaBps }?.takeIf { it > 0L } ?: -1L
+        if (ranked.none { ewmaOf(it) >= 0L }) return
+        val hosts = ranked.take(RANK_LOG_HOSTS).joinToString(" -> ") { url ->
+            val host = extractHost(url) ?: "?"
+            val signal = extractHost(url)?.let { signalsSnapshot[it] }
+            buildString {
+                append(host)
+                val ewma = signal?.throughputEwmaBps?.takeIf { it > 0L }
+                if (ewma != null) {
+                    append("(").append("%.1f".format(ewma / 1_000_000.0)).append("MB/s")
+                    if (contextBitrateBps > 0L) {
+                        append(" m=").append("%.1f".format(marginOf(ewma, contextBitrateBps)))
+                    }
+                    if (signal.starvedBitrateBps > 0L) {
+                        append(" starved=").append(signal.starvedBitrateBps / 1000).append("k")
+                    }
+                    append(")")
+                }
+            }
+        }
+        AppLog.i(
+            TAG,
+            "cdn_rank bitrate=${if (contextBitrateBps > 0L) "${contextBitrateBps / 1000}kbps" else "n/a"} " +
+                "hosts=$hosts" + if (ranked.size > RANK_LOG_HOSTS) " …(+${ranked.size - RANK_LOG_HOSTS})" else ""
+        )
+    }
+
+    /**
+     * 纯函数排序核心（单测直接喂快照，不碰 object 状态与设置开关）。
+     * 排序键按 URL 预计算一次：比较阶段不再解析 host、不再查表。此前每个键在每次比较时
+     * 都重新 URI 解析 + 取快照，一次排序要解析几十次；起播一次要排几十次，在低端电视
+     * 的 CPU 上是点击到 prepare 之间那近 1 秒盲区的主要来源。
+     */
     internal fun rankCandidatesInternal(
         urls: List<String>,
         contextBitrateBps: Long,
@@ -432,25 +475,39 @@ internal object CdnProfile {
         useSmartRanking: Boolean,
         nowMs: Long
     ): List<String> {
-        fun signalOf(url: String): CdnHostSignal? = extractHost(url)?.let { signalsSnapshot[it] }
+        class RankKey(
+            val preference: Int,
+            val starvedSink: Int,
+            val slowSink: Int,
+            val healthScore: Long,
+            val ttfbMs: Long
+        )
+
+        val keys = HashMap<String, RankKey>(urls.size * 2)
+        fun keyOf(url: String): RankKey = keys.getOrPut(url) {
+            val host = extractHost(url)
+            val signal = host?.let { signalsSnapshot[it] }
+            // 贴地档位沉底：当前流码率落在该 host 实测喂不饱的档位内（×0.8 容差）。
+            val starved = signal?.starvedBitrateBps ?: 0L
+            // 绝对慢吞吐兜底：零码率上下文时仍能压住烂吞吐节点（issue#114 mirrorhwb 实锤）。
+            val ewma = signal?.throughputEwmaBps ?: -1L
+            RankKey(
+                preference = cdnPreferenceOf(host),
+                starvedSink = if (useSmartRanking && starved > 0L && contextBitrateBps > 0L &&
+                    contextBitrateBps >= starved * STARVED_APPLY_FACTOR
+                ) 1 else 0,
+                slowSink = if (useSmartRanking && ewma in 1 until SLOW_HOST_BYTES_PER_SECOND) 1 else 0,
+                healthScore = -healthScoreOf(signal, nowMs),
+                ttfbMs = effectiveTtfbMs(signal, nowMs)
+            )
+        }
         return urls.sortedWith(
             compareBy(
-                { cdnPreference(it) },
-                // 贴地档位沉底：当前流码率落在该 host 实测喂不饱的档位内（×0.8 容差）。
-                {
-                    val signal = signalOf(it)
-                    val starved = signal?.starvedBitrateBps ?: 0L
-                    if (useSmartRanking && starved > 0L && contextBitrateBps > 0L &&
-                        contextBitrateBps >= starved * STARVED_APPLY_FACTOR
-                    ) 1 else 0
-                },
-                // 绝对慢吞吐兜底：零码率上下文时仍能压住烂吞吐节点（issue#114 mirrorhwb 实锤）。
-                {
-                    val ewma = signalOf(it)?.throughputEwmaBps ?: -1L
-                    if (useSmartRanking && ewma in 1 until SLOW_HOST_BYTES_PER_SECOND) 1 else 0
-                },
-                { if (useSmartRanking) -healthScoreOf(signalOf(it), nowMs) else 0L },
-                { effectiveTtfbMs(signalOf(it), nowMs) }
+                { keyOf(it).preference },
+                { keyOf(it).starvedSink },
+                { keyOf(it).slowSink },
+                { if (useSmartRanking) keyOf(it).healthScore else 0L },
+                { keyOf(it).ttfbMs }
             )
         )
     }
@@ -550,7 +607,18 @@ internal object CdnProfile {
         }
     }
 
+    // persistAsync 耗时诊断：落盘发生在加载线程热路径（每次 open 成功 + 每条吞吐样本），
+    // 且与全 app 的 putXxxBlocking 共享同一条 DataStore 写队列。按 10s 汇总而非逐条打，
+    // 避免刷屏。计时用 System.nanoTime（JVM 单测可用，不依赖 SystemClock 桩）。
+    private const val PERSIST_DIAG_INTERVAL_MS = 10_000L
+    private val persistDiagLock = Any()
+    private var persistDiagCount = 0
+    private var persistDiagTotalMs = 0L
+    private var persistDiagMaxMs = 0L
+    private var persistDiagSummaryAtMs = 0L
+
     private fun persistAsync() {
+        val startNs = System.nanoTime()
         val snapshot: String
         synchronized(signals) {
             snapshot = gson.toJson(signals.toMap())
@@ -560,14 +628,43 @@ internal object CdnProfile {
         }.onFailure { error ->
             AppLog.w(TAG, "cdn_profile persist failed: ${error.javaClass.simpleName}:${error.message}")
         }
+        notePersistForDiag((System.nanoTime() - startNs) / 1_000_000L)
     }
+
+    private fun notePersistForDiag(elapsedMs: Long) {
+        val summary = synchronized(persistDiagLock) {
+            persistDiagCount += 1
+            persistDiagTotalMs += elapsedMs
+            if (elapsedMs > persistDiagMaxMs) persistDiagMaxMs = elapsedMs
+            val nowMs = System.currentTimeMillis()
+            if (nowMs - persistDiagSummaryAtMs >= PERSIST_DIAG_INTERVAL_MS) {
+                persistDiagSummaryAtMs = nowMs
+                val line = "cdn_diag persist count=$persistDiagCount totalMs=$persistDiagTotalMs " +
+                    "maxMs=$persistDiagMaxMs avgMs=${persistDiagTotalMs / persistDiagCount}"
+                persistDiagCount = 0
+                persistDiagTotalMs = 0L
+                persistDiagMaxMs = 0L
+                line
+            } else {
+                null
+            }
+        }
+        if (summary != null) AppLog.i(TAG, summary)
+    }
+
+    // 设置存储是进程级单例：首次解析后缓存引用。排序每次都要读开关，起播一次排几十次，
+    // 每次 Koin 解析都是一遍注册表查找。
+    @Volatile
+    private var cachedAppSettings: AppSettingsDataStore? = null
 
     private fun appSettings(): AppSettingsDataStore? {
+        cachedAppSettings?.let { return it }
         return runCatching { KoinPlatform.getKoin().get<AppSettingsDataStore>() }.getOrNull()
+            ?.also { cachedAppSettings = it }
     }
 
-    private fun cdnPreference(url: String): Int {
-        val host = extractHost(url) ?: return CDN_PREF_OTHER
+    private fun cdnPreferenceOf(host: String?): Int {
+        if (host == null) return CDN_PREF_OTHER
         val isMcdn = host.contains("mcdn") && host.contains("bilivideo")
         val isBilivideo = host.contains("bilivideo") && !isMcdn
         return when {
@@ -587,6 +684,7 @@ internal object CdnProfile {
         synchronized(signals) {
             signals.clear()
             lastBufferingAtMsByHost.clear()
+            lastExpandLogAtMsByDonor.clear()
             loaded = false
         }
     }

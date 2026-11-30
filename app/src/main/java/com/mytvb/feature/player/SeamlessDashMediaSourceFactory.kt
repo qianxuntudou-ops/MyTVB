@@ -42,15 +42,14 @@ internal class SeamlessDashMediaSourceFactory(
         val cdnStates = ArrayList<VideoPlayerCdnFailoverState>()
 
         fun routeFactoryFor(urls: List<String>, bitrateBps: Long, isVideoStream: Boolean): DataSource.Factory {
-            // 同 VideoPlayerDashMediaSourceFactory 口径：候选按构建时刻最新画像+流码率排序，
-            // open 失败的轮换顺序吃到最新降权。路由 key 仍用 representation.baseUrl 原值，不受影响。
-            val candidates = CdnProfile.rankCandidates(
-                urls
-                    .map(urlNormalizer)
-                    .filter { it.isNotBlank() }
-                    .distinct(),
-                bitrateBps
-            )
+            // 候选顺序直接沿用目录里的结果：buildSeamlessCatalog 刚按最新画像排过，且与本函数
+            // 在同一协程内紧邻执行，画像不会变。此前这里对每个档位再排一次，十几个档位
+            // 重复排十几遍，是点击到 prepare 之间那段盲区里最贵的一部分。需要吃到新画像的
+            // 重建路径（rebuildPlayback）会重新走 buildSeamlessCatalog，语义不丢。
+            val candidates = urls
+                .map(urlNormalizer)
+                .filter { it.isNotBlank() }
+                .distinct()
             if (candidates.size <= 1) return baseDataSourceFactory
             val state = VideoPlayerCdnFailoverState(
                 candidates = candidates.map(Uri::parse),

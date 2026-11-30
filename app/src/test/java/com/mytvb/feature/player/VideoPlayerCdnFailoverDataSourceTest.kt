@@ -59,4 +59,37 @@ class VideoPlayerCdnFailoverDataSourceTest {
         assertFalse("标志已清，重复消费返回 false", state.consumeRotateRequest())
         assertFalse(state.isRotatePending())
     }
+
+    // ===== 字节到达新鲜度（首帧看门狗判因的数据源）=====
+
+    @Test
+    fun `recent bytes only counts streams that actually received data`() {
+        var nowMs = 1_000L
+        val state = VideoPlayerCdnFailoverState(candidates = emptyList(), clock = { nowMs })
+        assertFalse("未 open 的流不算有数据", state.hasRecentBytes(1_000L))
+        assertEquals(0L, state.lastByteAtElapsedMs())
+
+        state.markPreferred(0)
+        assertFalse("open 过但从未收到字节也不算", state.hasRecentBytes(1_000L))
+
+        state.markBytesReceived()
+        assertTrue(state.hasRecentBytes(1_000L))
+        assertEquals(1_000L, state.lastByteAtElapsedMs())
+
+        nowMs += 2_000L
+        assertFalse("超过窗口没有新字节 = 断粮", state.hasRecentBytes(1_000L))
+
+        nowMs += 5_000L
+        state.markBytesReceived()
+        assertEquals("最近一次到达时刻随之更新", 8_000L, state.lastByteAtElapsedMs())
+    }
+
+    @Test
+    fun `last byte time of an unopened stream stays zero`() {
+        val state = VideoPlayerCdnFailoverState(candidates = emptyList(), clock = { 5_000L })
+        // 字节打点先于 markPreferred 不会让未 open 的流"看起来有数据"
+        state.markBytesReceived()
+        assertEquals(0L, state.lastByteAtElapsedMs())
+        assertFalse(state.hasRecentBytes(10_000L))
+    }
 }
