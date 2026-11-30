@@ -78,7 +78,13 @@ object BiliClient {
     fun buildUrl(path: String, params: Map<String, String>): String {
         val base = if (path.startsWith("http")) path else API_BASE + path
         if (params.isEmpty()) return base
-        val query = params.entries.joinToString("&") { "${it.key}=${it.value}" }
+        // 参数值必须与签名口径一致地 percent 编码后再拼接：
+        // w_rid（WBI）和 sign（App 签名）都按"编码后的值"计算，原样拼接时 '+' 会在服务端
+        // 表单解码成空格导致验签失败。评论翻页 cursor 是 base64、偶发含 '+'，B 站对此
+        // 返回 -403（而非 -352），表现为某些页永远翻不动、重试也无效。
+        val query = params.entries.joinToString("&") { (k, v) ->
+            "${WbiGenerator.percentEncodeUtf8(k)}=${WbiGenerator.percentEncodeUtf8(v)}"
+        }
         val separator = if (base.contains("?")) "&" else "?"
         return base + separator + query
     }

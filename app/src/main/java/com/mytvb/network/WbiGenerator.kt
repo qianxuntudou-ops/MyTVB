@@ -94,7 +94,11 @@ object WbiGenerator {
 
     private fun filterValue(v: String): String = v.filterNot { it in "!\'()*" }
 
-    private fun percentEncodeUtf8(s: String): String {
+    /** URL 参数值 percent 编码（RFC 3986 unreserved 保留，其余按 UTF-8 字节 %XX）。
+     *  [BiliClient.buildUrl] 必须用同一套规则拼接 query：w_rid 按编码后的值计算，
+     *  实际发送若原样拼接，`+` 会被服务端按表单解码成空格导致验签失败
+     *  （评论翻页 cursor 是 base64，偶发含 `+`，B 站对此回 -403 而非 -352）。 */
+    internal fun percentEncodeUtf8(s: String): String {
         val bytes = s.toByteArray(Charsets.UTF_8)
         val sb = StringBuilder(bytes.size * 3)
         for (b in bytes) {
