@@ -480,11 +480,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 startCmgNativeLive(cmgPid, cmgCnlid)
             } else if (channelId != null) {
                 playCctvViaWebView(channelId)
-            } else if (vod.url.contains(".m3u8", ignoreCase = true)) {
-                // 云端精选源（直链 HLS，每频道一条最高画质源）：原生 ExoPlayer 直拉，
-                // 不走央视 vdn 解密链（那是受保护流专用）
-                AppLog.i(TAG, "playCurrent: 云端直链 HLS url=${vod.url.take(80)}")
-                startDirectHlsLive(vod.url)
+            } else if (vod.url.contains(".m3u8", ignoreCase = true) || vod.flv) {
+                // 云端精选源（HLS/FLV 直链）：原生 ExoPlayer 直拉，不走央视 vdn 解密链
+                AppLog.i(TAG, "playCurrent: 云端直链 ${if (vod.flv) "FLV" else "HLS"} url=${vod.url.take(80)}")
+                startDirectHlsLive(vod.url, vod.ua, vod.flv)
             } else {
                 AppLog.i(TAG, "playCurrent: Marmot 模式 url=${vod.url}")
                 // 非 CCTV 整页劫持：先显示全黑遮罩，并确保遮罩真正绘制上屏后再加载官网网页，
@@ -593,7 +592,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
      * 云端精选源直链 HLS 原生播放（不经 vdn 解析/解密，普通 ExoPlayer + HttpDataSource）。
      * 首帧回调掀盖；失败只提示不自动回退（直链源没有 WebView 回退路径）。
      */
-    private fun startDirectHlsLive(url: String) {
+    private fun startDirectHlsLive(url: String, ua: String = "", flv: Boolean = false) {
         showVideoCover(pollWeb = false) {
             updateVideoCoverText(getString(R.string.cctv_stage_connecting))
             stopNativeLivePlayer()
@@ -601,7 +600,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             binding.nativePlayerView.visibility = View.VISIBLE
             val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
                 .setDefaultRequestProperties(
-                    mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36")
+                    mapOf("User-Agent" to ua.ifEmpty { "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36" })
                 )
                 .setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(8_000)
@@ -622,13 +621,16 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             player.setMediaItem(
                 androidx.media3.common.MediaItem.Builder()
                     .setUri(url)
-                    .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
+                    .setMimeType(
+                        if (flv) androidx.media3.common.MimeTypes.VIDEO_FLV
+                        else androidx.media3.common.MimeTypes.APPLICATION_M3U8
+                    )
                     .build()
             )
             player.playWhenReady = true
             player.prepare()
             updateVideoCoverText(getString(R.string.cctv_stage_buffering))
-            AppLog.i(TAG, "云端直链起播 url=${url.take(80)}")
+            AppLog.i(TAG, "云端直链起播 ${if (flv) "FLV" else "HLS"} url=${url.take(80)} ua=${ua.ifEmpty { "默认" }}")
         }
     }
 
