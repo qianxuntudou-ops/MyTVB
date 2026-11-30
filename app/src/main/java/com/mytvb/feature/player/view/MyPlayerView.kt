@@ -1153,6 +1153,16 @@ class MyPlayerView @JvmOverloads constructor(
         showController(shouldShowControllerIndefinitely())
     }
 
+    /**
+     * 常驻显示控制栏并把焦点交给播放/暂停键（issue#168 播完推荐页收起后使用）。
+     * 宿主普遍关掉了 controllerAutoShow，[showController] 会走超时自动隐藏，
+     * 收页后用户还没碰到按键控制栏就没了、焦点落回播放器根——失效体验。
+     * 播完态（ENDED）本就该像官方播完页一样把控制栏留在屏上供遥控器操作。
+     */
+    fun showControllerIndefinitely(focusPlayPause: Boolean = true) {
+        showController(indefinitely = true, focusPlayPause = focusPlayPause)
+    }
+
     fun isControllerFullyVisible(): Boolean = controller?.isFullyVisible() ?: false
 
     /**

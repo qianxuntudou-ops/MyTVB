@@ -1445,8 +1445,13 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
                     isSettingShowing = playerView.isSettingViewShowing(),
                     hideSetting = { playerView.showHideSettingView(false) },
                     isEndPanelShowing = playbackEndPanelController.isShowing(),
-                    // 播完推荐页按返回直接退出：视频已结束，不再先关面板、也不走「再按一次退出」确认
-                    exitPlayerFromEndPanel = { finish() },
+                    // 播完推荐页按返回=收页回控制栏（issue#168）：ENDED 态常驻显示控制栏，
+                    // 焦点落播放/暂停键，可继续操作（如 UP 头像进主页）；宿主关掉了
+                    // controllerAutoShow，普通 showController 会超时自动收起，故用常驻版
+                    dismissEndPanel = {
+                        playbackEndPanelController.hide()
+                        playerView.showControllerIndefinitely()
+                    },
                     isAutoPlayPending = autoPlayController.hasPendingAction,
                     cancelAutoPlayAndShowEndPanel = {
                         AppLog.i(TAG, "BACK branch: cancel autoplay + show end panel")
@@ -2828,26 +2833,25 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         if (autoPlayController.consumeEndedPending()) {
             return
         }
-        val plan = if (autoNextCancelledByUser) {
-            // 用户已在片尾提前倒计时中取消连播：播完不再自动连播，落回结束面板/退出
-            if (playerSettings.exitPlayerWhenPlaybackFinished) {
-                PlayerSessionCoordinator.ContinuationPlan.ExitPlayer
-            } else {
-                PlayerSessionCoordinator.ContinuationPlan.ShowController
-            }
-        } else {
-            sessionCoordinator.buildContinuationPlan(
-                afterPlayMode = playerSettings.afterPlayMode,
-                exitPlayerWhenPlaybackFinished = playerSettings.exitPlayerWhenPlaybackFinished,
-                hasNextEpisode = viewModel.hasNextEpisode(),
-                nextEpisode = viewModel.getNextEpisode()
-            )
-        }
+        val cancelledByUser = autoNextCancelledByUser
         autoNextCancelledByUser = false
+        if (cancelledByUser) {
+            // 用户已在片尾提前倒计时中取消连播：播完仍落推荐页（issue#168 修订后保留的
+            // 唯一自动弹页路径）——取消=想留在片尾挑内容，静默退出（开关开）违背初衷
+            playbackEndPanelController.show()
+            return
+        }
+        val plan = sessionCoordinator.buildContinuationPlan(
+            afterPlayMode = playerSettings.afterPlayMode,
+            exitPlayerWhenPlaybackFinished = playerSettings.exitPlayerWhenPlaybackFinished,
+            hasNextEpisode = viewModel.hasNextEpisode(),
+            nextEpisode = viewModel.getNextEpisode()
+        )
         com.mytvb.feature.player.PlaybackCompletionDispatcher.dispatch(
             plan = plan,
             mode = playerSettings.afterPlayMode,
             locked = psasLocked,
+            endPanelShowing = playbackEndPanelController.isShowing(),
             play = { intent ->
                 // 片尾已提前排队同一目标：复用既有 session 续接倒计时（id 幂等），
                 // 否则新 UUID 会让 controller 判定目标变化而清零重数。

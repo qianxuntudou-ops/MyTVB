@@ -380,7 +380,7 @@ class PlaybackUiCoordinator {
         isSettingShowing: Boolean,
         hideSetting: () -> Unit,
         isEndPanelShowing: Boolean = false,
-        exitPlayerFromEndPanel: () -> Unit = {},
+        dismissEndPanel: () -> Unit = {},
         isAutoPlayPending: Boolean = false,
         cancelAutoPlayAndShowEndPanel: () -> Unit = {},
         isControllerFullyVisible: Boolean,
@@ -390,9 +390,10 @@ class PlaybackUiCoordinator {
     ) {
         when {
             isSettingShowing -> hideSetting()
-            // 播完推荐页按返回=直接退出播放器：视频已播完，返回意图就是离开，
-            // 不再先关面板多留一级（PlayerActivity 同时跳过「再按一次退出」确认）
-            isEndPanelShowing -> exitPlayerFromEndPanel()
+            // 播完推荐页按返回=收起推荐页并把焦点交回控制栏（issue#168）：视频已播完，
+            // 但用户可能还要操作控制栏（如选 UP 主头像进主页），不再直接退出宿主；
+            // 收起后返回键走普通退出链（收控制栏→退出）
+            isEndPanelShowing -> dismissEndPanel()
             // 播完连播倒计时中按返回：取消连播并展示播放结束推荐页（优先于关控制栏/退出）
             isAutoPlayPending -> cancelAutoPlayAndShowEndPanel()
             hasVisiblePanel() -> hidePanel()

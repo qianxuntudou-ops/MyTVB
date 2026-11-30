@@ -1025,11 +1025,12 @@ class VideoPlayerFragment : Fragment() {
                         isSettingShowing = playerView.isSettingViewShowing(),
                         hideSetting = { playerView.showHideSettingView(false) },
                         isEndPanelShowing = playbackEndPanelController.isShowing(),
-                        // 播完推荐页按返回直接退出宿主（与 exitPlayer 同路径：临时摘回调让返回穿透）
-                        exitPlayerFromEndPanel = {
-                            isEnabled = false
-                            exitPlayerHost()
-                            isEnabled = true
+                        // 播完推荐页按返回=收页回控制栏（issue#168）：ENDED 态常驻显示控制栏，
+                        // 焦点落播放/暂停键，可继续操作（如 UP 头像进主页）；宿主关掉了
+                        // controllerAutoShow，普通 showController 会超时自动收起，故用常驻版
+                        dismissEndPanel = {
+                            playbackEndPanelController.hide()
+                            playerView.showControllerIndefinitely()
                         },
                         isAutoPlayPending = autoPlayController.hasPendingAction,
                         cancelAutoPlayAndShowEndPanel = {
@@ -1716,7 +1717,9 @@ class VideoPlayerFragment : Fragment() {
         com.mytvb.feature.player.PlaybackCompletionDispatcher.dispatch(
             plan = plan,
             mode = playerSettings.afterPlayMode,
-            locked = false,
+            // 推荐页已在显示（用户 BACK 取消连播时弹出的那页）：终结一切自动动作，
+            // 治好「取消连播后播完仍重建倒计时自动切集」的既有矛盾（issue#168）
+            endPanelShowing = playbackEndPanelController.isShowing(),
             play = { intent ->
                 val session = viewModel.prepareContinuation(intent)
                 if (session != null) autoPlayController.queueNextSession(intent.title, intent.coverUrl, session.id)
