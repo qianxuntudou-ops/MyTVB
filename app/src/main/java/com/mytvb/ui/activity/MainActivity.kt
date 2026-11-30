@@ -388,11 +388,15 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         AppLog.i(STARTUP_TAG, "MainActivity.initData end elapsed=${SystemClock.elapsedRealtime() - startMs}ms")
     }
 
+    // issue#162：默认首页支持动态(主 tab2)/红果(tab6)/CCTV直播(tab4)。后两者是开关入口
+    // （cctv_live_entry/hongguo_entry 默认关），按钮被隐藏时回退推荐页。initView 已在
+    // initData 前完成入口可见性应用，此处可直接查询按钮状态。
     private fun resolveDefaultMainTabIndex(): Int {
-        return if (appSettings.getCachedString("default_start_page") == "动态") {
-            2
-        } else {
-            0
+        return when (appSettings.getCachedString("default_start_page")) {
+            "动态" -> 2
+            "红果" -> if (binding.myTabView.isHongguoButtonVisible()) HONGGUO_TAB_INDEX else HOME_TAB_INDEX
+            "CCTV直播" -> if (binding.myTabView.isCctvLiveButtonVisible()) CCTV_TAB_INDEX else HOME_TAB_INDEX
+            else -> HOME_TAB_INDEX
         }
     }
 
@@ -425,8 +429,18 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         pendingInitialTabIndex = -1
         val startMs = SystemClock.elapsedRealtime()
         AppLog.i(STARTUP_TAG, "STARTUP attachInitialMainTab start index=$index elapsed=${startMs - activityCreateStartMs}ms")
-        showFragment(index)
-        postTabSelectedEvent(index)
+        if (index == CCTV_TAB_INDEX) {
+            // 默认首页=CCTV直播（issue#162）：tab4 不持有 Fragment，先铺推荐页兜住直播
+            // BACK 的返回落点，再按点侧栏 tab4 同款路径直进直播（onTabSelected 同样不发
+            // MainTabSelected）；侧栏高亮已在 initData 时 restoreTabHighlight(4)
+            showFragment(HOME_TAB_INDEX)
+            pendingFocusRestoreAfterExternalReturn = true
+            MarmotLiveActivity.start(this)
+            AppLog.i(STARTUP_TAG, "STARTUP attachInitialMainTab cctv live direct launch")
+        } else {
+            showFragment(index)
+            postTabSelectedEvent(index)
+        }
         // 冷启动侧栏初始焦点落在当前默认 tab 按钮（主页/动态）上：不指定时系统默认
         // 焦点给布局里第一个可聚焦视图=最顶部的搜索按钮，而搜索是低频入口（用户反馈）
         binding.myTabView.post {
