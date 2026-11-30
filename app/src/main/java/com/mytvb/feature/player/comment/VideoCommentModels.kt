@@ -66,6 +66,9 @@ internal fun parseVideoCommentReplyItem(
         obj.optString("note_cvid_str", "").trim().toLongOrNull()
             ?: obj.optLong("note_cvid", 0L)
     val ctime = obj.optLong("ctime", 0L).takeIf { it > 0L } ?: 0L
+    // IP 属地（reply_control.location，形如 "IP属地：广东"）：仅登录态且 2022-07-25 后
+    // 发布的评论下发；未登录/老评论为空 → 不显示，属预期降级
+    val ipLocation = parseVideoCommentIpLocation(obj.optJSONObject("reply_control"))
     val like = obj.optLong("like", 0L).coerceAtLeast(0L)
     // 楼中楼回复数：rcount=当前可见数（官方"共N条回复"同款，不含已删/风控隐藏），
     // count=累计数会虚高（显示 3 条点进去只有 1 条）；老响应缺 rcount 时退回 count
@@ -110,6 +113,7 @@ internal fun parseVideoCommentReplyItem(
         pictures = pictures,
         noteCvid = noteCvid.takeIf { it > 0L } ?: 0L,
         ctimeSec = ctime,
+        ipLocation = ipLocation,
         likeCount = like,
         replyCount = replyCount,
         replyPreviews = replyPreviews,
@@ -132,6 +136,24 @@ internal data class VideoCommentFanMedal(
     val colorText: Int,
     val iconUrl: String?,
 )
+
+/**
+ * 解析 IP 属地：接口下发 "IP属地：广东"，官方界面只显示"广东"，故剥掉前缀。
+ * 中英文前缀（"IP属地："/"IP属地:"/"IP location: "）都容忍，剥不干净就原样显示。
+ */
+private fun parseVideoCommentIpLocation(obj: JSONObject?): String? {
+    if (obj == null) return null
+    val raw = obj.optString("location", "").trim()
+    if (raw.isBlank()) return null
+    val stripped =
+        raw.removePrefix("IP属地：")
+            .removePrefix("IP属地:")
+            .trim()
+            .removePrefix("IP location:")
+            .removePrefix("IP Location:")
+            .trim()
+    return stripped.ifBlank { raw }
+}
 
 private fun parseVideoCommentFanMedal(obj: JSONObject?): VideoCommentFanMedal? {
     if (obj == null) return null
@@ -198,6 +220,8 @@ internal data class VideoCommentItem(
     val pictures: List<VideoCommentPicture> = emptyList(),
     val noteCvid: Long = 0L,
     val ctimeSec: Long,
+    /** IP 属地（已剥离"IP属地："前缀，如"广东"）；未登录/老评论/接口不下发时为空 */
+    val ipLocation: String? = null,
     val likeCount: Long,
     val replyCount: Int,
     val replyPreviews: List<VideoCommentReplyPreview> = emptyList(),

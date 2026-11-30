@@ -238,7 +238,10 @@ internal class VideoCommentsAdapter(
             binding.tvUser.text = item.userName.ifBlank { "-" }
             bindLevelTag(item.userLevel, item.isSeniorMember)
             binding.tvUpBadge.visibility = if (item.isUp) View.VISIBLE else View.GONE
-            binding.tvTime.text = TimeUtils.formatRelativeTime(ctx, item.ctimeSec)
+            // 官方样式"刚刚 广东"：时间后接 IP 属地（同字号同色），无属地时只显示时间
+            val timeText = TimeUtils.formatRelativeTime(ctx, item.ctimeSec)
+            binding.tvTime.text =
+                item.ipLocation?.let { "$timeText $it" } ?: timeText
             val hasLikes = item.likeCount > 0L
             binding.ivLike.visibility = if (hasLikes) View.VISIBLE else View.GONE
             binding.tvLike.text = if (hasLikes) NumberUtils.formatCount(ctx, item.likeCount) else ""
