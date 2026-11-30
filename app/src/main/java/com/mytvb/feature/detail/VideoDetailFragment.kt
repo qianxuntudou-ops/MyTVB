@@ -510,43 +510,25 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
         loadOnlineWatching()
     }
 
+    /**
+     * 切集（合集 lane 点击）路径：与首载同走 buildRows+submitList 全量重建。
+     *
+     * 旧实现只 poke Header/lane 两个 ViewHolder，adapter 底下的 rows 仍是旧视频的数据：
+     * 后续任何 rebind（滚动回收、评论 tab 等 submitList）都会把旧视频信息「复活」；
+     * ViewHolder 查不到时两处又各自静默跳过——顶部与 lane 高亮各更新各的（issue#159
+     * 实照：顶部已是《何以当归2》，lane 计数/高亮还停在上一条 9/10，互切即「卡在原视频」）。
+     * buildRows 读 videoView（updateUI 分支前已换成新视频），全量重建后两处状态同源。
+     */
     private fun updateUIForEpisodeSwitch(detail: VideoDetailModel) {
-        val view = detail.view ?: return
         val focusAid = pendingFocusAid
         pendingFocusAid = 0
-
-        val headerHolder = binding.recyclerView.findViewHolderForAdapterPosition(0)
-            as? VideoDetailContentAdapter.VideoDetailHeadViewHolder
-        if (headerHolder != null) {
-            headerHolder.bind(
-                view, detail.tags ?: emptyList(), isLiked, isCoined, isFavorited,
-                likeCountDelta, coinCountDelta, favoriteCountDelta
-            )
+        contentAdapter.submitList(buildRows(detail)) {
+            val recyclerView = _binding?.recyclerView ?: return@submitList
+            recyclerView.postDelayed({
+                if (!canTouchView()) return@postDelayed
+                focusUgcCardByAid(focusAid)
+            }, 150)
         }
-
-        val ugcRowIndex = contentAdapter.currentList.indexOfFirst {
-            it is VideoDetailContentAdapter.Row.UgcSeason
-        }
-        if (ugcRowIndex >= 0) {
-            val oldRow = contentAdapter.currentList[ugcRowIndex] as VideoDetailContentAdapter.Row.UgcSeason
-            val rawTitle = view.ugcSeason?.title.orEmpty()
-            val items = oldRow.items
-            val currentIdx = items.indexOfFirst { it.aid == view.aid }.let { if (it >= 0) it + 1 else 0 }
-            val seasonTitle = buildString {
-                append(getString(R.string.detail_ugc_collection))
-                if (rawTitle.isNotBlank()) append("·").append(rawTitle)
-                append("（").append(currentIdx).append("/").append(items.size).append("）")
-            }
-            val ugcHolder = binding.recyclerView.findViewHolderForAdapterPosition(ugcRowIndex)
-                as? VideoDetailContentAdapter.UgcSeasonLaneViewHolder
-            ugcHolder?.bind(seasonTitle, items, oldRow.isReverse, view.aid)
-        }
-
-        val recyclerView = _binding?.recyclerView ?: return
-        recyclerView.postDelayed({
-            if (!canTouchView()) return@postDelayed
-            focusUgcCardByAid(focusAid)
-        }, 150)
     }
 
     private fun buildRows(detail: VideoDetailModel): List<VideoDetailContentAdapter.Row> {
