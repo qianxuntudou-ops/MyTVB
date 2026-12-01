@@ -1349,7 +1349,11 @@ class VideoPlayerViewModel(
         didApplyLastPlayPosition = false
         currentCid = episode.cid
         currentAid = episode.aid.takeIf { it > 0 } ?: currentAid
-        currentBvid = episode.bvid.takeIf { it.isNotBlank() } ?: targetBvid ?: currentBvid.orEmpty()
+        // PGC 各集 bvid 互不相同：本集条目缺 bvid 时不能继承上一集（旧稿件号配新集 cid，
+        // 会让连播预载与切集的 identity 永远不相等、预载被丢弃重来）。UGC 同稿件分 P
+        // 共用同一 bvid，仍沿用当前值。
+        currentBvid = episode.bvid.takeIf { it.isNotBlank() }
+            ?: if (isPgcPlayback()) null else currentBvid.orEmpty()
         currentSeasonId = targetSeasonId ?: currentSeasonId
         currentEpId = targetEpId ?: currentEpId
         subtitleController.resetSession()
@@ -3213,6 +3217,11 @@ class VideoPlayerViewModel(
         com.mytvb.network.session.RequestSessionScope.requireCurrent(preparedPlayback.requestSession)
         clearPreloadedPlayback(cancelJob = false)
         currentPlayInfo = preparedPlayback.playInfo
+        // 官方片头片尾：预载命中的切集路径（片尾连播倒计时/抖音模式）直接消费
+        // requestPreparedPlayback 早先准备好的结果，不再经过它，而切集入口的
+        // resetOfficialClips 已经把预载阶段暂存的片段清空了。这里按真正挂源播放的
+        // 身份重新暂存，否则凡走预载进入的集永不装载官方片段、不跳片头片尾（issue#141）。
+        applyOfficialClips(preparedPlayback.identity.cid, preparedPlayback.playInfo)
         currentDashSession = preparedPlayback.dashSession
         currentCdnStates = preparedPlayback.cdnStates
         applySelectionSnapshot(preparedPlayback.selectionSnapshot)
