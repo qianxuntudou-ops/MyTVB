@@ -471,6 +471,8 @@ abstract class BaseListFragment<MODEL> : BaseFragment<FragmentBaseListBinding>()
         tvFocusController?.release()
         tvFocusController = null
         adapter?.unregisterAdapterDataObserver(restoreObserver)
+        recyclerView?.adapter = null
+        recyclerView?.layoutManager = null
         adapter?.clear()
         adapter = null
         layoutManager = null

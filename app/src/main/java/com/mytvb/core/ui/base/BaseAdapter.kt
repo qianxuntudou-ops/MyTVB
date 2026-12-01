@@ -177,6 +177,8 @@ abstract class BaseAdapter<MODEL, VH : RecyclerView.ViewHolder> : RecyclerView.A
     }
 
     fun clear() {
+        pendingSetDataJob?.cancel()
+        pendingSetDataJob = null
         items.clear()
     }
 

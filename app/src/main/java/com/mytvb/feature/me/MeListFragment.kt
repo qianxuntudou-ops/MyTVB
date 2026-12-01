@@ -1320,6 +1320,16 @@ class MeListFragment : BaseFragment<FragmentMeTabListBinding>(), MeTabPage, com.
     override fun onDestroyView() {
         tvFocusController?.release()
         tvFocusController = null
+        binding.recyclerView.adapter = null
+        binding.recyclerView.layoutManager = null
+        binding.recyclerContinuation.adapter = null
+        binding.recyclerContinuation.layoutManager = null
+        historyAdapter?.clear()
+        historyAdapter = null
+        videoAdapter?.clear()
+        videoAdapter = null
+        continuationAdapter = null
+        swipeRefreshLayout = null
         super.onDestroyView()
     }
 

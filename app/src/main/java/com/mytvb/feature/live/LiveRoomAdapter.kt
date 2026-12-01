@@ -85,6 +85,7 @@ class LiveRoomAdapter(
 
     override fun onViewRecycled(holder: ViewHolder) {
         super.onViewRecycled(holder)
+        holder.clearImage()
         holder.boundAdapter = null
     }
 
@@ -164,6 +165,10 @@ class LiveRoomAdapter(
          * ViewHolder 改为静态嵌套类且不捕获创建者闭包，旧实例销毁后不会经 holder 泄漏。
          */
         internal var boundAdapter: LiveRoomAdapter? = null
+
+        internal fun clearImage() {
+            ImageLoader.clear(views.imageView)
+        }
 
         private var currentItem: LiveRoomItem? = null
         private val handler = Handler(Looper.getMainLooper())

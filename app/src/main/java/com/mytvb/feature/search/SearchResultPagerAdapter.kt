@@ -391,6 +391,11 @@ class SearchResultPagerAdapter(
         fun release() {
             tvFocusController?.release()
             tvFocusController = null
+            binding.recyclerViewResult.adapter = null
+            binding.recyclerViewResult.layoutManager = null
+            currentAdapter = null
+            currentType = null
+            currentPage = null
         }
 
         fun scrollToTop() {

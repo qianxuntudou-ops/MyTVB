@@ -100,6 +100,7 @@ class HistoryVideoAdapter(
     override fun onViewRecycled(holder: ViewHolder) {
         applyFocusedState(holder.itemView, false)
         super.onViewRecycled(holder)
+        holder.clearImage()
         holder.boundAdapter = null
     }
 
@@ -189,6 +190,10 @@ class HistoryVideoAdapter(
          * 旧实例销毁后不会经 holder 泄漏。
          */
         internal var boundAdapter: HistoryVideoAdapter? = null
+
+        internal fun clearImage() {
+            ImageLoader.clear(views.imageView)
+        }
 
         private var currentItem: HistoryVideoModel? = null
 

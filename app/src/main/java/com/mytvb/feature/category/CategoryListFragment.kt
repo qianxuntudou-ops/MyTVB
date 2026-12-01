@@ -39,6 +39,8 @@ class CategoryListFragment : BaseListFragment<VideoModel>(), com.mytvb.ui.activi
 
     private val viewModel: CategoryViewModel by viewModel()
     private var categoryId: Int = 0
+    private var pendingRestoreScrollFromCache: Boolean = false
+    private var lastFocusedItemKey: String? = null
     override val deferSwipeRefreshUntilFirstDraw: Boolean = true
     override val autoLoad: Boolean = false
     override val enableLoadMoreFocusController: Boolean = false
@@ -58,6 +60,7 @@ class CategoryListFragment : BaseListFragment<VideoModel>(), com.mytvb.ui.activi
             onBottomEdgeDown = ::keepCurrentFocus,
             onItemFocusedWithView = { view, position ->
                 tvFocusController?.onItemFocused(view, position)
+                lastFocusedItemKey = adapter?.stableKeyAt(position)
             },
             onItemDpad = { view, keyCode, event ->
                 tvFocusController?.handleKey(view, keyCode, event) == true
@@ -75,6 +78,8 @@ class CategoryListFragment : BaseListFragment<VideoModel>(), com.mytvb.ui.activi
             if (viewModel.loading.value) {
                 return
             }
+            pendingRestoreScrollFromCache = false
+            lastFocusedItemKey = null
             hasMore = true
             isLoading = true
             showLoading(true)
@@ -102,13 +107,16 @@ class CategoryListFragment : BaseListFragment<VideoModel>(), com.mytvb.ui.activi
     private fun installFocusDebugListeners() {
         val rootView = view ?: return
         globalFocusListener = ViewTreeObserver.OnGlobalFocusChangeListener { oldFocus, newFocus ->
+            if (!AppLog.isEnabled) return@OnGlobalFocusChangeListener
             val rv = recyclerView ?: return@OnGlobalFocusChangeListener
             val oldPos = oldFocus?.let { rv.findContainingItemView(it) }?.let { rv.getChildAdapterPosition(it) }
             val newPos = newFocus?.let { rv.findContainingItemView(it) }?.let { rv.getChildAdapterPosition(it) }
-            val oldDesc = oldFocus?.let { viewId(it) } ?: "null"
-            val newDesc = newFocus?.let { viewId(it) } ?: "null"
             if (oldPos != null || newPos != null) {
-                AppLog.d(TAG, "focusChange: $oldDesc(pos=$oldPos) → $newDesc(pos=$newPos)")
+                AppLog.d(TAG) {
+                    val oldDesc = oldFocus?.let { viewId(it) } ?: "null"
+                    val newDesc = newFocus?.let { viewId(it) } ?: "null"
+                    "focusChange: $oldDesc(pos=$oldPos) → $newDesc(pos=$newPos)"
+                }
             }
         }
         rootView.viewTreeObserver.addOnGlobalFocusChangeListener(globalFocusListener)
@@ -131,8 +139,13 @@ class CategoryListFragment : BaseListFragment<VideoModel>(), com.mytvb.ui.activi
         return "${view.javaClass.simpleName}($idName)"
     }
 
+    override fun onPause() {
+        saveCurrentScrollState()
+        super.onPause()
+    }
 
     override fun onDestroyView() {
+        saveCurrentScrollState()
         globalFocusListener?.let {
             view?.viewTreeObserver?.removeOnGlobalFocusChangeListener(it)
         }
@@ -144,6 +157,41 @@ class CategoryListFragment : BaseListFragment<VideoModel>(), com.mytvb.ui.activi
         super.onDestroyView()
     }
 
+    private fun saveCurrentScrollState() {
+        if (pendingRestoreScrollFromCache) return
+        val rv = recyclerView ?: return
+        val lm = layoutManager ?: return
+        if ((adapter?.contentCount() ?: 0) <= 0) return
+        val firstPos = lm.findFirstVisibleItemPosition()
+        if (firstPos == RecyclerView.NO_POSITION) return
+        val firstView = lm.findViewByPosition(firstPos)
+        val offset = firstView?.let { it.top - rv.paddingTop } ?: 0
+        viewModel.saveScrollState(
+            rid = categoryId,
+            firstVisiblePosition = firstPos,
+            firstVisibleOffset = offset,
+            focusedItemKey = lastFocusedItemKey
+        )
+    }
+
+    private fun restoreScrollStateFromCache(itemCount: Int) {
+        if (itemCount <= 0) return
+        val state = viewModel.getScrollState(categoryId) ?: return
+        lastFocusedItemKey = state.focusedItemKey
+        if (state.firstVisiblePosition > 0 || state.firstVisibleOffset != 0) {
+            val targetPos = state.firstVisiblePosition.coerceIn(0, itemCount - 1)
+            // 仅恢复视觉滚动位置，严禁调用 requestFocus() 抢占停留在顶部 TabLayout 的焦点；
+            // 用户按 DOWN 进入内容区时由 focusNearestVisibleContent 自然落焦到可见区域。
+            layoutManager?.scrollToPositionWithOffset(targetPos, state.firstVisibleOffset)
+        }
+    }
+
+    override fun scrollToTop() {
+        pendingRestoreScrollFromCache = false
+        lastFocusedItemKey = null
+        super.scrollToTop()
+    }
+
     override fun initObserver() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -153,7 +201,15 @@ class CategoryListFragment : BaseListFragment<VideoModel>(), com.mytvb.ui.activi
                     setRefreshing(false)
                     // 推荐流语义：刷新后条数与现列表一致（每批条数固定）是常态且内容已换，
                     // 必须重设列表——旧排行榜「条数一致不重设」的提前返回分支已随数据源下线
-                    adapter?.setData(videos)
+                    adapter?.setData(videos) {
+                        if (!isAdded || view == null) return@setData
+                        if (pendingRestoreScrollFromCache && videos.isNotEmpty()) {
+                            pendingRestoreScrollFromCache = false
+                            restoreScrollStateFromCache(videos.size)
+                        } else if (pendingRestoreScrollFromCache && viewModel.hasLoaded.value && !viewModel.loading.value) {
+                            pendingRestoreScrollFromCache = false
+                        }
+                    }
                     notifyTvListDataChanged(TvDataChangeReason.REPLACE_PRESERVE_ANCHOR)
                     // 到底后停用基类滚动的加载更多触发
                     hasMore = viewModel.hasMoreToLoad(categoryId)
@@ -236,11 +292,13 @@ class CategoryListFragment : BaseListFragment<VideoModel>(), com.mytvb.ui.activi
         }
         if (adapter?.itemCount == 0) {
             if (viewModel.isCacheStale(categoryId, CACHE_TTL_MS)) {
+                pendingRestoreScrollFromCache = false
                 loadData(1)
             } else {
                 // 离屏 tab 的 Fragment 被 ViewPager2 销毁重建（列表空），但静态缓存里已有
                 // 该分区已加载的全部批次且未过期：直接回放，不发请求——推荐流每次内容
                 // 都变，重拉会导致「切个 tab 卡片全换」（旧排行榜数据确定感知不到这一点）
+                pendingRestoreScrollFromCache = true
                 viewModel.loadCategoryVideos(categoryId, forceRefresh = false)
             }
             return

@@ -233,6 +233,7 @@ class VideoAdapter(
 
     override fun onViewRecycled(holder: VideoViewHolder) {
         super.onViewRecycled(holder)
+        holder.clearImage()
         holder.boundAdapter = null
     }
 
@@ -246,6 +247,10 @@ class VideoAdapter(
          * 旧实例销毁后不会经 holder 泄漏。
          */
         internal var boundAdapter: VideoAdapter? = null
+
+        internal fun clearImage() {
+            ImageLoader.clear(views.imageView)
+        }
 
         private var currentVideo: VideoModel? = null
         private var titleInPlayingMode = false

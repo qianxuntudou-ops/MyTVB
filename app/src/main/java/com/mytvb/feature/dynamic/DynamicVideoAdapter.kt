@@ -135,6 +135,7 @@ class DynamicVideoAdapter(
 
     override fun onViewRecycled(holder: ViewHolder) {
         super.onViewRecycled(holder)
+        holder.clearImage()
         holder.boundAdapter = null
     }
 
@@ -148,6 +149,10 @@ class DynamicVideoAdapter(
          * 旧实例销毁后不会经 holder 泄漏。
          */
         internal var boundAdapter: DynamicVideoAdapter? = null
+
+        internal fun clearImage() {
+            ImageLoader.clear(views.imageView)
+        }
 
         private var currentItem: VideoModel? = null
 

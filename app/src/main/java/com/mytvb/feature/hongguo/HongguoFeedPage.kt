@@ -582,6 +582,11 @@ class HongguoFeedPage : Fragment(), HongguoPageFocus {
         lastOpenedPosition = RecyclerView.NO_POSITION
         tvFocusController?.release()
         tvFocusController = null
+        _binding?.recyclerFeed?.adapter = null
+        _binding?.recyclerFeed?.layoutManager = null
+        _binding?.recyclerFilters?.adapter = null
+        _binding?.recyclerFilters?.layoutManager = null
+        swipeRefreshLayout = null
         super.onDestroyView()
         _binding = null
     }

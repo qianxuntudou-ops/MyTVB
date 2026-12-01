@@ -360,6 +360,9 @@ class LiveListFragment : BaseFragment<FragmentLiveListBinding>(), LiveTabPage {
         globalFocusLoadMoreListener = null
         tvFocusController?.release()
         tvFocusController = null
+        binding.recyclerView.adapter = null
+        binding.recyclerView.layoutManager = null
+        swipeRefreshLayout = null
         super.onDestroyView()
     }
 

@@ -22,12 +22,21 @@ class CategoryViewModel(
     private val feedRepository: CategoryFeedRepository
 ) : ViewModel() {
 
+    data class ScrollState(
+        val firstVisiblePosition: Int = 0,
+        val firstVisibleOffset: Int = 0,
+        val focusedItemKey: String? = null
+    )
+
     private data class CategoryState(
         val videos: List<VideoModel> = emptyList(),
         val loadedAids: Set<Long> = emptySet(),
         val displayId: Int = 0,
         val endReached: Boolean = false,
-        val updatedAt: Long = 0L
+        val updatedAt: Long = 0L,
+        val firstVisiblePosition: Int = 0,
+        val firstVisibleOffset: Int = 0,
+        val focusedItemKey: String? = null
     ) {
         fun stale(ttlMs: Long): Boolean =
             updatedAt == 0L || System.currentTimeMillis() - updatedAt >= ttlMs
@@ -67,6 +76,7 @@ class CategoryViewModel(
     fun loadCategoryVideos(rid: Int, forceRefresh: Boolean = false) {
         if (!forceRefresh) {
             categoryStates[rid]?.let { cached ->
+                currentRid = rid
                 _error.value = null
                 _hasLoaded.value = true
                 _videos.value = cached.videos
@@ -162,5 +172,32 @@ class CategoryViewModel(
 
     fun isCacheStale(rid: Int, ttlMs: Long): Boolean {
         return categoryStates[rid]?.stale(ttlMs) ?: true
+    }
+
+    /**
+     * 离屏销毁或切走前保存滚动位置与焦点锚点，供远距离切回该分区时恢复视觉位置。
+     * 只更新已存在的缓存状态，无缓存时忽略（不写入空壳状态）。
+     */
+    fun saveScrollState(
+        rid: Int,
+        firstVisiblePosition: Int,
+        firstVisibleOffset: Int,
+        focusedItemKey: String? = null
+    ) {
+        val existing = categoryStates[rid] ?: return
+        categoryStates[rid] = existing.copy(
+            firstVisiblePosition = firstVisiblePosition.coerceAtLeast(0),
+            firstVisibleOffset = firstVisibleOffset,
+            focusedItemKey = focusedItemKey
+        )
+    }
+
+    fun getScrollState(rid: Int): ScrollState? {
+        val existing = categoryStates[rid] ?: return null
+        return ScrollState(
+            firstVisiblePosition = existing.firstVisiblePosition,
+            firstVisibleOffset = existing.firstVisibleOffset,
+            focusedItemKey = existing.focusedItemKey
+        )
     }
 }

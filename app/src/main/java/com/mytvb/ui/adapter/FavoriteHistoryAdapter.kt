@@ -173,6 +173,10 @@ class FavoriteHistoryAdapter(
          */
         internal var boundAdapter: FavoriteHistoryAdapter? = null
 
+        internal fun clearImage() {
+            ImageLoader.clear(views.imageView)
+        }
+
         private var currentItem: HistoryVideoModel? = null
         private val handler = Handler(Looper.getMainLooper())
         private var longPressRunnable: Runnable? = null
@@ -339,6 +343,7 @@ class FavoriteHistoryAdapter(
     override fun onViewRecycled(holder: ViewHolder) {
         setFocusedState(holder.itemView, false)
         super.onViewRecycled(holder)
+        holder.clearImage()
         holder.boundAdapter = null
     }
 

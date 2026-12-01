@@ -289,6 +289,9 @@ class HongguoRankPage : Fragment(), HongguoPageFocus {
         loadJob?.cancel()
         tvFocusController?.release()
         tvFocusController = null
+        _binding?.recyclerRank?.adapter = null
+        _binding?.recyclerRank?.layoutManager = null
+        swipeRefreshLayout = null
         super.onDestroyView()
         _binding = null
     }

@@ -181,6 +181,9 @@ class FavoriteFragment : BaseFragment<FragmentFavoriteBinding>(), MeTabPage {
     override fun onDestroyView() {
         tvFocusController?.release()
         tvFocusController = null
+        binding.recyclerViewFavorite.adapter = null
+        binding.recyclerViewFavorite.layoutManager = null
+        swipeRefreshLayout = null
         super.onDestroyView()
     }
 
