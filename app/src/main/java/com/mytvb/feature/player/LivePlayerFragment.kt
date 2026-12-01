@@ -28,6 +28,9 @@ import com.mytvb.feature.player.extractor.FlvHevcExtractor
 import com.mytvb.feature.player.danmaku.LiveSuperChatSignal
 import com.mytvb.feature.player.settings.AudioBalanceSettings
 import com.mytvb.feature.player.settings.PlayerSettingsStore
+import com.mytvb.feature.player.session.PlaybackService
+import com.mytvb.feature.player.session.PlaybackSessionCoordinator
+import com.mytvb.feature.player.session.PlaybackSessionInfo
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.flv.FlvExtractor
@@ -111,6 +114,8 @@ class LivePlayerFragment : Fragment() {
                 Player.STATE_READY -> {
                     retryCount = 0
                     isRetrying = false
+                    // 标题/主播名此时才齐全，刷新媒体会话信息（幂等）
+                    attachPlaybackSession()
                     if (player?.playWhenReady == true) binding.playerView.resumeDanmaku()
                 }
                 Player.STATE_ENDED -> binding.playerView.stopDanmaku()
@@ -439,15 +444,38 @@ class LivePlayerFragment : Fragment() {
         }
     }
 
+    /** 把当前播放器挂进媒体会话（后台播放/媒体通知用）。幂等：player 未变只刷新标题。 */
+    private fun attachPlaybackSession() {
+        val currentPlayer = player ?: return
+        if (!isAdded) return
+        PlaybackSessionCoordinator.attach(
+            context = requireContext(),
+            player = currentPlayer,
+            info = PlaybackSessionInfo(
+                title = viewModel.roomTitle.value.ifBlank { getString(R.string.app_name) },
+                artist = viewModel.anchorName.value,
+                isLive = true
+            ),
+            // LivePlayerActivity.EXTRA_ROOM_ID 为 private，字面量与之一致
+            activityIntent = Intent(requireContext(), com.mytvb.ui.activity.LivePlayerActivity::class.java)
+                .putExtra("room_id", roomId)
+        )
+    }
+
     override fun onStart() {
         super.onStart()
+        // 回到前台：撤掉后台播放前台服务，避免通知常驻
+        PlaybackService.stop(requireContext())
         player?.playWhenReady = true
         syncPlaybackEnvironment()
     }
 
     override fun onStop() {
         super.onStop()
-        player?.playWhenReady = false
+        if (!PlaybackSessionCoordinator.startBackgroundIfAttached(requireContext(), player)) {
+            // 后台播放未开启（或会话尚未建立）：按原逻辑暂停
+            player?.playWhenReady = false
+        }
         binding.playerView.pauseDanmaku()
         syncPlaybackEnvironment()
     }
@@ -462,6 +490,8 @@ class LivePlayerFragment : Fragment() {
         binding.playerView.stopDanmaku()
         binding.playerView.clearLiveSuperChat()
         binding.playerView.destroy()
+        context?.let(PlaybackService::stop)
+        PlaybackSessionCoordinator.detach(player)
         player?.release()
         activity?.let { ViewUtils.keepScreenOn(it, false) }
         player = null

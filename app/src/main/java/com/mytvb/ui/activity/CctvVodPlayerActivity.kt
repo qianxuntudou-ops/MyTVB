@@ -32,6 +32,10 @@ import com.mytvb.feature.cctv.vod.CctvPlayInfo
 import com.mytvb.feature.cctv.vod.CctvVodApi
 import com.mytvb.feature.cctv.vod.CctvVodProgressStore
 import com.mytvb.feature.player.settings.PlayerSettingsStore
+import com.mytvb.feature.player.PlayerPlaybackPolicy
+import com.mytvb.feature.player.session.PlaybackService
+import com.mytvb.feature.player.session.PlaybackSessionCoordinator
+import com.mytvb.feature.player.session.PlaybackSessionInfo
 import com.mytvb.core.common.settings.AppSettingsDataStore
 import com.mytvb.core.common.settings.ExitDoubleConfirm
 import kotlinx.coroutines.Dispatchers
@@ -382,6 +386,7 @@ class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
 
     override fun onResume() {
         super.onResume()
+        PlaybackService.stop(this)
         webHost.onResume()
         ViewUtils.keepScreenOn(this, true)
         // 原生模式：回前台按用户意图恢复（非暂停态续播）
@@ -412,13 +417,19 @@ class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
             (window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 != 0) + " native=$nativeMode userPaused=$userPaused")
         persistProgress()
-        if (nativeMode) nativePlayer?.pause()
+        if (nativeMode) {
+            if (!PlaybackSessionCoordinator.startBackgroundIfAttached(this, nativePlayer)) {
+                nativePlayer?.pause()
+            }
+        }
         webHost.onPause()
         super.onPause()
     }
 
     override fun onDestroy() {
         persistProgress()
+        PlaybackService.stop(this)
+        PlaybackSessionCoordinator.detach(nativePlayer)
         releaseNativePlayback()
         com.mytvb.feature.cctv.h5e.H5eWebViewDecryptor.release()
         handler.removeCallbacksAndMessages(null)
@@ -1199,10 +1210,26 @@ class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
         }
     }
 
+    /** 把当前原生 player 挂进媒体会话（后台播放/媒体通知用）。幂等：player 未变只刷新标题。 */
+    private fun attachPlaybackSession() {
+        val p = nativePlayer ?: return
+        PlaybackSessionCoordinator.attach(
+            context = this,
+            player = p,
+            info = PlaybackSessionInfo(
+                title = episodeTitle.ifBlank { getString(R.string.app_name) },
+                artist = "",
+                isLive = false
+            ),
+            activityIntent = intent
+        )
+    }
+
     /** 建（或复用）ExoPlayer 播放 h5e 地址；错误一次重试、两次回退 WebView。 */
     @OptIn(UnstableApi::class)
     private fun prepareNativePlayer(url: String, episode: CctvEpisode) {
         val player = nativePlayer ?: createNativePlayer().also { nativePlayer = it }
+        attachPlaybackSession()
         val session = playbackSession
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -1212,6 +1239,7 @@ class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
                         playbackStarted = true
                         showLoading(false)
                         binding.textError.visibility = View.GONE
+                        attachPlaybackSession()
                         if (!resumeApplied && pendingResumeMs > 0) {
                             player.seekTo(pendingResumeMs)
                             resumeApplied = true
@@ -1326,6 +1354,7 @@ class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
                     .build()
             )
             .build()
+            .also(PlayerPlaybackPolicy::apply)
     }
 
     /** 原生失败回退：锁原生 + 走 WebView 播同一集（pageUrl 仍在）。 */

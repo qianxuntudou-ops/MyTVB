@@ -188,6 +188,8 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         private const val KEY_SHOW_LIVE_SUPER_CHAT = "show_live_super_chat"
         // 与 PlayerSettingsStore.KEY_SHOW_ALWAYS_ON_CLOCK 同键（存储值"开/关"），默认关。
         private const val KEY_SHOW_ALWAYS_ON_CLOCK = "show_always_on_clock"
+        // 与 PlayerSettingsStore.KEY_BACKGROUND_PLAYBACK 同键（存储值"开/关"），默认关。
+        private const val KEY_BACKGROUND_PLAYBACK = "background_playback"
         private const val KEY_SUBTITLE_DEFAULT_MODE = "subtitle_default_mode"
         private const val KEY_SUBTITLE_TEXT_SIZE = "subtitle_text_size"
         private const val KEY_SHOW_VIDEO_DETAIL = "show_video_detail"
@@ -469,6 +471,8 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
                 // 连播提醒卡（issue#149）：关闭后片尾不弹「即将播放」提醒，播完直接连播下一集
                 stored(KEY_AUTO_NEXT_REMINDER, R.string.auto_next_reminder, "开", R.string.auto_next_reminder_desc),
                 stored(KEY_PLAY_FINISH_EXIT_PLAYER, R.string.play_finish_exit_player, "开"),
+                // 后台播放：开=切后台继续出声（媒体会话前台服务托管），关=切后台暂停
+                stored(KEY_BACKGROUND_PLAYBACK, R.string.background_playback, "关", R.string.background_playback_desc),
                 // 抖音模式是播放器内遥控上下切视频，从「通用·交互」归入播放行为
                 stored(KEY_DOUYIN_MODE, R.string.douyin_mode, "关"),
                 // 评论面板分屏（issue#150 建议）：打开评论面板时视频缩小到左侧，边看边读评论
@@ -1018,6 +1022,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             KEY_AFTER_PLAY -> showPlayerChoiceDialog(key, arrayOf("什么都不做", "播推荐视频", "播列表中的下一个", "播放合集中的下一个"))
             KEY_AUTO_NEXT_REMINDER -> toggle(key)
             KEY_PLAY_FINISH_EXIT_PLAYER -> toggle(key)
+            KEY_BACKGROUND_PLAYBACK -> toggle(key)
             KEY_SPONSOR_BLOCK_ENABLED -> toggleSponsorBlock()
             in SponsorCategoryPrefs.KEYS -> toggle(key)
             // —— 播放界面·字幕 ——
@@ -1702,6 +1707,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         applyStored(KEY_SHOW_ONLINE_WATCHING)
         applyStored(KEY_SHOW_LIVE_SUPER_CHAT)
         applyStored(KEY_SHOW_ALWAYS_ON_CLOCK)
+        applyStored(KEY_BACKGROUND_PLAYBACK)
         applyStored(KEY_SHOW_NEXT_PREVIOUS)
         applyStored(KEY_SHOW_PLAY_SPEED_BUTTON)
         applyStored(KEY_SHOW_PLAYBACK_RATE)

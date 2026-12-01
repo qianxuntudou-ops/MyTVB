@@ -62,6 +62,9 @@ import com.mytvb.feature.cast.NvaPlayerBridge
 import com.mytvb.feature.cast.NvaPlayerSnapshot
 import com.mytvb.feature.cast.NvaQnOption
 import com.mytvb.feature.player.PlayerInstancePool
+import com.mytvb.feature.player.session.PlaybackService
+import com.mytvb.feature.player.session.PlaybackSessionCoordinator
+import com.mytvb.feature.player.session.PlaybackSessionInfo
 import com.mytvb.feature.player.PlaybackStartSeekResolver
 import com.mytvb.feature.player.PlaybackStartupTrace
 import com.mytvb.feature.player.PlaybackUiCoordinator
@@ -744,6 +747,8 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
                 Player.STATE_READY -> {
                     // 非无缝切换重建完成后回到 READY，撤掉「画质切换中」提示
                     if (::playerView.isInitialized) playerView.hideQualitySwitchingHint()
+                    // 标题/UP 名此时才齐全，刷新媒体会话信息（幂等）
+                    attachPlaybackSession()
                     startupTrace
                         ?.takeIf { !it.readyLogged }
                         ?.also {
@@ -1219,6 +1224,7 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         // 首帧看门狗判因与 rebuffer 诊断读实时播放状态：lambda 每次读当前字段，player 释放后返回 null
         viewModel.livePlaybackDiagProvider = { player?.let(::snapshotPlaybackDiag) }
         playerView.setPlayer(player)
+        attachPlaybackSession()
         // CDN 预测性调度：TV 宿主同样接决策器（MuMu/电视端点播走本宿主，
         // 只接 VideoPlayerFragment 会导致决策静默不跑）
         startCdnAdaptiveScheduler()
@@ -2087,6 +2093,8 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
 
     override fun onStart() {
         super.onStart()
+        // 回到前台：撤掉后台播放前台服务，避免通知常驻（MediaSession 仍由协调器持有）
+        PlaybackService.stop(this)
         val t0 = SystemClock.elapsedRealtime()
         val stateBefore = player?.playbackState
         // 重新绑定 video surface：setVideoSurfaceView 会让 video renderer 在下次 doSomeWork
@@ -2153,8 +2161,16 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         viewModel.reportPlaybackHeartbeat(force = true)
         viewModel.savePlayerSnapshot()
         resumePlaybackWhenStarted = snapshotPlayWhenReady
-        player?.pause()
-        player?.playWhenReady = false
+        if (snapshotPlayWhenReady &&
+            PlaybackSessionCoordinator.startBackgroundIfAttached(this, player)
+        ) {
+            // 后台播放：保持 playWhenReady 与音频输出，只释放视频 surface/弹幕；
+            // 起前台服务防止进程在后台被回收。回前台时 onStart 的 resume 逻辑不应再 seek。
+            resumePlaybackWhenStarted = false
+        } else {
+            player?.pause()
+            player?.playWhenReady = false
+        }
         playerView.stopDanmaku()
         stopProgressUpdates()
         // 提前释放视频解码器，避免后台持有硬件解码器资源。
@@ -2192,6 +2208,9 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         playerView.stopDanmaku()
         // player 归还共享池前恢复空降静音的原音量，避免静音态串到下一个会话
         restoreSponsorMuteVolumeIfNeeded()
+        // 先解绑媒体会话再归还池化 player，避免 session 攥住已 stop/复用的实例
+        PlaybackService.stop(this)
+        PlaybackSessionCoordinator.detach(player)
         PlayerInstancePool.softDetach(player)
         lastKeepScreenOnState = false
         ViewUtils.keepScreenOn(this, false)
@@ -2739,8 +2758,23 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         )
     }
 
-    private fun resumePlaybackIfNeeded() {
+    /** 把当前播放器挂进媒体会话（后台播放/媒体通知用）。幂等：player 未变只刷新标题。 */
+    private fun attachPlaybackSession() {
         val currentPlayer = player ?: return
+        val view = latestVideoInfo?.view
+        PlaybackSessionCoordinator.attach(
+            context = this,
+            player = currentPlayer,
+            info = PlaybackSessionInfo(
+                title = view?.title ?: getString(R.string.app_name),
+                artist = view?.owner?.name.orEmpty(),
+                isLive = false
+            ),
+            activityIntent = intent
+        )
+    }
+
+    private fun resumePlaybackIfNeeded() {        val currentPlayer = player ?: return
         if (!resumePlaybackWhenStarted) {
             return
         }

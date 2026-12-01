@@ -489,6 +489,8 @@
     <string name="show_play_speed_button">Show playback speed button</string>
     <string name="show_playback_rate">Always show current speed</string>
     <string name="show_always_on_clock">Always show clock</string>
+    <string name="background_playback">Background playback</string>
+    <string name="background_playback_desc">Keep playing when the app goes to the background; pause when off</string>
     <string name="music_zone_normal_speed">Music videos at 1x by default</string>
     <string name="show_subtitle_default">Default subtitles</string>
     <string name="sign_out">Sign out</string>

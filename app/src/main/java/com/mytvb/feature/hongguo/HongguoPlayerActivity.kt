@@ -31,6 +31,9 @@ import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.databinding.ActivityHongguoPlayerBinding
 import com.mytvb.feature.player.PlayerInstancePool
 import com.mytvb.feature.player.settings.PlayerSettingsStore
+import com.mytvb.feature.player.session.PlaybackService
+import com.mytvb.feature.player.session.PlaybackSessionCoordinator
+import com.mytvb.feature.player.session.PlaybackSessionInfo
 import com.mytvb.feature.player.shortcut.PlayerShortcutAction
 import com.mytvb.feature.player.shortcut.PlayerShortcutKeyDispatcher
 import com.mytvb.feature.player.shortcut.ShortcutSettingKeys
@@ -523,6 +526,21 @@ class HongguoPlayerActivity : AppCompatActivity() {
     /** player 懒加载单例（二轮，2026-11-18）：Activity 生命周期内复用——切集/切画质
      *  只 setMediaSource 换源不重建（对齐 HGTV 播放器常驻架构）。listener 只注册一次。
      *  音频焦点托管 media3：B 站等其它播放器起播抢焦点时红果自动让位暂停。 */
+    /** 把当前播放器挂进媒体会话（后台播放/媒体通知用）。幂等：player 未变只刷新标题。 */
+    private fun attachPlaybackSession() {
+        val p = player ?: return
+        PlaybackSessionCoordinator.attach(
+            context = this,
+            player = p,
+            info = PlaybackSessionInfo(
+                title = title.ifBlank { getString(R.string.app_name) },
+                artist = "",
+                isLive = false
+            ),
+            activityIntent = intent
+        )
+    }
+
     private fun obtainPlayer(): ExoPlayer {
         player?.let { return it }
         val p = ExoPlayer.Builder(this)
@@ -552,6 +570,7 @@ class HongguoPlayerActivity : AppCompatActivity() {
         player = p
         binding.playerView.player = p
         attachPlaybackListener(p)
+        attachPlaybackSession()
         return p
     }
 
@@ -589,6 +608,7 @@ class HongguoPlayerActivity : AppCompatActivity() {
                 if (state == Player.STATE_READY) {
                     saveProgress(p.currentPosition)
                     runtimeRetryCount = 0
+                    attachPlaybackSession()
                 }
                 if (state == Player.STATE_ENDED) {
                     saveProgress(durationMs())
@@ -1421,7 +1441,10 @@ class HongguoPlayerActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        player?.playWhenReady = false
+        // 后台播放开启时保持出声；Service 由 onStop 启动（此处 onStop 紧随其后）
+        if (!PlaybackSessionCoordinator.isBackgroundPlaybackEnabled(this)) {
+            player?.playWhenReady = false
+        }
     }
 
     // ---- 后台资源让位（2026-11-18）：退后台（切 B 站/切 App）即停播放；后台超 10 分钟
@@ -1432,6 +1455,7 @@ class HongguoPlayerActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        PlaybackService.stop(this)
         backgroundTimeout?.let { android.os.Handler(mainLooper).removeCallbacks(it) }
         backgroundTimeout = null
         if (resumePlayOnStart) {
@@ -1443,6 +1467,11 @@ class HongguoPlayerActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         val p = player ?: return
+        if (PlaybackSessionCoordinator.startBackgroundIfAttached(this, p)) {
+            // 后台播放：保持播放，不起「10 分钟自动 finish」计时；前台服务防进程回收
+            resumePlayOnStart = false
+            return
+        }
         resumePlayOnStart = p.playWhenReady && p.playbackState != Player.STATE_ENDED
         if (p.playWhenReady) p.playWhenReady = false
         val timeout = Runnable {
@@ -1466,6 +1495,8 @@ class HongguoPlayerActivity : AppCompatActivity() {
         cancelExitSeekUi()
         android.os.Handler(mainLooper).removeCallbacks(hideRunnable)
         thumbProvider?.release()
+        PlaybackService.stop(this)
+        PlaybackSessionCoordinator.detach(player)
         player?.release()
         player = null
     }

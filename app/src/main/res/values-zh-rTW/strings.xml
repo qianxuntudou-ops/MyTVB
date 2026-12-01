@@ -492,6 +492,8 @@
     <string name="show_play_speed_button">顯示倍速調節按鍵</string>
     <string name="show_playback_rate">常駐顯示當前倍速</string>
     <string name="show_always_on_clock">時間常駐顯示</string>
+    <string name="background_playback">背景播放</string>
+    <string name="background_playback_desc">開啟後切到背景繼續播放，關閉則切背景暫停</string>
     <string name="music_zone_normal_speed">音樂區影片預設1倍速</string>
     <string name="show_subtitle_default">預設字幕</string>
     <string name="sign_out">登出</string>

@@ -77,7 +77,9 @@ data class PlayerSettings(
     val showAlwaysOnClock: Boolean = false,
     // 片尾连播提醒卡（issue#149）：开=片尾提前弹「即将播放」卡倒计时后切集（原行为）；
     // 关=不弹卡不倒计时，播完（STATE_ENDED）直接连播下一集。默认开。
-    val autoNextReminder: Boolean = true
+    val autoNextReminder: Boolean = true,
+    // 后台播放：开=切到后台继续出声（MediaSessionService 前台服务托管会话）；关=切后台暂停。默认关。
+    val backgroundPlayback: Boolean = false
 )
 
 private object VideoQualityDefaults {
@@ -105,6 +107,8 @@ object PlayerSettingsStore {
     const val KEY_SHOW_LIVE_SUPER_CHAT = "show_live_super_chat"
     // 与 SettingsFragment.KEY_SHOW_CHAPTER_BAR 同键；存储值"开/关"（parseToggle 口径），默认关。
     const val KEY_SHOW_CHAPTER_BAR = "show_chapter_bar"
+    // 与 SettingsFragment.KEY_BACKGROUND_PLAYBACK 同键；存储值"开/关"（parseToggle 口径），默认关。
+    const val KEY_BACKGROUND_PLAYBACK = "background_playback"
     // 与 SettingsFragment.KEY_DM_BLOCK_LOTTERY 同键；存储值"开/关"（parseToggle 口径），默认关。
     const val KEY_BLOCK_LOTTERY_DANMAKU = "dm_block_lottery"
     private const val KEY_AFTER_PLAY = "after_play"
@@ -196,6 +200,9 @@ object PlayerSettingsStore {
             append(readSetting(KEY_SHOW_CHAPTER_BAR).orEmpty())
             append("|")
             append(readSetting(KEY_SHOW_ALWAYS_ON_CLOCK).orEmpty())
+            append("|")
+            // 新增开关必须同步进快照，否则设置页写入后其他 key 未变会命中旧缓存读到默认值
+            append(readSetting(KEY_BACKGROUND_PLAYBACK).orEmpty())
         }
         if (snapshot == lastSettingsSnapshot) {
             return cachedSettings!!
@@ -316,6 +323,10 @@ object PlayerSettingsStore {
             ),
             showAlwaysOnClock = parseToggle(
                 readSetting(KEY_SHOW_ALWAYS_ON_CLOCK),
+                defaultValue = false
+            ),
+            backgroundPlayback = parseToggle(
+                readSetting(KEY_BACKGROUND_PLAYBACK),
                 defaultValue = false
             )
         )

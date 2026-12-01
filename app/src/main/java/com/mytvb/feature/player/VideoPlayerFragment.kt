@@ -59,6 +59,9 @@ import com.mytvb.core.lifecycle.AppBackgroundMonitor
 import com.mytvb.core.common.content.ContentFilter
 import com.mytvb.feature.player.settings.PlayerSettings
 import com.mytvb.feature.player.settings.PlayerSettingsStore
+import com.mytvb.feature.player.session.PlaybackService
+import com.mytvb.feature.player.session.PlaybackSessionCoordinator
+import com.mytvb.feature.player.session.PlaybackSessionInfo
 import com.mytvb.feature.player.settings.AfterPlayMode
 import com.mytvb.core.common.time.TimeUtils
 import com.mytvb.core.ui.base.ScaledTextView
@@ -416,6 +419,8 @@ class VideoPlayerFragment : Fragment() {
                 Player.STATE_READY -> {
                     // 非无缝切换重建完成后回到 READY，撤掉「画质切换中」提示（超时兜底之外的主路径之一）
                     playerView.hideQualitySwitchingHint()
+                    // 标题/UP 名此时才齐全，刷新媒体会话信息（幂等）
+                    attachPlaybackSession()
                     startupTrace
                         ?.takeIf { !it.readyLogged }
                         ?.also {
@@ -1869,6 +1874,8 @@ class VideoPlayerFragment : Fragment() {
 
     override fun onStart() {
         super.onStart()
+        // 回到前台：撤掉后台播放前台服务，避免通知常驻
+        PlaybackService.stop(requireContext())
         resumePlaybackIfNeeded(reason = "onStart")
         if (resumePlaybackWhenStarted) {
             playerView.resumeDanmaku()
@@ -1892,7 +1899,15 @@ class VideoPlayerFragment : Fragment() {
         viewModel.reportPlaybackHeartbeat(force = true)
         viewModel.savePlayerSnapshot()
         resumePlaybackWhenStarted = snapshotPlayWhenReady
-        player?.playWhenReady = false
+        if (snapshotPlayWhenReady &&
+            PlaybackSessionCoordinator.startBackgroundIfAttached(requireContext(), player)
+        ) {
+            // 后台播放：保持播放与音频输出，只停弹幕/进度刷新；起前台服务防止进程被回收。
+            // resumePlaybackWhenStarted 置 false，回前台不再走 seek+play（会打断已在播的流）。
+            resumePlaybackWhenStarted = false
+        } else {
+            player?.playWhenReady = false
+        }
         playerView.pauseDanmaku()
         stopProgressUpdates()
         syncPlaybackEnvironment()
@@ -1929,6 +1944,8 @@ class VideoPlayerFragment : Fragment() {
         playerView.stopDanmaku()
         // player 归还共享池前恢复空降静音的原音量，避免静音态串到下一个会话
         restoreSponsorMuteVolumeIfNeeded()
+        context?.let(PlaybackService::stop)
+        PlaybackSessionCoordinator.detach(player)
         PlayerInstancePool.softDetach(player)
         lastKeepScreenOnState = false
         activity?.let { ViewUtils.keepScreenOn(it, false) }
@@ -1972,6 +1989,23 @@ class VideoPlayerFragment : Fragment() {
         var audioDecoderInitMs: Long = 0L,   // 音频解码器初始化完成
         var firstFrameMs: Long = 0L          // 首帧渲染
     )
+
+    /** 把当前播放器挂进媒体会话（后台播放/媒体通知用）。幂等：player 未变只刷新标题。 */
+    private fun attachPlaybackSession() {
+        val currentPlayer = player ?: return
+        if (!isAdded) return
+        val view = latestVideoInfo?.view
+        PlaybackSessionCoordinator.attach(
+            context = requireContext(),
+            player = currentPlayer,
+            info = PlaybackSessionInfo(
+                title = view?.title ?: getString(R.string.app_name),
+                artist = view?.owner?.name.orEmpty(),
+                isLive = false
+            ),
+            activityIntent = Intent(requireContext(), com.mytvb.ui.activity.MainActivity::class.java)
+        )
+    }
 
     private fun resumePlaybackIfNeeded(reason: String) {
         val currentPlayer = player ?: return

@@ -35,6 +35,10 @@ import com.mytvb.core.ui.system.ViewUtils
 import com.mytvb.databinding.ActivityMarmotLiveBinding
 import com.mytvb.feature.cctv.CctvLiveQuality
 import com.mytvb.feature.player.settings.PlayerSettingsStore
+import com.mytvb.feature.player.PlayerPlaybackPolicy
+import com.mytvb.feature.player.session.PlaybackService
+import com.mytvb.feature.player.session.PlaybackSessionCoordinator
+import com.mytvb.feature.player.session.PlaybackSessionInfo
 import com.mytvb.feature.cctv.CctvLiveQualityHook
 import com.mytvb.feature.marmot.ChannelSorter
 import com.mytvb.feature.marmot.CloudChannelSource
@@ -744,10 +748,12 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 )
                 .setLoadControl(loadControl)
                 .build()
+                .also(PlayerPlaybackPolicy::apply)
             nativePlayer = player
             binding.nativePlayerView.player = player
             player.addListener(directHlsListener)
             player.addAnalyticsListener(nativeAnalyticsListener)
+            attachPlaybackSession()
             player.setMediaItem(
                 androidx.media3.common.MediaItem.Builder()
                     .setUri(url)
@@ -827,6 +833,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 // 解析成功：此刻才释放旧播放器并切换视图形态（原生视图顶替 WebView，遮罩之下用户无感）
                 stopNativeLivePlayer()
                 binding.webviewWrapper.visibility = View.GONE
+                // 原生起播即停掉旧 WebView 的页面媒体，避免页内双源叠加出声
+                webEngine?.onPause()
                 binding.nativePlayerView.visibility = View.VISIBLE
                 // 起播预取（与播放器构建/prepare 并行）：master+媒体清单+尾部 2 分片（已解密）
                 // 入一次性交接缓存，ExoPlayer 首个清单/分片请求即命中——把清单两次往返与
@@ -858,8 +866,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     )
                     .setLoadControl(loadControl)
                     .build()
+                    .also(PlayerPlaybackPolicy::apply)
                 nativePlayer = player
                 binding.nativePlayerView.player = player
+                attachPlaybackSession()
                 player.addListener(nativePlayerListener)
                 player.addAnalyticsListener(nativeAnalyticsListener)
                 // P1080 档 1080p 变体单选（2026-11-30）：ExoPlayer 自适应选择器会按初始带宽
@@ -936,6 +946,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 // 解析成功：此刻才释放旧播放器并切换视图形态
                 stopNativeLivePlayer()
                 binding.webviewWrapper.visibility = View.GONE
+                // 原生起播即停掉旧 WebView 的页面媒体，避免页内双源叠加出声
+                webEngine?.onPause()
                 binding.nativePlayerView.visibility = View.VISIBLE
                 // 配置 CMG 解密会话（自造 tag + 服务器时钟偏移 + 播放页 href）
                 runCatching {
@@ -967,8 +979,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     )
                     .setLoadControl(loadControl)
                     .build()
+                    .also(PlayerPlaybackPolicy::apply)
                 nativePlayer = player
                 binding.nativePlayerView.player = player
+                attachPlaybackSession()
                 player.addListener(nativePlayerListener)
                 player.addAnalyticsListener(nativeAnalyticsListener)
                 val mediaItem = androidx.media3.common.MediaItem.Builder()
@@ -2174,8 +2188,28 @@ $scriptTags
         return super.dispatchKeyEvent(event)
     }
 
+    /** 把原生直播 player 挂进媒体会话（后台播放/媒体通知用）。幂等：player 未变只刷新频道名。 */
+    private fun attachPlaybackSession() {
+        val p = nativePlayer ?: return
+        PlaybackSessionCoordinator.attach(
+            context = this,
+            player = p,
+            info = PlaybackSessionInfo(
+                title = currentVod?.name ?: getString(R.string.app_name),
+                artist = "",
+                isLive = true
+            ),
+            activityIntent = Intent(this, MarmotLiveActivity::class.java)
+        )
+    }
+
     override fun onPause() {
         super.onPause()
+        // 原生直拉 + 后台播放：保持拉流出声（直播无续播语义，靠前台服务保活）。
+        // WebView 路径（nativePlayer == null）受内核限制，仍按原逻辑暂停。
+        if (PlaybackSessionCoordinator.startBackgroundIfAttached(this, nativePlayer)) {
+            return
+        }
         webEngine?.onPause()
         // 原生直拉：后台暂停拉流（直播无续播语义，回来重连）
         nativePlayer?.playWhenReady = false
@@ -2183,6 +2217,7 @@ $scriptTags
 
     override fun onResume() {
         super.onResume()
+        PlaybackService.stop(this)
         webEngine?.onResume()
         nativePlayer?.playWhenReady = true
         // 直播页存续即在看：无论原生直拉还是 WebView 播放都保持屏幕常亮
@@ -2195,6 +2230,8 @@ $scriptTags
         mainHandler.removeCallbacks(teenModeTicker)
         mainHandler.removeCallbacks(hideControllerRunnable)
         com.mytvb.feature.cctv.h5e.CctvLivePrefetcher.cancel()
+        PlaybackService.stop(this)
+        PlaybackSessionCoordinator.detach(nativePlayer)
         stopNativeLivePlayer()
         // 这里不再调 CctvH5eDecryptor.releaseThreadContext()：wasm 上下文是 __thread、
         // 线性内存是 calloc，只有「在跑解密的线程上」调用才有效，onDestroy 在主线程调

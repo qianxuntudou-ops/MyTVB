@@ -631,6 +631,8 @@
     <string name="show_play_speed_button">显示倍速调节按键</string>
     <string name="show_playback_rate">常驻显示当前倍速</string>
     <string name="show_always_on_clock">时间常驻显示</string>
+    <string name="background_playback">后台播放</string>
+    <string name="background_playback_desc">开启后切到后台继续播放，关闭则切后台暂停</string>
     <string name="music_zone_normal_speed">音乐区视频默认1倍速</string>
     <string name="show_subtitle_default">默认字幕</string>
     <string name="side_sheet_accessibility_pane_title">Side Sheet</string>

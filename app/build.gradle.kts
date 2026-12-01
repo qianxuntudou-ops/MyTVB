@@ -324,6 +324,8 @@ dependencies {
     implementation("androidx.media3:media3-database:1.9.3")
     implementation("androidx.media3:media3-exoplayer-dash:1.9.3")
     implementation("androidx.media3:media3-exoplayer-hls:1.9.3")
+    // 媒体会话 + 前台服务后台播放（PlaybackService / MediaSessionService）
+    implementation("androidx.media3:media3-session:1.9.3")
 
     // FFmpeg 音频软解扩展（Jellyfin 预编译，跟随 media3 1.9 系列）：
     // EXTENSION_RENDERER_MODE_PREFER 下自动优先接管——多数手机无 AC-3/EAC3 系统解码器
