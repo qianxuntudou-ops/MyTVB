@@ -36,6 +36,7 @@ import com.mytvb.databinding.ActivityMarmotLiveBinding
 import com.mytvb.feature.cctv.CctvLiveQuality
 import com.mytvb.feature.player.settings.PlayerSettingsStore
 import com.mytvb.feature.cctv.CctvLiveQualityHook
+import com.mytvb.feature.marmot.ChannelSorter
 import com.mytvb.feature.marmot.CloudChannelSource
 import com.mytvb.feature.marmot.MarmotCloudUpdate
 import com.mytvb.feature.marmot.MarmotJsBridge
@@ -149,6 +150,16 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var currentProvinceIndex = 0
     /** 频道列表是否显示。 */
     private var isChannelMenuShowing = false
+    /**
+     * 设备是否有 HEVC 硬解。云端源清单同频道会带一条 H264 回退（[FB]），
+     * 无硬解时要把 HEVC 源过滤掉，否则用户点到必然失败的台。
+     */
+    private val deviceSupportsHevc: Boolean by lazy {
+        runCatching {
+            com.mytvb.core.common.media.VideoCodecSupport.getHardwareSupportedCodecs()
+                .contains(com.mytvb.model.video.quality.VideoCodecEnum.HEVC)
+        }.getOrDefault(false)
+    }
     /** 页面上报的画质数据（JSON 字符串）。 */
     private var videoQualityData: String? = null
     /** 已自动应用最高画质的频道 URL（避免重复执行）。 */
@@ -353,13 +364,17 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 // 构造只含白名单频道的分组副本（重新编 tagIndex/detailIndex）；
                 // 「央视源2」是旧数据名，显示统一为「央视频超清」
                 val displayName = if (live.name == "央视源2") "央视频超清" else live.name
-                val filteredLive = Live(tag = live.tag, name = displayName, index = cctvIndex,
-                    vods = cctvVods.toMutableList())
-                cctvVods.forEachIndexed { j, vod ->
+                val sortedVods = cctvVods.toMutableList()
+                // 所有分组统一排序（2026-12-01）：卫视按行政区划，央视等按频道号自然序。
+                // 「我的收藏」是 provinces 按分组顺序 flatMap 出来的，跟着自然有序。
+                ChannelSorter.sort(sortedVods, displayName)
+                sortedVods.forEachIndexed { j, vod ->
                     vod.tagIndex = cctvIndex
                     vod.detailIndex = j
                     vod.key = "${cctvIndex}_$j"
                 }
+                val filteredLive = Live(tag = live.tag, name = displayName, index = cctvIndex,
+                    vods = sortedVods)
                 provinces.add(filteredLive)
                 cctvIndex++
             }
@@ -371,10 +386,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             // H.264 回退（2026-11-30 用户定）：设备无 HEVC 硬解时，云端源只留非 HEVC 的
             // （清单里同频道会带一条 H264 回退源 [FB]，优先用它）；某频道只有 HEVC 源
             // （如 4K）则整组隐藏——留着只会让用户点到必然失败的源。
-            val hasHevcHw = runCatching {
-                com.mytvb.core.common.media.VideoCodecSupport.getHardwareSupportedCodecs()
-                    .contains(com.mytvb.model.video.quality.VideoCodecEnum.HEVC)
-            }.getOrDefault(false)
+            val hasHevcHw = deviceSupportsHevc
             for (live in cloudCached) {
                 val useVods = if (hasHevcHw) {
                     live.vods
@@ -409,10 +421,46 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 AppToast.show(this@MarmotLiveActivity, R.string.activity_no_cctv_channels)
                 return@launch
             }
-            // 收藏回填（issue#165）：读持久化 URL 集合 → 标记 Vod.favorite → 聚合「我的收藏」分组
+            // 收藏回填（issue#165）：读持久化集合 → 标记 Vod.favorite → 聚合「我的收藏」分组
+            // 用挂起版 getStringSet 读磁盘真值：getCachedStringSet 在缓存未就绪时返回空集合，
+            // 之后任何一次收藏都会把空集合写回，历史收藏整体丢失（2026-12-01 实测踩到）。
             favoriteUrls.clear()
-            favoriteUrls.addAll(appSettings.getCachedStringSet(KEY_FAVORITE_CHANNEL_URLS))
-            provinces.flatMap { it.vods }.forEach { vod -> if (favoriteKey(vod) in favoriteUrls) vod.favorite = true }
+            favoriteUrls.addAll(withContext(Dispatchers.IO) {
+                appSettings.getStringSet(KEY_FAVORITE_CHANNEL_URLS)
+            })
+            // 键迁移（一次性，写回后不再执行）：
+            // ① 云端：历史 "cloud_组#频道名" → "cloud#频道名"（分组会改名，如 付费→凤凰）
+            // ② 本地：历史 URL 键 → "local#频道名"（频道表每日更新，URL 会变，用 URL 必丢）
+            val migratedFavorites = favoriteUrls.mapTo(LinkedHashSet()) { key ->
+                Regex("^cloud_[^#]+#(.+)$").find(key)?.let { "cloud#${it.groupValues[1]}" } ?: key
+            }
+            var urlKeyMigrated = 0
+            for (live in provinces) {
+                val isCloudGroup = live.tag.startsWith("cloud_")
+                for (vod in live.vods) {
+                    if (vod.url in migratedFavorites) {
+                        migratedFavorites.remove(vod.url)
+                        migratedFavorites.add(
+                            if (isCloudGroup) "cloud#${vod.name}" else "local#${vod.name}"
+                        )
+                        urlKeyMigrated++
+                    }
+                }
+            }
+            if (migratedFavorites != favoriteUrls) {
+                favoriteUrls.clear()
+                favoriteUrls.addAll(migratedFavorites)
+                appSettings.putStringSetBlocking(KEY_FAVORITE_CHANNEL_URLS, favoriteUrls)
+                AppLog.i(TAG, "收藏键迁移: URL 键迁移 $urlKeyMigrated 个，共 ${favoriteUrls.size} 个键")
+            }
+            var favoriteMatched = 0
+            provinces.flatMap { it.vods }.forEach { vod ->
+                if (favoriteKey(vod) in favoriteUrls) {
+                    vod.favorite = true
+                    favoriteMatched++
+                }
+            }
+            AppLog.i(TAG, "收藏回填: ${favoriteUrls.size} 个键，命中 $favoriteMatched 个频道")
             rebuildFavoriteLive()
             // 3. 恢复上次观看频道：优先按保存的 URL 反查（白名单频道），否则回退首个频道
             val lastUrl = appSettings.getCachedString(KEY_LAST_CHANNEL_URL, null)
@@ -433,21 +481,103 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 }
                 AppLog.i(TAG, "initData: 云端更新结果=$updated（后台，下次进入生效）")
             }
-            // 3. 后台刷新云端精选源（带镜像轮换；成功后写缓存，下次进入生效）
+            // 3. 后台刷新云端精选源（带镜像轮换；拉到新版立即生效，见 applyCloudUpdate）
             launch {
                 val fresh = withContext(Dispatchers.IO) {
                     runCatching { CloudChannelSource.fetchAndCache(this@MarmotLiveActivity, cloudPrefix) }
                         .onFailure { AppLog.e(TAG, "云端源刷新异常: ${it.javaClass.simpleName}: ${it.message}", it) }
                         .getOrDefault(emptyList())
                 }
-                AppLog.i(TAG, "initData: 云端源刷新结果=${fresh.size} 组（后台，下次进入生效）")
+                if (fresh.isEmpty()) {
+                    AppLog.i(TAG, "initData: 云端源无新版（沿用当前列表）")
+                } else {
+                    applyCloudUpdate(fresh)
+                }
+            }
+        }
+    }
+
+    /**
+     * 应用后台拉到的新版云端精选源（2026-12-01）。
+     *
+     * 原实现只写缓存「下次进入生效」，用户不重启 app 就永远停在旧清单——
+     * 旧清单里的 CCTV13 是河北纪实流冒充的 TVU 测试卡，用户反复反馈看不了。
+     * 现在拉到新版立即替换列表；正在播的云端频道若换了源，直接切到新源。
+     *
+     * 步骤：删旧云端分组 → 按 HEVC 能力追加新分组并重建导航索引 → 回填收藏 →
+     * 浮层若开着就重建两排列表（不抢左排焦点）。
+     */
+    private fun applyCloudUpdate(fresh: List<Live>) {
+        val firstCloud = provinces.indexOfFirst { it.tag.startsWith("cloud_") }
+        // 分组要整体重建，先把正在播的云端频道按「频道名」记下来（URL 会变，名字稳定）
+        val playingCloudName = currentVod
+            ?.takeIf { firstCloud >= 0 && it.tagIndex >= firstCloud }
+            ?.name
+        val playingCloudUrl = currentVod?.url
+
+        if (firstCloud >= 0) provinces.subList(firstCloud, provinces.size).clear()
+        var nextIndex = provinces.size
+        for (live in fresh) {
+            val vods = if (deviceSupportsHevc) live.vods else live.vods.filter { it.codec != "HEVC" }
+            if (vods.isEmpty()) {
+                AppLog.i(TAG, "云端源更新: ${live.name} 无当前设备可解的源，跳过")
+                continue
+            }
+            vods.forEachIndexed { j, vod ->
+                vod.tagIndex = nextIndex
+                vod.detailIndex = j
+                vod.key = "${nextIndex}_$j"
+                // 收藏键不含分组名（分组会改名/重组），按频道名回填
+                vod.favorite = "cloud#${vod.name}" in favoriteUrls
+            }
+            provinces.add(Live(tag = live.tag, name = live.name, index = nextIndex, vods = vods.toMutableList()))
+            nextIndex++
+        }
+        rebuildFavoriteLive()
+        AppLog.i(TAG, "云端源更新: 已应用 ${fresh.size} 组/" +
+            "${fresh.sumOf { it.vods.size }} 频道，当前共 ${provinces.size} 组")
+
+        // 正在播云端频道：新清单里同名频道换了 URL 就切过去（旧源多是错台/死链）
+        if (playingCloudName != null) {
+            val replacement = provinces.asSequence()
+                .filter { it.tag.startsWith("cloud_") }
+                .flatMap { it.vods.asSequence() }
+                .firstOrNull { it.name == playingCloudName }
+            if (replacement != null) {
+                currentVod = replacement
+                if (replacement.url != playingCloudUrl) {
+                    AppLog.i(TAG, "云端源更新: $playingCloudName 换源，自动切到新源")
+                    playCurrent()
+                }
+            }
+        }
+
+        // 频道浮层开着：重建两排列表；焦点在右排才恢复焦点，避免打断左排浏览
+        if (!isChannelMenuShowing) return
+        val groups = displayGroups
+        if (groups.isEmpty()) return
+        val focusInChannels = binding.channelList.hasFocus() || binding.channelList.findFocus() != null
+        currentProvinceIndex = currentProvinceIndex.coerceIn(0, groups.lastIndex)
+        groupAdapter.currentSelected = currentProvinceIndex
+        groupAdapter.submitList(groups) {
+            val live = groups.getOrNull(currentProvinceIndex) ?: return@submitList
+            channelAdapter.currentPlayingUrl = currentVod?.url
+            channelAdapter.submitList(live.vods) {
+                if (!focusInChannels) return@submitList
+                binding.channelList.post {
+                    val vod = currentVod ?: return@post
+                    val idx = if (vod.tagIndex + 1 == currentProvinceIndex) {
+                        vod.detailIndex.coerceAtLeast(0).coerceAtMost(live.vods.lastIndex)
+                    } else 0
+                    binding.channelList.scrollToPosition(idx)
+                    binding.channelList.layoutManager?.findViewByPosition(idx)?.requestFocus()
+                }
             }
         }
     }
 
     /** 播放当前频道，并记录 URL 以便下次恢复（对标参考 `HistoryDaoX.updateChannel`）。 */
-    private fun playCurrent() {
-        val vod = currentVod ?: return
+    private fun playCurrent() {        val vod = currentVod ?: return
         mainHandler.removeCallbacks(switchChannelRunnable)
         // 换频道（含首次进入）：停滞自动重载计数清零；同频道刷新/自动重载不清（防循环）
         if (vod.url != stallWatchChannelUrl) {
@@ -1447,19 +1577,30 @@ $scriptTags
     private fun rebuildFavoriteLive() {
         favoriteLive.vods.clear()
         favoriteLive.vods.addAll(provinces.flatMap { it.vods }.filter { it.favorite })
+        // 收藏跨分组聚合，按统一规则混排：央视号 → 卫视行政区划 → 凤凰 → 其它
+        ChannelSorter.sortFavorites(favoriteLive.vods)
     }
 
     /**
-     * 收藏键（2026-11-30 用户提出的稳定性问题）：云端源每天更新、同频道 URL 会换，
-     * 用 URL 作收藏键会导致更新后收藏丢失。云端组用「组 tag#频道名」作稳定身份；
-     * 本地源 URL 固定，继续用 URL（兼容既有收藏数据）。
+     * 收藏键（2026-11-30 稳定性问题 → 2026-12-01 补全本地台）：
+     * 用「频道名」作稳定身份，**不能用 URL**——云端源每天换源、本地频道表每日从云端更新，
+     * CCTV 直播地址会变（CDN 域名轮换），URL 一变收藏就全丢（用户反馈「重启就没了」）。
+     * - 云端组：`cloud#频道名`（不带分组名，避免分组改名/重组后失配）
+     * - 本地组：`local#频道名`（历史上存的是 URL，启动时在 initData 就地迁移）
      */
     private fun favoriteKey(vod: Vod): String {
         val live = provinces.getOrNull(vod.tagIndex)
-        return if (live != null && live.tag.startsWith("cloud_")) {
-            "${live.tag}#${vod.name}"
+        val owner = if (live != null && live.vods.any { it === vod }) {
+            live
         } else {
-            vod.url
+            // tagIndex 失效（列表被云端刷新重建过）时按对象身份找所属分组，
+            // 否则会把云端频道算成 local#，重启后云端收藏失配
+            provinces.firstOrNull { l -> l.vods.any { it === vod } }
+        }
+        return if (owner != null && owner.tag.startsWith("cloud_")) {
+            "cloud#${vod.name}"
+        } else {
+            "local#${vod.name}"
         }
     }
 

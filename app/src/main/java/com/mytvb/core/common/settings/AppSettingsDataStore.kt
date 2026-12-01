@@ -136,6 +136,19 @@ class AppSettingsDataStore(private val context: Context) {
         return dataStore.data.first()[stringPreferencesKey(key)]?.also { cache[key] = it } ?: defaultValue
     }
 
+    /**
+     * 挂起读 StringSet：缓存未命中时**等待首读完成**再返回磁盘真值。
+     * 不能用 [getCachedStringSet] 的兜底路径读收藏并据此写回——缓存未就绪时会读到空集合，
+     * 一次收藏动作就能把历史收藏整体覆盖掉（2026-12-01 实测 DataStore 里 8 个收藏被写成 1 个）。
+     */
+    suspend fun getStringSet(key: String, defaultValue: Set<String> = emptySet()): Set<String> {
+        @Suppress("UNCHECKED_CAST")
+        cache[key]?.let { return it as? Set<String> ?: defaultValue }
+        @Suppress("UNCHECKED_CAST")
+        return (dataStore.data.first()[stringSetPreferencesKey(key)]?.also { cache[key] = it }
+            ?: defaultValue)
+    }
+
     suspend fun getInt(key: String, defaultValue: Int = 0): Int {
         val cached = cache[key]
         if (cached != null) return cached as? Int ?: defaultValue

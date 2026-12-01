@@ -20,8 +20,9 @@ import java.net.URL
  *   （与 ApkUpdater 同款公益镜像：gh-proxy.com 等），GitHub 直连与 jsDelivr 垫底。
  * - **磁盘缓存**：拉成功即写 filesDir，下次启动先读缓存秒出列表，后台再刷新——
  *   与 MarmotCloudUpdate 的「下次生效」模式一致，不阻塞首播。
- * - **分组**：保留上游 group-title（央视/卫视/地方台/付费/其他），显示名加
- *   [prefix]（如「网络源」），tag 加 "cloud_" 前缀避免与本地分组冲突。
+ * - **分组**：按上游 group-title 分组（2026-12-01 起只有 央视/卫视/凤凰，
+ *   筛选脚本已去掉地方台与其他），显示名加 [prefix]（如「网络源」），
+ *   tag 加 "cloud_" 前缀避免与本地分组冲突。
  */
 object CloudChannelSource {
     private const val TAG = "CloudChannelSource"
@@ -152,6 +153,9 @@ object CloudChannelSource {
             }
         }
         return groups.map { (grp, vods) ->
+            // 排序规则统一走 ChannelSorter（卫视按行政区划，央视等按自然序），
+            // 与本地分组保持一致
+            ChannelSorter.sort(vods, grp)
             Live(
                 tag = "cloud_" + grp,
                 name = if (prefix.isNotEmpty()) "$prefix·$grp" else grp,
