@@ -276,7 +276,13 @@ class SearchResultPagerAdapter(
                     WrapContentGridLayoutManager(binding.root.context, spanCount)
                 binding.recyclerViewResult.adapter = currentAdapter
                 currentAdapter?.let { adapter ->
-                    VideoRecyclerViewTuning.apply(binding.recyclerViewResult, adapter)
+                    // SearchItemAdapter 自增 viewType（按 searchType 分段），桶跨实例永不命中：
+                    // 不挂全局 sharedVideoPool，走私有池随页面销毁释放，防孤儿桶泄漏
+                    VideoRecyclerViewTuning.apply(
+                        binding.recyclerViewResult,
+                        adapter,
+                        recycledViewPool = null
+                    )
                 }
                 while (binding.recyclerViewResult.itemDecorationCount > 0) {
                     binding.recyclerViewResult.removeItemDecorationAt(0)

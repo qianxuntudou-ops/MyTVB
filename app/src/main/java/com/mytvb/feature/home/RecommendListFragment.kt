@@ -40,7 +40,7 @@ class RecommendListFragment : VideoFeedFragment() {
         RecyclerViewPoolPrewarmer.Plan(
             count = 12,
             budgetMs = 450L,
-            maxPoolSize = 60,
+            maxPoolSize = 32,
             initialDelayMs = 150L,
             stopWhenAdapterHasItems = true
         )

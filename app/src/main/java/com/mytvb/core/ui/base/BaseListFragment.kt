@@ -27,15 +27,28 @@ import com.mytvb.core.ui.refresh.SwipeRefreshHelper
 abstract class BaseListFragment<MODEL> : BaseFragment<FragmentBaseListBinding>() {
 
     companion object {
+        private var sharedVideoPoolCreated = false
+
         /**
          * 推荐/热门/分区/历史多个 Tab 共用同一个 ViewHolder 池，TV 上首屏就有 8~12 张卡片，
-         * 加上 Tab 切换，原来的 20 个 slot 很容易被挤爆。一旦溢出就要重新创建
-         * 视频卡 ViewHolder，首屏会有明显的"卡片逐个出现"。这里调大到 60 个。
+         * 一旦溢出就要重新创建视频卡 ViewHolder，首屏会有明显的"卡片逐个出现"。
+         * 共享池只允许固定 viewType 的 Adapter 挂入（桶才能跨实例命中）；单桶上限
+         * 由 VideoRecyclerViewTuning 统一收敛。仅挂主视频卡（VideoAdapter /
+         * HistoryVideoAdapter / FavoriteHistoryAdapter / DynamicVideoAdapter /
+         * LiveRoomAdapter 等）；自增 viewType 的 Adapter（SearchItemAdapter /
+         * HomeLaneAdapter / StaffMemberAdapter）必须走各自私有池。
          */
-        val sharedVideoPool by lazy {
-            RecyclerView.RecycledViewPool().apply {
-                setMaxRecycledViews(0, 60)
-            }
+        val sharedVideoPool: RecyclerView.RecycledViewPool by lazy {
+            RecyclerView.RecycledViewPool().also { sharedVideoPoolCreated = true }
+        }
+
+        /**
+         * 低内存兜底：清空跨页共享池（只清缓存视图，正在使用的 holder 不受影响）。
+         * 池尚未初始化时直接返回，不为此触发 lazy 创建。须在主线程调用。
+         */
+        fun clearSharedVideoPool() {
+            if (!sharedVideoPoolCreated) return
+            sharedVideoPool.clear()
         }
     }
 
@@ -55,6 +68,14 @@ abstract class BaseListFragment<MODEL> : BaseFragment<FragmentBaseListBinding>()
     protected open val enableTvListFocusController: Boolean = false
     protected open val initialViewHolderPrewarmCount: Int = 0
     protected open val initialViewHolderPrewarmPlan: RecyclerViewPoolPrewarmer.Plan? = null
+
+    /**
+     * 是否把本页列表挂入跨页共享 [sharedVideoPool]。只有固定 viewType 的主视频卡
+     * Adapter（跨实例同桶可复用）才允许开启；自增 viewType / 不跨页复用的 Adapter
+     * （如 HomeLaneAdapter）覆写为 false，走 RecyclerView 私有池随页面销毁释放，
+     * 防止向共享池塞永不命中的孤儿桶。
+     */
+    protected open val useSharedVideoPool: Boolean = true
 
     /**
      * 非当前 tab 页（宿主 ViewPager2 首帧后批量创建的空壳页）跳过 ViewHolder 预热：
@@ -93,7 +114,11 @@ abstract class BaseListFragment<MODEL> : BaseFragment<FragmentBaseListBinding>()
         val rvForTuning = recyclerView
         val adapterForTuning = adapter
         if (rvForTuning != null && adapterForTuning != null) {
-            VideoRecyclerViewTuning.apply(rvForTuning, adapterForTuning)
+            VideoRecyclerViewTuning.apply(
+                rvForTuning,
+                adapterForTuning,
+                recycledViewPool = if (useSharedVideoPool) BaseListFragment.sharedVideoPool else null
+            )
         }
         adapter?.registerAdapterDataObserver(restoreObserver)
         layoutManager = createLayoutManager()

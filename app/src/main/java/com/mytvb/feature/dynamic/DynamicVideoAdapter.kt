@@ -3,10 +3,10 @@
 package com.mytvb.feature.dynamic
 
 import android.view.KeyEvent
-import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.RecyclerView.NO_POSITION
 import com.mytvb.R
 import com.mytvb.model.video.VideoModel
@@ -21,7 +21,6 @@ import com.mytvb.core.ui.video.VideoCardViews
 import com.mytvb.core.ui.video.VideoLightCardFactory
 import com.mytvb.ui.adapter.VideoAdapter
 import com.mytvb.ui.dialog.VideoCardMenuDialog
-import java.util.concurrent.atomic.AtomicInteger
 
 class DynamicVideoAdapter(
     private val onItemClick: (VideoModel) -> Unit,
@@ -34,7 +33,6 @@ class DynamicVideoAdapter(
 ) : BaseVideoAdapter<VideoModel, DynamicVideoAdapter.ViewHolder>() {
 
     private val portraitDetectedBvids = mutableSetOf<String>()
-    private val contentViewType = nextViewType.getAndIncrement()
 
     init {
         setShowLoadMore(false)
@@ -69,6 +67,52 @@ class DynamicVideoAdapter(
         removeItems { itemKey(it) == itemKey(video) }
     }
 
+    // ===== 事件分发：ViewHolder 不持有创建者闭包，交互经 boundAdapter 转发到当前实例 =====
+
+    /**
+     * bind 期接线边缘导航。bindSidebarExit 对 null 回调有专属兜底语义（左边缘环绕
+     * 侧栏/右边缘吞键），恒非空桥接 lambda 会改变行为，必须按当前 Adapter 的实际
+     * 字段（保持 null）每次 bind 重装（setOnKeyListener 幂等覆盖）。
+     */
+    internal fun installEdgeNavigation(holder: ViewHolder) {
+        VideoCardFocusHelper.bindSidebarExit(
+            view = holder.itemView,
+            onLeftEdge = onLeftEdge,
+            onRightEdge = onRightEdge,
+            handleListDpadDown = false,
+            chainedListener = holder.keyListener
+        )
+    }
+
+    internal fun dispatchItemClicked(holder: ViewHolder) {
+        val position = holder.bindingAdapterPosition
+        if (position == NO_POSITION) return
+        focusedPosition = position
+        onItemFocused?.invoke(position)
+        onItemFocusedWithView?.invoke(holder.itemView, position)
+        val item = getItem(position) ?: return
+        onItemClick(item)
+    }
+
+    internal fun dispatchItemFocused(view: View, position: Int) {
+        if (position == NO_POSITION) return
+        focusedPosition = position
+        onItemFocused?.invoke(position)
+        onItemFocusedWithView?.invoke(view, position)
+    }
+
+    internal fun dispatchDpad(view: View, keyCode: Int, event: KeyEvent): Boolean {
+        return onItemDpad?.invoke(view, keyCode, event) == true
+    }
+
+    internal fun dispatchDislikedItem(video: VideoModel) {
+        removeDislikedItem(video)
+    }
+
+    internal fun dispatchBlockedUp(upName: String) {
+        removeBlockedItems(upName)
+    }
+
     override fun onCreateContentViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val views = VideoCardPerfLogger.measureInflate("DynamicVideoAdapter.light") {
             VideoLightCardFactory.create(parent, source = "DynamicVideoAdapter.light")
@@ -76,22 +120,38 @@ class DynamicVideoAdapter(
         return ViewHolder(views)
     }
 
-    override fun getContentItemViewType(position: Int): Int = contentViewType
+    override fun getContentItemViewType(position: Int): Int = VIEW_TYPE_CONTENT
 
     override fun onBindContentViewHolder(holder: ViewHolder, position: Int) {
+        // 第一时间挂上当前 Adapter：共享池 holder 可能由别的实例创建（旧页面已销毁），
+        // 监听器统一经 boundAdapter 转发，杜绝旧闭包滞留/回调串台
+        holder.boundAdapter = this
+        installEdgeNavigation(holder)
         val item = getItem(position) ?: return
         VideoCardPerfLogger.measureBind("DynamicVideoAdapter.light") {
             holder.bind(item)
         }
     }
 
-    inner class ViewHolder(
+    override fun onViewRecycled(holder: ViewHolder) {
+        super.onViewRecycled(holder)
+        holder.boundAdapter = null
+    }
+
+    class ViewHolder(
         private val views: VideoCardViews
     ) : BaseVideoViewHolder(views.root) {
 
+        /**
+         * 当前绑定的 Adapter：onBindContentViewHolder 开头刷新为持有者实例，
+         * onViewRecycled 清空。ViewHolder 改为静态嵌套类且不捕获创建者闭包，
+         * 旧实例销毁后不会经 holder 泄漏。
+         */
+        internal var boundAdapter: DynamicVideoAdapter? = null
+
         private var currentItem: VideoModel? = null
 
-        private val keyListener = View.OnKeyListener { view, keyCode, event ->
+        internal val keyListener = View.OnKeyListener { view, keyCode, event ->
             if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
                 when (event.action) {
                     KeyEvent.ACTION_DOWN -> {
@@ -105,7 +165,7 @@ class DynamicVideoAdapter(
                 }
                 false
             } else {
-                onItemDpad?.invoke(view, keyCode, event) == true
+                boundAdapter?.dispatchDpad(view, keyCode, event) == true
             }
         }
 
@@ -118,21 +178,11 @@ class DynamicVideoAdapter(
                     longPressTriggered = false
                     return@setOnClickListener
                 }
-                val position = bindingAdapterPosition
-                if (position != NO_POSITION) {
-                    focusedPosition = position
-                    onItemFocused?.invoke(position)
-                    onItemFocusedWithView?.invoke(views.root, position)
-                    val item = getItem(position) ?: return@setOnClickListener
-                    onItemClick(item)
-                }
+                boundAdapter?.dispatchItemClicked(this)
             }
             views.root.setOnFocusChangeListener { view, hasFocus ->
-                val position = bindingAdapterPosition
-                if (hasFocus && position != NO_POSITION) {
-                    focusedPosition = position
-                    onItemFocused?.invoke(position)
-                    onItemFocusedWithView?.invoke(view, position)
+                if (hasFocus) {
+                    boundAdapter?.dispatchItemFocused(view, bindingAdapterPosition)
                 }
             }
             @Suppress("ClickableViewAccessibility")
@@ -143,30 +193,27 @@ class DynamicVideoAdapter(
                 }
                 false
             }
-            VideoCardFocusHelper.bindSidebarExit(
-                view = views.root,
-                onLeftEdge = onLeftEdge,
-                onRightEdge = onRightEdge,
-                handleListDpadDown = false,
-                chainedListener = keyListener
-            )
+            // 边缘导航在 bind 期由 DynamicVideoAdapter.installEdgeNavigation 按当前实例接线
+            // （bindSidebarExit 的 null 回调有专属兜底语义，不能在此一次性装桥接 lambda）
         }
 
         override fun showCardMenu() {
             cancelLongPress()
+            val adapter = boundAdapter ?: return
             val position = bindingAdapterPosition
-            if (position == NO_POSITION || position !in items.indices) return
-            val video = getItem(position) ?: return
+            if (position == NO_POSITION || position !in adapter.items.indices) return
+            val video = adapter.getItem(position) ?: return
             VideoCardMenuDialog(
                 context = itemView.context,
                 video = video,
-                onDislikeVideo = { this@DynamicVideoAdapter.removeDislikedItem(video) },
-                onDislikeUp = { upName -> this@DynamicVideoAdapter.removeBlockedItems(upName) }
+                onDislikeVideo = { adapter.dispatchDislikedItem(video) },
+                onDislikeUp = { upName -> adapter.dispatchBlockedUp(upName) }
             ).show()
         }
 
         fun bind(item: VideoModel) {
             currentItem = item
+            val adapter = boundAdapter ?: return
             val ownerName = item.authorName
             val publishText = TimeUtils.formatRelativeTime(views.root.context, item.pubDate)
 
@@ -192,11 +239,11 @@ class DynamicVideoAdapter(
                 imageView = views.imageView,
                 url = coverUrl,
                 deferUntilPreDraw = true,
-                onPortraitDetected = if (!item.isPortrait && ownerName.isNotBlank() && item.bvid !in portraitDetectedBvids) { isPortrait ->
+                onPortraitDetected = if (!item.isPortrait && ownerName.isNotBlank() && item.bvid !in adapter.portraitDetectedBvids) { isPortrait ->
                     if (bindingAdapterPosition != NO_POSITION
                         && currentItem === item && isPortrait
                     ) {
-                        if (item.bvid.isNotBlank()) portraitDetectedBvids.add(item.bvid)
+                        if (item.bvid.isNotBlank()) adapter.portraitDetectedBvids.add(item.bvid)
                         views.textLayer.setOwner(
                             ownerText = ownerLine,
                             showAvatar = false,
@@ -239,6 +286,10 @@ class DynamicVideoAdapter(
     }
 
     private companion object {
-        private val nextViewType = AtomicInteger(0x5A0100)
+        /**
+         * 固定 viewType：动态页列表挂 sharedVideoPool，与其他动态流实例共享桶。
+         * 旧实现按实例自增 viewType，桶永不命中（跨页零复用 + 孤儿桶泄漏）。
+         */
+        private const val VIEW_TYPE_CONTENT = 0x5A0100
     }
 }

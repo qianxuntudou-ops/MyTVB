@@ -158,12 +158,12 @@ object VideoCardFocusHelper {
             return false
         }
         if (!target.isAttachedToWindow || !target.isShown) {
-            AppLog.d(TAG, "ignore key=$keyCode on detached/hidden target=${target.javaClass.simpleName}")
+            AppLog.d(TAG) { "ignore key=$keyCode on detached/hidden target=${target.javaClass.simpleName}" }
             return false
         }
         val currentFocus = target.rootView.findFocus()
         if (currentFocus == null || (currentFocus !== target && !currentFocus.isDescendantOf(target))) {
-            AppLog.d(TAG, "ignore key=$keyCode because current focus is not target: focus=${currentFocus?.javaClass?.simpleName}")
+            AppLog.d(TAG) { "ignore key=$keyCode because current focus is not target: focus=${currentFocus?.javaClass?.simpleName}" }
             return false
         }
         val rv = target.findParentRecyclerView()
@@ -171,7 +171,7 @@ object VideoCardFocusHelper {
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> {
                 val atLeftEdge = isAtLeftEdge(target)
-                AppLog.d(TAG, "DPAD_LEFT pos=$pos atLeft=$atLeftEdge")
+                AppLog.d(TAG) { "DPAD_LEFT pos=$pos atLeft=$atLeftEdge" }
                 if (handleHorizontalLinearNavigation(target, -1)) {
                     return true
                 }
@@ -181,13 +181,13 @@ object VideoCardFocusHelper {
                 // 页面未显式接线时的统一兜底：环绕回主边栏当前激活主 tab 对应按钮
                 val result = onLeftEdge?.invoke()
                     ?: (target.context.findMainActivity()?.focusSidebarCurrentTab() == true)
-                AppLog.d(TAG, "DPAD_LEFT pos=$pos edge→sidebar=$result")
+                AppLog.d(TAG) { "DPAD_LEFT pos=$pos edge→sidebar=$result" }
                 return result
             }
 
             KeyEvent.KEYCODE_DPAD_RIGHT -> {
                 val atRightEdge = isAtRightEdge(target)
-                AppLog.d(TAG, "DPAD_RIGHT pos=$pos atRight=$atRightEdge")
+                AppLog.d(TAG) { "DPAD_RIGHT pos=$pos atRight=$atRightEdge" }
                 if (handleHorizontalLinearNavigation(target, 1)) {
                     return true
                 }
@@ -197,7 +197,7 @@ object VideoCardFocusHelper {
                 // 页面未显式接线时吞键停原地（对齐 blbl "No outflow on the right edge"）；
                 // 不环绕去侧栏——右边缘向右按键焦点跳到左侧属反直觉（用户实测反馈）
                 val result = onRightEdge?.invoke() ?: true
-                AppLog.d(TAG, "DPAD_RIGHT pos=$pos edge→handled=$result")
+                AppLog.d(TAG) { "DPAD_RIGHT pos=$pos edge→handled=$result" }
                 return result
             }
 
@@ -205,30 +205,30 @@ object VideoCardFocusHelper {
                 RecyclerViewLoadMoreFocusController.fromView(target)
                     ?.notifyItemVerticalNavigation(target, View.FOCUS_UP)
                 val atTopEdge = isAtTopEdge(target)
-                AppLog.d(TAG, "DPAD_UP pos=$pos atTop=$atTopEdge")
+                AppLog.d(TAG) { "DPAD_UP pos=$pos atTop=$atTopEdge" }
                 if (atTopEdge && onTopEdgeUp != null) {
                     val result = onTopEdgeUp()
-                    AppLog.d(TAG, "DPAD_UP pos=$pos topEdge→handled=$result")
+                    AppLog.d(TAG) { "DPAD_UP pos=$pos topEdge→handled=$result" }
                     return result
                 }
             }
 
             KeyEvent.KEYCODE_DPAD_DOWN -> {
                 val atBottomEdge = isAtBottomEdge(target)
-                AppLog.d(TAG, "DPAD_DOWN pos=$pos atBottom=$atBottomEdge handleList=$handleListDpadDown")
+                AppLog.d(TAG) { "DPAD_DOWN pos=$pos atBottom=$atBottomEdge handleList=$handleListDpadDown" }
                 if (atBottomEdge && onBottomEdgeDown != null) {
                     val result = onBottomEdgeDown()
-                    AppLog.d(TAG, "DPAD_DOWN pos=$pos bottomEdge→handled=$result")
+                    AppLog.d(TAG) { "DPAD_DOWN pos=$pos bottomEdge→handled=$result" }
                     return result
                 }
                 if (!handleListDpadDown) {
-                    AppLog.d(TAG, "DPAD_DOWN pos=$pos not handled by card, passing through")
+                    AppLog.d(TAG) { "DPAD_DOWN pos=$pos not handled by card, passing through" }
                     return false
                 }
                 val loadMoreController = RecyclerViewLoadMoreFocusController.fromView(target)
                 if (loadMoreController != null) {
                     val result = loadMoreController.handleItemDpadDown(target)
-                    AppLog.d(TAG, "DPAD_DOWN pos=$pos loadMoreCtrl=$result")
+                    AppLog.d(TAG) { "DPAD_DOWN pos=$pos loadMoreCtrl=$result" }
                     return result
                 }
                 if (rv != null) {
@@ -241,7 +241,7 @@ object VideoCardFocusHelper {
                             position = pos,
                             itemCount = rv.adapter?.itemCount ?: 0
                         )
-                        AppLog.d(TAG, "DPAD_DOWN pos=$pos grid down target=$targetPos")
+                        AppLog.d(TAG) { "DPAD_DOWN pos=$pos grid down target=$targetPos" }
                         if (targetPos != RecyclerView.NO_POSITION) {
                             if (requestGridDownFocus(rv, targetPos, lm)) {
                                 return true
@@ -249,18 +249,20 @@ object VideoCardFocusHelper {
                         }
                     }
                     val nextFocus = FocusFinder.getInstance().findNextFocus(rv, target, View.FOCUS_DOWN)
-                    AppLog.d(TAG, "DPAD_DOWN pos=$pos FocusFinder next=${
-                        nextFocus?.let {
-                            val nPos = rv.getChildAdapterPosition(it)
-                            "${it.javaClass.simpleName}(pos=$nPos)"
-                        } ?: "null"
-                    }")
+                    AppLog.d(TAG) {
+                        "DPAD_DOWN pos=$pos FocusFinder next=${
+                            nextFocus?.let {
+                                val nPos = rv.getChildAdapterPosition(it)
+                                "${it.javaClass.simpleName}(pos=$nPos)"
+                            } ?: "null"
+                        }"
+                    }
                     if (nextFocus != null && nextFocus.isDescendantOf(rv)) {
                         nextFocus.requestFocus()
                         return true
                     }
                 }
-                AppLog.d(TAG, "DPAD_DOWN pos=$pos no next focus found, returning false")
+                AppLog.d(TAG) { "DPAD_DOWN pos=$pos no next focus found, returning false" }
             }
         }
         return false

@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.RecyclerView
 import com.mytvb.R
 import com.mytvb.model.video.Dimension
 import com.mytvb.model.video.VideoModel
@@ -24,7 +25,6 @@ import com.mytvb.core.ui.video.VideoLightCardFactory
 import com.mytvb.core.ui.video.VideoCardViews
 import com.mytvb.core.ui.video.resolveThemedTextColor
 import com.mytvb.ui.dialog.VideoCardMenuDialog
-import java.util.concurrent.atomic.AtomicInteger
 
 class VideoAdapter(
     private val displayStyle: DisplayStyle = DisplayStyle.DEFAULT,
@@ -48,16 +48,21 @@ class VideoAdapter(
     var currentPlayingAid: Long = 0
 
     companion object {
-        private const val VIEW_TYPE_DEFAULT_START = 0x560100
-        private const val VIEW_TYPE_HISTORY_START = 0x570100
-        private val nextDefaultViewType = AtomicInteger(VIEW_TYPE_DEFAULT_START)
-        private val nextHistoryViewType = AtomicInteger(VIEW_TYPE_HISTORY_START)
+        /**
+         * 固定 viewType：同一 Adapter 类的所有实例共享同一个桶，跨页（推荐/热门/分区/
+         * 历史/播放器相关页）挂 sharedVideoPool 的 holder 才能跨实例命中复用。
+         * 旧实现按实例自增 viewType，桶永不命中 → 跨页零复用 + 孤儿桶内存泄漏。
+         */
+        private const val VIEW_TYPE_DEFAULT = 0x560100
+        private const val VIEW_TYPE_DEFAULT_FIXED_WIDTH = 0x560101
+        private const val VIEW_TYPE_HISTORY = 0x570100
         private val portraitDetectedBvids = mutableSetOf<String>()
     }
 
     private val contentViewType = when (displayStyle) {
-        DisplayStyle.DEFAULT -> nextDefaultViewType.getAndIncrement()
-        DisplayStyle.HISTORY -> nextHistoryViewType.getAndIncrement()
+        DisplayStyle.DEFAULT ->
+            if (itemWidthPx != null) VIEW_TYPE_DEFAULT_FIXED_WIDTH else VIEW_TYPE_DEFAULT
+        DisplayStyle.HISTORY -> VIEW_TYPE_HISTORY
     }
 
     init {
@@ -122,6 +127,57 @@ class VideoAdapter(
         onItemClickListener = listener
     }
 
+    // ===== 事件分发：ViewHolder 不持有创建者闭包，交互经 boundAdapter 转发到当前实例 =====
+
+    /**
+     * bind 期接线边缘导航。不能在 ViewHolder.init 里一次性接线：共享池 holder 可能
+     * 被回调配置不同的实例复用，而 bindSidebarExit 对 null 回调有专属兜底语义
+     * （左边缘环绕侧栏/右边缘吞键），恒非空桥接 lambda 会改变行为，必须按当前
+     * Adapter 的实际字段（保持 null）每次 bind 重装（setOnKeyListener 幂等覆盖）。
+     */
+    internal fun installEdgeNavigation(holder: VideoViewHolder) {
+        VideoCardFocusHelper.bindSidebarExit(
+            view = holder.itemView,
+            onTopEdgeUp = onTopEdgeUp,
+            onBottomEdgeDown = onBottomEdgeDown,
+            onLeftEdge = onLeftEdge,
+            onRightEdge = onRightEdge,
+            handleListDpadDown = false,
+            chainedListener = holder.keyListener
+        )
+    }
+
+    /** 卡片点击：position 有效时先走焦点回调，再分发给 click 监听/构造回调。 */
+    internal fun dispatchItemClicked(holder: VideoViewHolder, item: VideoModel?) {
+        val position = holder.bindingAdapterPosition
+        if (position != RecyclerView.NO_POSITION) {
+            onItemFocused?.invoke(position)
+            onItemFocusedWithView?.invoke(holder.itemView, position)
+        }
+        if (item == null) {
+            AppLog.e("VideoAdapter", "click but currentVideo is null, pos=$position")
+            return
+        }
+        AppLog.d("VideoAdapter", "click: pos=$position, bvid=${item.bvid}, title=${item.title}")
+        onItemClickListener?.invoke(holder.itemView, item) ?: onItemClick(item)
+    }
+
+    internal fun dispatchItemFocused(view: View, position: Int) {
+        onItemFocused?.invoke(position)
+        onItemFocusedWithView?.invoke(view, position)
+    }
+
+    internal fun dispatchDpad(view: View, keyCode: Int, event: KeyEvent): Boolean {
+        return onItemDpad?.invoke(view, keyCode, event) == true
+    }
+
+    internal fun dispatchDislikeItem(item: VideoModel) {
+        removeItems { itemKey(it) == itemKey(item) }
+    }
+
+    internal fun dispatchDislikeUp(upName: String) {
+        removeItems { it.authorName.equals(upName, ignoreCase = true) }
+    }
 
     override fun onCreateContentViewHolder(parent: ViewGroup, viewType: Int): VideoViewHolder {
         val views = if (displayStyle == DisplayStyle.HISTORY) {
@@ -142,39 +198,28 @@ class VideoAdapter(
             layoutParams.width = width
             views.root.layoutParams = layoutParams
         }
-        val clickLambda: (View, VideoModel) -> Unit = { v, item ->
-            onItemClickListener?.invoke(v, item) ?: onItemClick(item)
-        }
-        return VideoViewHolder(
-            views,
-            displayStyle,
-            clickLambda,
-            titleLines,
-            showOwnerLine,
-            onTopEdgeUp,
-            onBottomEdgeDown,
-            onLeftEdge,
-            onRightEdge,
-            { view, position, hasFocus ->
-                if (hasFocus) {
-                    onItemFocused?.invoke(position)
-                    onItemFocusedWithView?.invoke(view, position)
-                }
-            },
-            { view, position ->
-                onItemFocused?.invoke(position)
-                onItemFocusedWithView?.invoke(view, position)
-            },
-            { video -> removeItems { itemKey(it) == itemKey(video) } },
-            { upName -> removeItems { it.authorName.equals(upName, ignoreCase = true) } },
-            onItemDpad,
-            detectPortraitFromCover,
-            fastFirstScreenCovers,
-            fastFirstScreenCoverCount
-        )
+        return VideoViewHolder(views)
     }
 
     override fun onBindContentViewHolder(holder: VideoViewHolder, position: Int) {
+        // 第一时间挂上当前 Adapter：共享池 holder 可能由别的实例创建（旧 Fragment 已销毁），
+        // 监听器统一经 boundAdapter 转发，杜绝旧闭包滞留/回调串台
+        holder.boundAdapter = this
+        // 固定宽度横滑卡：holder 可能来自不同 itemWidthPx 配置的实例，复用时核对宽度，
+        // 错配则校正并触发重布局，防卡片宽度错乱
+        itemWidthPx?.let { width ->
+            val layoutParams = holder.itemView.layoutParams
+            if (layoutParams == null) {
+                holder.itemView.layoutParams = RecyclerView.LayoutParams(
+                    width,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            } else if (layoutParams.width != width) {
+                layoutParams.width = width
+                holder.itemView.requestLayout()
+            }
+        }
+        installEdgeNavigation(holder)
         val video = getItem(position) ?: return
         val source = if (displayStyle == DisplayStyle.HISTORY) {
             "VideoAdapter.history"
@@ -186,25 +231,21 @@ class VideoAdapter(
         }
     }
 
+    override fun onViewRecycled(holder: VideoViewHolder) {
+        super.onViewRecycled(holder)
+        holder.boundAdapter = null
+    }
+
     class VideoViewHolder(
-        private val views: VideoCardViews,
-        private val displayStyle: DisplayStyle,
-        private val onItemClick: (View, VideoModel) -> Unit,
-        private val titleLines: Int = 2,
-        private val showOwnerLine: Boolean = true,
-        onTopEdgeUp: (() -> Boolean)?,
-        onBottomEdgeDown: (() -> Boolean)?,
-        onLeftEdge: (() -> Boolean)? = null,
-        onRightEdge: (() -> Boolean)? = null,
-        onFocusChange: ((View, Int, Boolean) -> Unit)? = null,
-        private val onItemInteracted: ((View, Int) -> Unit)? = null,
-        private val onItemDisliked: ((VideoModel) -> Unit)? = null,
-        private val onUpDisliked: ((String) -> Unit)? = null,
-        private val onItemDpad: ((View, Int, KeyEvent) -> Boolean)? = null,
-        private val detectPortraitFromCover: Boolean = true,
-        private val fastFirstScreenCovers: Boolean = false,
-        private val fastFirstScreenCoverCount: Int = 8
+        private val views: VideoCardViews
     ) : BaseVideoViewHolder(views.root) {
+
+        /**
+         * 当前绑定的 Adapter：onBindContentViewHolder 开头刷新为持有者实例，
+         * onViewRecycled 清空。ViewHolder 不捕获创建者 Adapter 的任何闭包/隐式 this，
+         * 旧实例销毁后不会经 holder 泄漏。
+         */
+        internal var boundAdapter: VideoAdapter? = null
 
         private var currentVideo: VideoModel? = null
         private var titleInPlayingMode = false
@@ -233,7 +274,7 @@ class VideoAdapter(
             }
         }
 
-        private val keyListener = View.OnKeyListener { view, keyCode, event ->
+        internal val keyListener = View.OnKeyListener { view, keyCode, event ->
             if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
                 when (event.action) {
                     KeyEvent.ACTION_DOWN -> {
@@ -247,7 +288,7 @@ class VideoAdapter(
                 }
                 false
             } else {
-                onItemDpad?.invoke(view, keyCode, event) == true
+                boundAdapter?.dispatchDpad(view, keyCode, event) == true
             }
         }
 
@@ -258,10 +299,10 @@ class VideoAdapter(
                 context = itemView.context,
                 video = video,
                 onDislikeVideo = {
-                    onItemDisliked?.invoke(video)
+                    boundAdapter?.dispatchDislikeItem(video)
                 },
                 onDislikeUp = { upName ->
-                    onUpDisliked?.invoke(upName)
+                    boundAdapter?.dispatchDislikeUp(upName)
                 }
             ).show()
         }
@@ -275,16 +316,7 @@ class VideoAdapter(
                     AppLog.w("VideoAdapter", "click blocked by longPressTriggered")
                     return@setOnClickListener
                 }
-                val position = bindingAdapterPosition
-                if (position != androidx.recyclerview.widget.RecyclerView.NO_POSITION) {
-                    onItemInteracted?.invoke(views.root, position)
-                }
-                if (currentVideo == null) {
-                    AppLog.e("VideoAdapter", "click but currentVideo is null, pos=$position")
-                } else {
-                    AppLog.d("VideoAdapter", "click: pos=$position, bvid=${currentVideo?.bvid}, title=${currentVideo?.title}")
-                }
-                currentVideo?.let { onItemClick(views.root, it) }
+                boundAdapter?.dispatchItemClicked(this, currentVideo)
             }
             @SuppressLint("ClickableViewAccessibility")
             views.root.setOnTouchListener { _, event ->
@@ -294,43 +326,37 @@ class VideoAdapter(
                 }
                 false
             }
-            VideoCardFocusHelper.bindSidebarExit(
-                view = views.root,
-                onTopEdgeUp = onTopEdgeUp,
-                onBottomEdgeDown = onBottomEdgeDown,
-                onLeftEdge = onLeftEdge,
-                onRightEdge = onRightEdge,
-                handleListDpadDown = false,
-                chainedListener = keyListener
-            )
-            if (onFocusChange != null) {
-                views.root.setOnFocusChangeListener { view, hasFocus ->
-                    onFocusChange.invoke(view, bindingAdapterPosition, hasFocus)
+            // 边缘导航在 bind 期由 VideoAdapter.installEdgeNavigation 按当前实例接线
+            // （bindSidebarExit 的 null 回调有专属兜底语义，不能在此一次性装桥接 lambda）
+            views.root.setOnFocusChangeListener { view, hasFocus ->
+                if (hasFocus) {
+                    boundAdapter?.dispatchItemFocused(view, bindingAdapterPosition)
                 }
             }
         }
 
         fun bind(video: VideoModel, isCurrentlyPlaying: Boolean = false, adapterPosition: Int = bindingAdapterPosition) {
+            val adapter = boundAdapter ?: return
             currentVideo = video
 
             val title = resolveDisplayTitle(video)
             if (isCurrentlyPlaying) {
                 titleInPlayingMode = true
                 val accentColor = resolveThemedTextColor(views.root.context, androidx.appcompat.R.attr.colorAccent, 0xFFBB86FC.toInt())
-                views.textLayer.setTitle(title, lines = titleLines, isPlaying = true, color = accentColor)
+                views.textLayer.setTitle(title, lines = adapter.titleLines, isPlaying = true, color = accentColor)
             } else {
                 titleInPlayingMode = false
-                views.textLayer.setTitle(title, lines = titleLines, isPlaying = false, color = defaultTitleColor)
+                views.textLayer.setTitle(title, lines = adapter.titleLines, isPlaying = false, color = defaultTitleColor)
             }
-            when (displayStyle) {
-                DisplayStyle.DEFAULT -> bindDefault(video)
+            when (adapter.displayStyle) {
+                DisplayStyle.DEFAULT -> bindDefault(adapter, video)
                 DisplayStyle.HISTORY -> bindHistory(video)
             }
 
             val coverUrl = resolveCoverUrl(video)
             val cachedPortrait = video.bvid.isNotBlank() && video.bvid in portraitDetectedBvids
-            val needPortraitDetect = detectPortraitFromCover &&
-                displayStyle == DisplayStyle.DEFAULT &&
+            val needPortraitDetect = adapter.detectPortraitFromCover &&
+                adapter.displayStyle == DisplayStyle.DEFAULT &&
                 !video.isPortrait && !cachedPortrait
             val portraitCallback = if (needPortraitDetect) { isPortrait: Boolean ->
                 if (bindingAdapterPosition != androidx.recyclerview.widget.RecyclerView.NO_POSITION
@@ -349,7 +375,7 @@ class VideoAdapter(
             ImageLoader.loadVideoCover(
                 imageView = views.imageView,
                 url = coverUrl,
-                priority = if (fastFirstScreenCovers && adapterPosition >= fastFirstScreenCoverCount) {
+                priority = if (adapter.fastFirstScreenCovers && adapterPosition >= adapter.fastFirstScreenCoverCount) {
                     ImageLoader.Priority.NORMAL
                 } else {
                     ImageLoader.Priority.VISIBLE_HIGH
@@ -359,10 +385,10 @@ class VideoAdapter(
             )
         }
 
-        private fun bindDefault(video: VideoModel) {
+        private fun bindDefault(adapter: VideoAdapter, video: VideoModel) {
             views.textLayer.clearHistoryTrailing()
 
-            if (!showOwnerLine) {
+            if (!adapter.showOwnerLine) {
                 // 紧凑卡片（如播放结束推荐页）：不设 owner 内容，文字层测量时该行高度归零
                 views.textLayer.setOwner(ownerText = "", showAvatar = false)
             } else {

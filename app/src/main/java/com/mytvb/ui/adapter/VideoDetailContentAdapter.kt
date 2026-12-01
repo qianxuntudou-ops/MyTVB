@@ -868,7 +868,13 @@ internal class VideoDetailContentAdapter(
             binding.recyclerView.layoutManager =
                 LinearLayoutManager(binding.root.context, RecyclerView.HORIZONTAL, false)
             binding.recyclerView.adapter = memberAdapter
-            VideoRecyclerViewTuning.apply(binding.recyclerView, memberAdapter)
+            // StaffMemberAdapter 自增 viewType，桶跨实例永不命中：不挂全局 sharedVideoPool，
+            // 走私有池随详情页销毁释放，防孤儿桶泄漏
+            VideoRecyclerViewTuning.apply(
+                binding.recyclerView,
+                memberAdapter,
+                recycledViewPool = null
+            )
             tvFocusController = TvListFocusController(
                 recyclerView = binding.recyclerView,
                 adapter = memberAdapter,

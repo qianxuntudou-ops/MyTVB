@@ -52,6 +52,12 @@ class HomeLaneFragment : BaseListFragment<HomeLaneSection>(), HomeTabPage {
     private val appEventHub: AppEventHub by inject()
     private val viewModel: HomeLaneViewModel by viewModel { parametersOf(type) }
 
+    /**
+     * HomeLaneAdapter 自增 viewType（各 lane section 分段），桶跨实例永不命中：
+     * 不挂全局 sharedVideoPool（防孤儿桶泄漏），走 RecyclerView 私有池随页面销毁释放。
+     */
+    override val useSharedVideoPool: Boolean = false
+
     private var type: Int = TYPE_ANIMATION
     private var pendingScrollToTopAfterRefresh = false
     private var latestOpenStartMs = 0L

@@ -68,11 +68,11 @@ class TvListFocusController(
         }
         val oldFocusInsideList = oldFocus != null && oldFocus.isDescendantOf(recyclerView)
         val newFocusInsideList = newFocus != null && newFocus.isDescendantOf(recyclerView)
-        logD(
+        logD {
             "globalFocusDuringMove: old=${describeView(oldFocus)} oldInside=$oldFocusInsideList " +
                 "new=${describeView(newFocus)} newInside=$newFocusInsideList " +
                 "anchor=${currentAnchor?.adapterPosition} token=$userNavigationToken"
-        )
+        }
         if (!oldFocusInsideList || newFocusInsideList) {
             return@OnGlobalFocusChangeListener
         }
@@ -94,7 +94,7 @@ class TvListFocusController(
             if (token != userNavigationToken || SystemClock.uptimeMillis() > restoreOutsideFocusUntilMs) {
                 return@post
             }
-            logD("outsideFocusDuringMove: restoring anchor=${currentAnchor?.adapterPosition}")
+            logD { "outsideFocusDuringMove: restoring anchor=${currentAnchor?.adapterPosition}" }
             ensureValidFocus(
                 reason = "outsideFocusDuringMove",
                 allowWhenFocusOutside = true
@@ -111,11 +111,11 @@ class TvListFocusController(
             val focused = recyclerView.rootView?.findFocus()
             val focusInsideDetached = focused != null && focused.isDescendantOf(view)
             val focusOutsideList = focused != null && !focused.isDescendantOf(recyclerView)
-            logD(
+            logD {
                 "childDetached: view=${describeView(view)} focused=${describeView(focused)} " +
                     "focusInsideDetached=$focusInsideDetached focusOutsideList=$focusOutsideList " +
                     "anchor=${currentAnchor?.adapterPosition}"
-            )
+            }
             if (!TvFocusOutsideFocusPolicy.shouldRestoreOnChildDetached(
                     focusInsideDetached = focusInsideDetached,
                     focusOutsideList = focusOutsideList,
@@ -146,16 +146,16 @@ class TvListFocusController(
             recyclerView.addOnChildAttachStateChangeListener(childAttachListener)
             recyclerView.viewTreeObserver.addOnGlobalFocusChangeListener(globalFocusListener)
         }
-        logD(
+        logD {
             "install: rvId=${viewIdName(recyclerView)} orientation=${(recyclerView.layoutManager as? LinearLayoutManager)?.orientation} " +
                 "restoreAppendFocusFromOutside=$restoreAppendFocusFromOutside " +
                 "restoreFocusOnFocusedDetach=$restoreFocusOnFocusedDetach"
-        )
+        }
     }
 
     fun onItemFocused(view: View, position: Int) {
         if (!adapter.isFocusablePosition(position)) {
-            logW("onItemFocused: pos=$position NOT focusable, itemCount=${adapter.focusableItemCount()}")
+            logW { "onItemFocused: pos=$position NOT focusable, itemCount=${adapter.focusableItemCount()}" }
             return
         }
         val target = refreshFocusTarget
@@ -172,7 +172,7 @@ class TvListFocusController(
         }
         currentAnchor = createAnchor(view, position, TvFocusAnchor.Source.FOCUS)
         val anchor = currentAnchor
-        logD("onItemFocused: pos=$position row=${anchor?.row} col=${anchor?.column} key=${anchor?.stableKey}")
+        logD { "onItemFocused: pos=$position row=${anchor?.row} col=${anchor?.column} key=${anchor?.stableKey}" }
     }
 
     fun handleKey(view: View, keyCode: Int, event: KeyEvent): Boolean {
@@ -200,7 +200,7 @@ class TvListFocusController(
         if (position == RecyclerView.NO_POSITION) {
             val itemView = recyclerView.findContainingItemView(view)
             if (itemView == null) {
-                logW("handleKey: $dirName view=${describeView(view)} not in this RV, releasing anchor and returning false")
+                logW { "handleKey: $dirName view=${describeView(view)} not in this RV, releasing anchor and returning false" }
                 currentAnchor = null
                 return false
             }
@@ -208,20 +208,20 @@ class TvListFocusController(
         if (position != RecyclerView.NO_POSITION && adapter.isFocusablePosition(position)) {
             currentAnchor = createAnchor(view, position, TvFocusAnchor.Source.FOCUS)
         }
-        logD(
+        logD {
             "handleKey: dir=$dirName view=${describeView(view)} pos=$position " +
                 "anchor=${currentAnchor?.adapterPosition}(${currentAnchor?.row},${currentAnchor?.column}) " +
                 "itemCount=${adapter.focusableItemCount()}"
-        )
+        }
         return move(direction)
     }
 
     fun onDataChanged(reason: TvDataChangeReason = TvDataChangeReason.REPLACE_PRESERVE_ANCHOR) {
-        logD(
+        logD {
             "onDataChanged: reason=$reason itemCount=${adapter.focusableItemCount()} " +
                 "hasValidFocused=${hasValidFocusedItem()} currentAnchor=${currentAnchor?.adapterPosition} " +
                 "capturedAnchor=${capturedAnchor?.adapterPosition} rootFocus=${describeView(recyclerView.rootView?.findFocus())}"
-        )
+        }
         if (adapter.focusableItemCount() <= 0) {
             clearAnchorsAndPendingOps()
             operator.cancelPendingFocus()
@@ -273,7 +273,7 @@ class TvListFocusController(
                     // Park: make RV itself focusable and take focus away from children
                     focusParking.applyParkOverrides()
                     recyclerView.requestFocus()
-                    logD("parkFocus: anchor=$resolved reason=$reason")
+                    logD { "parkFocus: anchor=$resolved reason=$reason" }
                     // After layout completes, restore focus to the correct child
                     recyclerView.post {
                         unparkFocusInRecyclerViewIfNeeded()
@@ -323,7 +323,7 @@ class TvListFocusController(
         val focusInsideList = focused != null && focused.isDescendantOf(recyclerView)
         val focusDetachedOrHidden = focused != null && (!focused.isAttachedToWindow || !focused.isShown)
         if (focused != null && !focusInsideList && !focusDetachedOrHidden && !allowWhenFocusOutside) {
-            logD("ensureValidFocus: skip reason=$reason outsideFocus=${describeView(focused)}")
+            logD { "ensureValidFocus: skip reason=$reason outsideFocus=${describeView(focused)}" }
             return false
         }
 
@@ -331,7 +331,7 @@ class TvListFocusController(
         if (anchor != null) {
             val resolved = resolveAnchorPosition(anchor)
             if (resolved != RecyclerView.NO_POSITION) {
-                logD("ensureValidFocus: restore anchor pos=$resolved reason=$reason focused=${describeView(focused)}")
+                logD { "ensureValidFocus: restore anchor pos=$resolved reason=$reason focused=${describeView(focused)}" }
                 return focusPosition(
                     resolved,
                     anchor.offsetTop,
@@ -343,7 +343,7 @@ class TvListFocusController(
 
         val firstVisible = firstVisibleFocusablePosition()
         if (firstVisible != RecyclerView.NO_POSITION) {
-            logD("ensureValidFocus: restore firstVisible pos=$firstVisible reason=$reason focused=${describeView(focused)}")
+            logD { "ensureValidFocus: restore firstVisible pos=$firstVisible reason=$reason focused=${describeView(focused)}" }
             return focusPosition(
                 firstVisible,
                 0,
@@ -351,7 +351,7 @@ class TvListFocusController(
                 allowOutsideFocus = allowWhenFocusOutside || focusDetachedOrHidden
             )
         }
-        logW("ensureValidFocus: no focus target reason=$reason itemCount=${adapter.focusableItemCount()}")
+        logW { "ensureValidFocus: no focus target reason=$reason itemCount=${adapter.focusableItemCount()}" }
         return false
     }
 
@@ -459,7 +459,7 @@ class TvListFocusController(
         // 让上层走 ensureValidFocus 的既有 touch mode 让路逻辑。
         if (recyclerView.isInTouchMode && !hasRealFocus) {
             capturedAnchor = null
-            logD("captureCurrentAnchor: touchMode without focus, skip fabricating anchor")
+            logD { "captureCurrentAnchor: touchMode without focus, skip fabricating anchor" }
             return false
         }
         capturedAnchor = if (hasRealFocus) {
@@ -469,7 +469,7 @@ class TvListFocusController(
         } else {
             anchorFromVisibleOrCurrent()
         }
-        logD("captureCurrentAnchor: hasRealFocus=$hasRealFocus pos=$position focused=${describeView(focused)} capturedPos=${capturedAnchor?.adapterPosition} capturedKey=${capturedAnchor?.stableKey}")
+        logD { "captureCurrentAnchor: hasRealFocus=$hasRealFocus pos=$position focused=${describeView(focused)} capturedPos=${capturedAnchor?.adapterPosition} capturedKey=${capturedAnchor?.stableKey}" }
         return hasRealFocus
     }
 
@@ -487,13 +487,13 @@ class TvListFocusController(
         val anchor = capturedAnchor ?: currentAnchor ?: return false
         val position = resolveAnchorPosition(anchor)
         if (position == RecyclerView.NO_POSITION || !adapter.isFocusablePosition(position)) {
-            logD("restoreCapturedFocusPosition: pos=$position NOT focusable, skip")
+            logD { "restoreCapturedFocusPosition: pos=$position NOT focusable, skip" }
             return false
         }
         if (mergeIntoActiveReturnRestore(position, "restoreCapturedFocusPosition")) {
             return true
         }
-        logD("restoreCapturedFocusPosition: pos=$position offset=${anchor.offsetTop}")
+        logD { "restoreCapturedFocusPosition: pos=$position offset=${anchor.offsetTop}" }
         return focusPosition(position, anchor.offsetTop, "returnFocus", allowOutsideFocus = true)
     }
 
@@ -523,30 +523,30 @@ class TvListFocusController(
         // 新调用直接并入旧轮询，避免多路轮询并发各派生 RVFocusOp 重试链、
         // 互相顶掉 token（STALE 刷屏）。
         if (returnFocusPollingActive) {
-            logD("restoreFocusAfterReturn: polling already active, skip duplicate call")
+            logD { "restoreFocusAfterReturn: polling already active, skip duplicate call" }
             return
         }
         if (isHiddenBehindVisibleOwner()) {
             // 被盖住的列表没有可恢复的焦点：不启动轮询（轮询窗口会把该页后续 onDataChanged
             // 全部导入恢复仲裁），也不回调 onFailed（各页兜底同样会被 focusPosition 拦下）
-            logD("restoreFocusAfterReturn: list hidden behind visible owner, skip")
+            logD { "restoreFocusAfterReturn: list hidden behind visible owner, skip" }
             return
         }
         val anchor = capturedAnchor ?: currentAnchor ?: run {
-            logD("restoreFocusAfterReturn: no anchor, onFailed")
+            logD { "restoreFocusAfterReturn: no anchor, onFailed" }
             onFailed()
             return
         }
         val position = resolveAnchorPosition(anchor)
         if (position == RecyclerView.NO_POSITION || !adapter.isFocusablePosition(position)) {
-            logD("restoreFocusAfterReturn: pos=$position NOT focusable, onFailed")
+            logD { "restoreFocusAfterReturn: pos=$position NOT focusable, onFailed" }
             onFailed()
             return
         }
         // 立即强制恢复
         restoreCapturedFocusPosition()
         if (hasFocusInList()) {
-            logD("restoreFocusAfterReturn: restored immediately, pos=$position")
+            logD { "restoreFocusAfterReturn: restored immediately, pos=$position" }
             onRestored()
             return
         }
@@ -559,17 +559,17 @@ class TvListFocusController(
         val runnable = object : Runnable {
             override fun run() {
                 if (token != userNavigationToken) {
-                    logD("restoreFocusAfterReturn: abort, user navigated")
+                    logD { "restoreFocusAfterReturn: abort, user navigated" }
                     endReturnRestorePolling("userNavigated")
                     return
                 }
                 if (recyclerView.rootView == null || !recyclerView.isAttachedToWindow) {
-                    logD("restoreFocusAfterReturn: abort, not attached")
+                    logD { "restoreFocusAfterReturn: abort, not attached" }
                     endReturnRestorePolling("notAttached")
                     return
                 }
                 if (hasFocusInList()) {
-                    logD("restoreFocusAfterReturn: restored on retry $attempts, pos=$position")
+                    logD { "restoreFocusAfterReturn: restored on retry $attempts, pos=$position" }
                     endReturnRestorePolling("restored")
                     onRestored()
                     return
@@ -583,7 +583,7 @@ class TvListFocusController(
                 if (!holderReady) {
                     waits++
                     if (waits > RETURN_FOCUS_WAIT_LIMIT) {
-                        logD("restoreFocusAfterReturn: RV not ready within limit, onFailed (pos=$position)")
+                        logD { "restoreFocusAfterReturn: RV not ready within limit, onFailed (pos=$position)" }
                         endReturnRestorePolling("notReadyLimit")
                         onFailed()
                         return
@@ -593,7 +593,7 @@ class TvListFocusController(
                 }
                 attempts++
                 if (attempts > retryTimes) {
-                    logD("restoreFocusAfterReturn: retries exhausted, onFailed (pos=$position)")
+                    logD { "restoreFocusAfterReturn: retries exhausted, onFailed (pos=$position)" }
                     endReturnRestorePolling("retriesExhausted")
                     onFailed()
                     return
@@ -603,7 +603,7 @@ class TvListFocusController(
             }
         }
         recyclerView.postDelayed(runnable, retryDelayMs)
-        logD("restoreFocusAfterReturn: scheduled retry, pos=$position")
+        logD { "restoreFocusAfterReturn: scheduled retry, pos=$position" }
     }
 
     /**
@@ -624,7 +624,7 @@ class TvListFocusController(
     /** 结束返回恢复轮询窗口，清空仲裁槽位。 */
     private fun endReturnRestorePolling(reason: String) {
         if (returnFocusPollingActive || activeReturnRestorePosition != null) {
-            logD("endReturnRestorePolling: reason=$reason")
+            logD { "endReturnRestorePolling: reason=$reason" }
         }
         returnFocusPollingActive = false
         activeReturnRestorePosition = null
@@ -645,9 +645,9 @@ class TvListFocusController(
             return false
         }
         if (active != null && active != position) {
-            logD("$caller: merged into active restore pos=$active, skip pos=$position")
+            logD { "$caller: merged into active restore pos=$active, skip pos=$position" }
         } else {
-            logD("$caller: identical restore pos=$position already pending, skip")
+            logD { "$caller: identical restore pos=$position already pending, skip" }
         }
         return true
     }
@@ -675,31 +675,31 @@ class TvListFocusController(
             val anchor = capturedAnchor ?: currentAnchor ?: return@post
             val position = resolveAnchorPosition(anchor)
             if (position == RecyclerView.NO_POSITION || !adapter.isFocusablePosition(position)) {
-                logD("restoreAfterDataLanded: anchor invalid, wait for polling")
+                logD { "restoreAfterDataLanded: anchor invalid, wait for polling" }
                 return@post
             }
             // 数据重建后锚点（stableKey）可能解析到新位置，先同步仲裁槽位再单次恢复
             activeReturnRestorePosition = position
-            logD("restoreAfterDataLanded: single restore pos=$position")
+            logD { "restoreAfterDataLanded: single restore pos=$position" }
             restoreCapturedFocusPosition()
         }
     }
 
     fun restoreCapturedAnchor(): Boolean {
         val anchor = capturedAnchor ?: currentAnchor ?: run {
-            logD("restoreCapturedAnchor: no anchor, return false")
+            logD { "restoreCapturedAnchor: no anchor, return false" }
             return false
         }
         val position = resolveAnchorPosition(anchor)
-        logD("restoreCapturedAnchor: anchorKey=${anchor.stableKey} anchorPos=${anchor.adapterPosition} resolvedPos=$position")
+        logD { "restoreCapturedAnchor: anchorKey=${anchor.stableKey} anchorPos=${anchor.adapterPosition} resolvedPos=$position" }
         if (position == RecyclerView.NO_POSITION) {
-            logD("restoreCapturedAnchor: resolvedPos=NO_POSITION, return false")
+            logD { "restoreCapturedAnchor: resolvedPos=NO_POSITION, return false" }
             return false
         }
         // touch mode 下框架不维护焦点（典型：触屏进播放器再返回），此时去 requestFocus
         // 必然失败。与 ensureValidFocus 的 touch mode 让路保持一致，直接返回 false。
         if (recyclerView.isInTouchMode) {
-            logD("restoreCapturedAnchor: skip — touchMode (no focus to restore)")
+            logD { "restoreCapturedAnchor: skip — touchMode (no focus to restore)" }
             return false
         }
         // 焦点已落在列表外部一个可见、可聚焦的 View 上（典型场景：侧边栏功能按钮），
@@ -715,11 +715,11 @@ class TvListFocusController(
             focused.isShown &&
             focused.isFocusable
         ) {
-            logD("restoreCapturedAnchor: skip — focus already on outside view ${describeView(focused)}")
+            logD { "restoreCapturedAnchor: skip — focus already on outside view ${describeView(focused)}" }
             return false
         }
         val result = focusPosition(position, anchor.offsetTop, "returnRestore", allowOutsideFocus = true)
-        logD("restoreCapturedAnchor: focusPosition result=$result")
+        logD { "restoreCapturedAnchor: focusPosition result=$result" }
         return result
     }
 
@@ -784,7 +784,7 @@ class TvListFocusController(
             if (focused != null && !focusInsideList && !restoreAppendFocusFromOutside) {
                 return@postDelayed
             }
-            logD("appendFocusRestore: focused=$focusedPosition focus=${describeView(focused)} -> anchor=$resolved")
+            logD { "appendFocusRestore: focused=$focusedPosition focus=${describeView(focused)} -> anchor=$resolved" }
             focusPosition(
                 resolved,
                 anchor.offsetTop,
@@ -798,20 +798,20 @@ class TvListFocusController(
         val dirName = directionName(direction)
         val itemCount = adapter.focusableItemCount()
         if (itemCount <= 0) {
-            logW("move: $dirName BLOCKED itemCount=0")
+            logW { "move: $dirName BLOCKED itemCount=0" }
             return false
         }
         val anchor = currentAnchor ?: anchorFromFocusedOrVisible()
         if (anchor == null) {
-            logW("move: $dirName BLOCKED no anchor, currentFocus=${describeView(recyclerView.rootView?.findFocus())}")
+            logW { "move: $dirName BLOCKED no anchor, currentFocus=${describeView(recyclerView.rootView?.findFocus())}" }
             return false
         }
         val target = strategy.nextPosition(anchor, direction, itemCount)
-        logD("move: $dirName anchor=${anchor.adapterPosition}(${anchor.row},${anchor.column}) -> target=$target itemCount=$itemCount")
+        logD { "move: $dirName anchor=${anchor.adapterPosition}(${anchor.row},${anchor.column}) -> target=$target itemCount=$itemCount" }
         if (target != null) {
             if (restoreFocusOnFocusedDetach) {
                 restoreOutsideFocusUntilMs = SystemClock.uptimeMillis() + 500L
-                logD("moveRestoreWindow: dir=$dirName target=$target until=$restoreOutsideFocusUntilMs token=$userNavigationToken")
+                logD { "moveRestoreWindow: dir=$dirName target=$target until=$restoreOutsideFocusUntilMs token=$userNavigationToken" }
                 parkFocusIfTargetNeedsScroll(target)
             }
             currentAnchor = strategy.anchorFor(
@@ -828,25 +828,25 @@ class TvListFocusController(
         if (shouldHandleDownAtEdge && pendingMoveAfterLoadMore != null &&
             SystemClock.uptimeMillis() - pendingMoveSinceUptimeMs > PENDING_LOAD_MORE_TIMEOUT_MS
         ) {
-            logW("move: DOWN pending loadMore TIMEOUT, clearing and retrying loadMore")
+            logW { "move: DOWN pending loadMore TIMEOUT, clearing and retrying loadMore" }
             pendingMoveAfterLoadMore = null
         }
         if (shouldHandleDownAtEdge && canLoadMore() && pendingMoveAfterLoadMore == null) {
-            logD("move: DOWN at bottom, triggering loadMore")
+            logD { "move: DOWN at bottom, triggering loadMore" }
             pendingMoveSinceUptimeMs = SystemClock.uptimeMillis()
             pendingMoveAfterLoadMore = anchor.copy(source = TvFocusAnchor.Source.PENDING_LOAD_MORE)
             loadMore()
             return true
         }
         if (shouldHandleDownAtEdge && pendingMoveAfterLoadMore != null) {
-            logD("move: DOWN pending loadMore, consuming key")
+            logD { "move: DOWN pending loadMore, consuming key" }
             return true
         }
         if (shouldHandleDownAtEdge) {
-            logD("move: DOWN at edge with no more data, consuming key")
+            logD { "move: DOWN at edge with no more data, consuming key" }
             return true
         }
-        logD("move: $dirName at edge, returning false (not handled)")
+        logD { "move: $dirName at edge, returning false (not handled)" }
         return false
     }
 
@@ -858,14 +858,14 @@ class TvListFocusController(
     ): Boolean {
         val focused = recyclerView.rootView?.findFocus()
         if (focused != null && !focused.isDescendantOf(recyclerView) && reason != "move" && reason != "primary" && !allowOutsideFocus) {
-            logD("focusPosition: BLOCKED reason=$reason focus outside RV on ${describeView(focused)}")
+            logD { "focusPosition: BLOCKED reason=$reason focus outside RV on ${describeView(focused)}" }
             return false
         }
         if (focused != null && isHiddenBehindVisibleOwner()) {
-            logD("focusPosition: BLOCKED reason=$reason list hidden, visible owner=${describeView(focused)}")
+            logD { "focusPosition: BLOCKED reason=$reason list hidden, visible owner=${describeView(focused)}" }
             return false
         }
-        logD("focusPosition: pos=$position offset=$offsetTop reason=$reason focused=${describeView(focused)}")
+        logD { "focusPosition: pos=$position offset=$offsetTop reason=$reason focused=${describeView(focused)}" }
         return operator.focusPosition(position, offsetTop, reason) { focusedPosition ->
             // 焦点落定即关闭「外部焦点恢复窗口」：目标已获焦，无需再防外部抢焦
             restoreOutsideFocusUntilMs = 0L
@@ -875,7 +875,7 @@ class TvListFocusController(
                 stableKey = adapter.stableKeyAt(focusedPosition),
                 offsetTop = offsetTop
             )
-            logD("focusPosition OK: focused=$focusedPosition row=${currentAnchor?.row} col=${currentAnchor?.column}")
+            logD { "focusPosition OK: focused=$focusedPosition row=${currentAnchor?.row} col=${currentAnchor?.column}" }
         }
     }
 
@@ -992,12 +992,12 @@ class TvListFocusController(
         else -> "UNKNOWN($direction)"
     }
 
-    private fun logD(message: String) {
-        AppLog.d(TAG, "[$debugName] $message")
+    private inline fun logD(message: () -> String) {
+        AppLog.d(TAG) { "[$debugName] ${message()}" }
     }
 
-    private fun logW(message: String) {
-        AppLog.w(TAG, "[$debugName] $message")
+    private inline fun logW(message: () -> String) {
+        AppLog.w(TAG) { "[$debugName] ${message()}" }
     }
 
     private fun describeView(view: View?): String {
@@ -1022,7 +1022,7 @@ class TvListFocusController(
             )
         ) {
             if (focusIsOutsideList) {
-                logD("parkFocus.skipOutside: target=$targetPosition focused=${describeView(focused)}")
+                logD { "parkFocus.skipOutside: target=$targetPosition focused=${describeView(focused)}" }
             }
             return
         }
@@ -1030,7 +1030,7 @@ class TvListFocusController(
         focusParking.applyParkOverrides()
 
         val handled = recyclerView.isFocused || recyclerView.requestFocus()
-        logD("parkFocus: target=$targetPosition handled=$handled focused=${describeView(recyclerView.rootView?.findFocus())}")
+        logD { "parkFocus: target=$targetPosition handled=$handled focused=${describeView(recyclerView.rootView?.findFocus())}" }
     }
 
     private fun unparkFocusInRecyclerViewIfNeeded() {

@@ -160,12 +160,11 @@ class HomeLaneAdapter(
             !currentHolder.itemView.isShown ||
             !isDescendantOf(focused, currentHolder.itemView)
         ) {
-            AppLog.d(
-                TAG,
+            AppLog.d(TAG) {
                 "focusNextSection ignored: holder=${currentHolder.javaClass.simpleName} " +
                     "attached=${currentHolder.itemView.isAttachedToWindow} shown=${currentHolder.itemView.isShown} " +
                     "focus=${describeCurrentFocus(outerRV)}"
-            )
+            }
             return false
         }
         val currentPosition = currentHolder.bindingAdapterPosition
@@ -178,20 +177,18 @@ class HomeLaneAdapter(
             is TimelineViewHolder -> currentHolder.focusedChildPosition()
             else -> RecyclerView.NO_POSITION
         }
-        AppLog.d(
-            TAG,
+        AppLog.d(TAG) {
             "focusNextSection: section=$currentPosition(${sectionLabel(currentPosition)}) → " +
                 "$targetPosition(${sectionLabel(targetPosition)}) childCol=$preferredChildPosition " +
                 "visible=${visibleRange(outerRV)} focus=${describeCurrentFocus(outerRV)}"
-        )
+        }
 
         val immediate = requestSectionFocusAt(outerRV, targetPosition, preferredChildPosition)
         val immediateLanded = isFocusOnSection(outerRV, targetPosition)
-        AppLog.d(
-            TAG,
+        AppLog.d(TAG) {
             "focusNextSection immediate: requested=$immediate landed=$immediateLanded " +
                 "targetHolder=${describeSectionHolder(outerRV, targetPosition)} focus=${describeCurrentFocus(outerRV)}"
-        )
+        }
         if (immediateLanded) {
             return true
         }
@@ -208,23 +205,21 @@ class HomeLaneAdapter(
         retryCount: Int
     ) {
         outerRV.post {
-            AppLog.d(
-                TAG,
+            AppLog.d(TAG) {
                 "focusNextSection post start: target=$targetPosition retry=$retryCount " +
                     "visible=${visibleRange(outerRV)} targetHolder=${describeSectionHolder(outerRV, targetPosition)} " +
                     "focus=${describeCurrentFocus(outerRV)}"
-            )
+            }
             val requested = requestSectionFocusAt(outerRV, targetPosition, preferredChildPosition)
             outerRV.postDelayed({
                 val focusLanded = isFocusOnSection(outerRV, targetPosition)
-                AppLog.d(
-                    TAG,
+                AppLog.d(TAG) {
                     "focusNextSection post result: target=$targetPosition retry=$retryCount " +
                         "requested=$requested landed=$focusLanded visible=${visibleRange(outerRV)} " +
                         "targetHolder=${describeSectionHolder(outerRV, targetPosition)} focus=${describeCurrentFocus(outerRV)}"
-                )
+                }
                 if (!focusLanded && retryCount < 5) {
-                    AppLog.d(TAG, "focusNextSection retry: section→$targetPosition attempt=${retryCount + 1}")
+                    AppLog.d(TAG) { "focusNextSection retry: section→$targetPosition attempt=${retryCount + 1}" }
                     scrollSectionIntoView(outerRV, targetPosition)
                     postSectionFocus(outerRV, targetPosition, preferredChildPosition, retryCount + 1)
                 }
@@ -237,44 +232,39 @@ class HomeLaneAdapter(
         position: Int,
         preferredChildPosition: Int
     ): Boolean {
-        AppLog.d(
-            TAG,
+        AppLog.d(TAG) {
             "requestSectionFocusAt: position=$position(${sectionLabel(position)}) preferredChild=$preferredChildPosition " +
                 "holder=${describeSectionHolder(recyclerView, position)} focusBefore=${describeCurrentFocus(recyclerView)}"
-        )
+        }
         val focusedChild = requestChildFocusAt(recyclerView, position, preferredChildPosition)
-        AppLog.d(
-            TAG,
+        AppLog.d(TAG) {
             "requestSectionFocusAt child: result=$focusedChild landed=${isFocusOnSection(recyclerView, position)} " +
                 "focus=${describeCurrentFocus(recyclerView)}"
-        )
+        }
         if (focusedChild && isFocusOnSection(recyclerView, position)) {
             return true
         }
         val focusedHeader = requestHeaderFocusAt(recyclerView, position)
-        AppLog.d(
-            TAG,
+        AppLog.d(TAG) {
             "requestSectionFocusAt header: result=$focusedHeader landed=${isFocusOnSection(recyclerView, position)} " +
                 "focus=${describeCurrentFocus(recyclerView)}"
-        )
+        }
         if (focusedHeader && isFocusOnSection(recyclerView, position)) {
             return true
         }
         val focusedPrimary = requestPrimaryFocusAt(recyclerView, position)
-        AppLog.d(
-            TAG,
+        AppLog.d(TAG) {
             "requestSectionFocusAt primary: result=$focusedPrimary landed=${isFocusOnSection(recyclerView, position)} " +
                 "focus=${describeCurrentFocus(recyclerView)}"
-        )
+        }
         return focusedPrimary && isFocusOnSection(recyclerView, position)
     }
 
     private fun scrollSectionIntoView(recyclerView: RecyclerView, position: Int) {
-        AppLog.d(
-            TAG,
+        AppLog.d(TAG) {
             "scrollSectionIntoView: position=$position beforeVisible=${visibleRange(recyclerView)} " +
                 "holder=${describeSectionHolder(recyclerView, position)}"
-        )
+        }
         val lm = recyclerView.layoutManager as? LinearLayoutManager
         if (lm != null) {
             lm.scrollToPositionWithOffset(position, 0)

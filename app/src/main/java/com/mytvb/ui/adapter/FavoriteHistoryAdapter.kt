@@ -22,7 +22,6 @@ import com.mytvb.core.ui.focus.tv.TvFocusableAdapter
 import com.mytvb.core.ui.video.VideoCardViews
 import com.mytvb.core.ui.video.VideoLightCardFactory
 import com.mytvb.ui.dialog.VideoCardMenuDialog
-import java.util.concurrent.atomic.AtomicInteger
 
 class FavoriteHistoryAdapter(
     private val onItemClick: (HistoryVideoModel) -> Unit,
@@ -34,7 +33,6 @@ class FavoriteHistoryAdapter(
 ) : ListAdapter<HistoryVideoModel, FavoriteHistoryAdapter.ViewHolder>(DiffCallback), TvFocusableAdapter {
 
     private var focusedPosition = RecyclerView.NO_POSITION
-    private val contentViewType = nextViewType.getAndIncrement()
 
     init {
         setHasStableIds(true)
@@ -80,43 +78,73 @@ class FavoriteHistoryAdapter(
         val views = VideoCardPerfLogger.measureInflate("FavoriteHistoryAdapter.light") {
             VideoLightCardFactory.create(parent, source = "FavoriteHistoryAdapter.light")
         }
-        return ViewHolder(
-            views = views,
-            onItemClick = onItemClick,
-            onItemFocused = onItemFocused,
-            updateFocusedPosition = { view, position ->
-                val previous = focusedPosition
-                focusedPosition = position
-                if (previous != RecyclerView.NO_POSITION && previous != position) {
-                    notifyItemChanged(previous)
-                }
-                // click（触摸）与 focus 共用此入口：touch mode 下点击的卡片没有真焦点，
-                // 手动 selected 设上后没有失焦回调可清，进播放返回会孤儿残留（同
-                // HistoryVideoAdapter cf6ac562）。只在真持有焦点或非 touch mode 时才给视觉。
-                if (view.hasFocus() || !view.isInTouchMode) {
-                    setFocusedState(view, true)
-                }
-                onItemFocusedWithView?.invoke(view, position)
-            },
-            clearFocusedPosition = { view ->
-                setFocusedState(view, false)
-            },
-            onItemDisliked = { item -> removeDislikedItem(item) },
-            onUpDisliked = { upName -> removeBlockedItems(upName) },
-            onItemFavoriteRemoved = { item -> removeDislikedItem(item) },
-            onItemDpad = onItemDpad,
-        )
+        return ViewHolder(views)
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+        // 第一时间挂上当前 Adapter：共享池 holder 可能由别的实例创建（旧页面已销毁），
+        // 监听器统一经 boundAdapter 转发，杜绝旧闭包滞留/回调串台
+        holder.boundAdapter = this
         // touch mode（触摸设备）下不给锚点位视觉状态：focusedPosition 会被 click 记录，
         // 返回后数据刷新 rebind 时按它恢复 selected 会重现孤儿灰底
         holder.bind(getItem(position), position == focusedPosition && !holder.itemView.isInTouchMode)
     }
 
-    override fun getItemViewType(position: Int): Int = contentViewType
+    override fun getItemViewType(position: Int): Int = VIEW_TYPE_CONTENT
 
     override fun getItemId(position: Int): Long = favoriteHistoryItemKey(getItem(position)).hashCode().toLong()
+
+    // ===== 事件分发：ViewHolder 不持有创建者闭包，交互经 boundAdapter 转发到当前实例 =====
+
+    /** 卡片点击：position 有效时记录焦点锚点（含视觉态），onItemClick 无条件分发。 */
+    internal fun dispatchItemClicked(holder: ViewHolder, item: HistoryVideoModel?) {
+        val position = holder.bindingAdapterPosition
+        if (position != RecyclerView.NO_POSITION) {
+            onItemFocused?.invoke(position)
+            updateFocusedAnchor(holder.itemView, position)
+        }
+        item?.let(onItemClick)
+    }
+
+    internal fun dispatchItemFocused(position: Int) {
+        onItemFocused?.invoke(position)
+    }
+
+    /** 记录焦点锚点：更新 focusedPosition、局部刷新旧锚点、按焦点真实持有态给视觉。 */
+    internal fun updateFocusedAnchor(view: View, position: Int) {
+        val previous = focusedPosition
+        focusedPosition = position
+        if (previous != RecyclerView.NO_POSITION && previous != position) {
+            notifyItemChanged(previous)
+        }
+        // click（触摸）与 focus 共用此入口：touch mode 下点击的卡片没有真焦点，
+        // 手动 selected 设上后没有失焦回调可清，进播放返回会孤儿残留（同
+        // HistoryVideoAdapter cf6ac562）。只在真持有焦点或非 touch mode 时才给视觉。
+        if (view.hasFocus() || !view.isInTouchMode) {
+            setFocusedState(view, true)
+        }
+        onItemFocusedWithView?.invoke(view, position)
+    }
+
+    internal fun clearFocusedState(view: View) {
+        setFocusedState(view, false)
+    }
+
+    internal fun dispatchDislikedItem(item: HistoryVideoModel) {
+        removeDislikedItem(item)
+    }
+
+    internal fun dispatchBlockedUp(upName: String) {
+        removeBlockedItems(upName)
+    }
+
+    internal fun dispatchFavoriteRemoved(item: HistoryVideoModel) {
+        removeDislikedItem(item)
+    }
+
+    internal fun dispatchDpad(view: View, keyCode: Int, event: KeyEvent): Boolean {
+        return onItemDpad?.invoke(view, keyCode, event) == true
+    }
 
     private fun removeBlockedItems(blockedName: String) {
         val filtered = currentList.filter { !it.displayAuthorName.equals(blockedName, ignoreCase = true) }
@@ -136,16 +164,14 @@ class FavoriteHistoryAdapter(
     }
 
     class ViewHolder(
-        private val views: VideoCardViews,
-        private val onItemClick: (HistoryVideoModel) -> Unit,
-        private val onItemFocused: ((Int) -> Unit)?,
-        private val updateFocusedPosition: (View, Int) -> Unit,
-        private val clearFocusedPosition: (View) -> Unit,
-        private val onItemDisliked: ((HistoryVideoModel) -> Unit)? = null,
-        private val onUpDisliked: ((String) -> Unit)? = null,
-        private val onItemFavoriteRemoved: ((HistoryVideoModel) -> Unit)? = null,
-        private val onItemDpad: ((View, Int, KeyEvent) -> Boolean)? = null
+        private val views: VideoCardViews
     ) : RecyclerView.ViewHolder(views.root) {
+
+        /**
+         * 当前绑定的 Adapter：onBindViewHolder 开头刷新为持有者实例，onViewRecycled 清空。
+         * ViewHolder 不捕获创建者 Adapter 的任何闭包/隐式 this，旧实例销毁后不会经 holder 泄漏。
+         */
+        internal var boundAdapter: FavoriteHistoryAdapter? = null
 
         private var currentItem: HistoryVideoModel? = null
         private val handler = Handler(Looper.getMainLooper())
@@ -166,7 +192,7 @@ class FavoriteHistoryAdapter(
                 }
                 false
             } else {
-                onItemDpad?.invoke(view, keyCode, event) == true
+                boundAdapter?.dispatchDpad(view, keyCode, event) == true
             }
         }
 
@@ -177,9 +203,9 @@ class FavoriteHistoryAdapter(
             VideoCardMenuDialog(
                 context = itemView.context,
                 video = video,
-                onDislikeVideo = { onItemDisliked?.invoke(item) },
-                onDislikeUp = { upName -> onUpDisliked?.invoke(upName) },
-                onFavoriteRemoved = { onItemFavoriteRemoved?.invoke(item) }
+                onDislikeVideo = { boundAdapter?.dispatchDislikedItem(item) },
+                onDislikeUp = { upName -> boundAdapter?.dispatchBlockedUp(upName) },
+                onFavoriteRemoved = { boundAdapter?.dispatchFavoriteRemoved(item) }
             ).show()
         }
 
@@ -206,12 +232,7 @@ class FavoriteHistoryAdapter(
                     longPressTriggered = false
                     return@setOnClickListener
                 }
-                val position = bindingAdapterPosition
-                if (position != RecyclerView.NO_POSITION) {
-                    onItemFocused?.invoke(position)
-                    updateFocusedPosition(views.root, position)
-                }
-                currentItem?.let(onItemClick)
+                boundAdapter?.dispatchItemClicked(this, currentItem)
             }
             @SuppressLint("ClickableViewAccessibility")
             views.root.setOnTouchListener { _, event ->
@@ -226,11 +247,12 @@ class FavoriteHistoryAdapter(
                 if (position == RecyclerView.NO_POSITION) {
                     return@setOnFocusChangeListener
                 }
+                val adapter = boundAdapter ?: return@setOnFocusChangeListener
                 if (hasFocus) {
-                    onItemFocused?.invoke(position)
-                    updateFocusedPosition(views.root, position)
+                    adapter.dispatchItemFocused(position)
+                    adapter.updateFocusedAnchor(views.root, position)
                 } else {
-                    clearFocusedPosition(views.root)
+                    adapter.clearFocusedState(views.root)
                 }
             }
             VideoCardFocusHelper.bindSidebarExit(
@@ -317,6 +339,7 @@ class FavoriteHistoryAdapter(
     override fun onViewRecycled(holder: ViewHolder) {
         setFocusedState(holder.itemView, false)
         super.onViewRecycled(holder)
+        holder.boundAdapter = null
     }
 
     private fun setFocusedState(view: View?, focused: Boolean) {
@@ -326,7 +349,11 @@ class FavoriteHistoryAdapter(
     }
 
     companion object {
-        private val nextViewType = AtomicInteger(0x590100)
+        /**
+         * 固定 viewType：收藏页列表挂 sharedVideoPool，与历史/推荐等其他实例共享桶。
+         * 旧实现按实例自增 viewType，桶永不命中（跨页零复用 + 孤儿桶泄漏）。
+         */
+        private const val VIEW_TYPE_CONTENT = 0x590100
 
         // 与 HistoryVideoAdapter 同语义的进度清洗：负进度视为看完，正进度钳到时长内
         private fun watchedProgress(rawProgress: Long, duration: Long): Long {

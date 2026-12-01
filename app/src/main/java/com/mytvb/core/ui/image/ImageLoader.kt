@@ -629,7 +629,7 @@ object ImageLoader {
         transformCacheKey(url, circleCrop)?.let { key ->
             val transformedCached = cache.get(key)
             if (transformedCached != null) {
-                AppLog.i(TAG, "cover transform memory hit url=${url.takeLast(50)}")
+                AppLog.i(TAG) { "cover transform memory hit url=${url.takeLast(50)}" }
                 imageView.setImageBitmap(transformedCached)
                 onSuccess?.invoke(transformedCached)
                 return
@@ -639,7 +639,7 @@ object ImageLoader {
         // 内存缓存命中
         val cached = cache.get(url)
         if (cached != null) {
-            AppLog.i(TAG, "cover memory hit url=${url.takeLast(50)}")
+            AppLog.i(TAG) { "cover memory hit url=${url.takeLast(50)}" }
             imageView.setImageBitmap(applyTransform(url, cached, circleCrop))
             onSuccess?.invoke(cached)
             return
@@ -710,7 +710,7 @@ object ImageLoader {
                         }
                         imageView.setImageDrawable(gifDrawable)
                     }
-                    AppLog.i(TAG, "gif loaded: elapsed=${SystemClock.elapsedRealtime() - startMs}ms await=${awaitMs}ms queue=${data.queueMs}ms fetch=${fetchMs}ms priority=${data.priority} diskCache=${data.diskCacheHit} bytes=${bytes.size} url=${url.takeLast(50)}")
+                    AppLog.i(TAG) { "gif loaded: elapsed=${SystemClock.elapsedRealtime() - startMs}ms await=${awaitMs}ms queue=${data.queueMs}ms fetch=${fetchMs}ms priority=${data.priority} diskCache=${data.diskCacheHit} bytes=${bytes.size} url=${url.takeLast(50)}" }
                 } else {
                     val bmp = data.bitmap
                     val decodeMs = data.decodeMs
@@ -722,10 +722,10 @@ object ImageLoader {
                             imageView.setImageBitmap(applyTransform(url, bmp, circleCrop))
                             applyMs = SystemClock.elapsedRealtime() - applyStartMs
                         }
-                        AppLog.i(TAG, "cover loaded: elapsed=${SystemClock.elapsedRealtime() - startMs}ms await=${awaitMs}ms queue=${data.queueMs}ms fetch=${fetchMs}ms decode=${decodeMs}ms apply=${applyMs}ms priority=${data.priority} shared=${request.reused} diskCache=${data.diskCacheHit} bytes=${bytes.size} url=${url.takeLast(50)}")
+                        AppLog.i(TAG) { "cover loaded: elapsed=${SystemClock.elapsedRealtime() - startMs}ms await=${awaitMs}ms queue=${data.queueMs}ms fetch=${fetchMs}ms decode=${decodeMs}ms apply=${applyMs}ms priority=${data.priority} shared=${request.reused} diskCache=${data.diskCacheHit} bytes=${bytes.size} url=${url.takeLast(50)}" }
                         onSuccess?.invoke(bmp)
                     } else {
-                        AppLog.w(TAG, "cover decode null: elapsed=${SystemClock.elapsedRealtime() - startMs}ms queue=${data.queueMs}ms fetch=${fetchMs}ms decode=${decodeMs}ms priority=${data.priority} diskCache=${data.diskCacheHit} url=${url.takeLast(50)}")
+                        AppLog.w(TAG) { "cover decode null: elapsed=${SystemClock.elapsedRealtime() - startMs}ms queue=${data.queueMs}ms fetch=${fetchMs}ms decode=${decodeMs}ms priority=${data.priority} diskCache=${data.diskCacheHit} url=${url.takeLast(50)}" }
                         handleLoadError(imageView, url, errorRes, fallbackUrl, circleCrop, cornerRadius, priority, onSuccess, onError)
                     }
                 }
@@ -830,10 +830,9 @@ object ImageLoader {
                         applyMs = SystemClock.elapsedRealtime() - applyStartMs
                         applied = true
                     }
-                    AppLog.i(
-                        TAG,
+                    AppLog.i(TAG) {
                         "fast cover loaded: elapsed=${SystemClock.elapsedRealtime() - startMs}ms fetch=${fetchMs}ms decode=${decodeMs}ms apply=${applyMs}ms source=$source slot=$slot bytes=${bytes.size} url=${url.takeLast(50)}"
-                    )
+                    }
                     if (applied) {
                         onSuccess?.invoke(bmp)
                         recordFastCoverLoaded(source, slot, targetCount, cacheHit = false)
@@ -855,7 +854,7 @@ object ImageLoader {
                     if ((imageView.getTag(R.id.tag_image_loader_url) as? String) == url) {
                         if (errorRes != 0) imageView.setImageResource(errorRes)
                     }
-                    AppLog.w(TAG, "fast cover decode null: elapsed=${SystemClock.elapsedRealtime() - startMs}ms source=$source slot=$slot url=${url.takeLast(50)}")
+                    AppLog.w(TAG) { "fast cover decode null: elapsed=${SystemClock.elapsedRealtime() - startMs}ms source=$source slot=$slot url=${url.takeLast(50)}" }
                 }
             } catch (t: Throwable) {
                 if (t is CancellationException) {

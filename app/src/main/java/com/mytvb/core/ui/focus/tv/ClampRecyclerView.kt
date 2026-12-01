@@ -119,7 +119,7 @@ class ClampRecyclerView @JvmOverloads constructor(
     }
 
     override fun dispatchKeyEvent(event: KeyEvent?): Boolean {
-        AppLog.d(TAG, "dispatchKeyEvent code=${event?.keyCode} action=${event?.action} hasFocus=${findFocus() != null}")
+        AppLog.d(TAG) { "dispatchKeyEvent code=${event?.keyCode} action=${event?.action} hasFocus=${findFocus() != null}" }
         if (event != null &&
             event.action == KeyEvent.ACTION_DOWN &&
             (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN || event.keyCode == KeyEvent.KEYCODE_DPAD_UP) &&

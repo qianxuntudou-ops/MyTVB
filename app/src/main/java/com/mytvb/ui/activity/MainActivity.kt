@@ -56,6 +56,7 @@ import com.mytvb.ui.dialog.UserInfoDialog
 import com.mytvb.feature.player.PlayerInstancePool
 import com.mytvb.feature.player.VideoPlayerFragment
 import com.mytvb.core.common.log.AppLog
+import com.mytvb.core.common.log.MainThreadJankMonitor
 import com.mytvb.core.common.settings.ExitDoubleConfirm
 import com.mytvb.core.common.update.ApkUpdater
 import com.mytvb.ui.dialog.UpdateFlowDialog
@@ -81,6 +82,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
 
     /** 最近一次触摸按下时刻（uptimeMillis），触摸模式盲恢复判定用（见 recoverFocus…）。 */
     private var lastTouchDownAt = 0L
+    private var jankMonitorToken: MainThreadJankMonitor.Token? = null
 
     /**
      * 触屏点输入框以外区域收起系统输入法，且这次点击不派发（用户约定：
@@ -243,6 +245,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         }
         val t0 = SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
+        jankMonitorToken = MainThreadJankMonitor.attach("Main", thresholdMs = 16L)
         AppLog.i(STARTUP_TAG, "STARTUP super.onCreate elapsed=${SystemClock.elapsedRealtime() - t0}ms")
         lastKnownLoggedIn = sessionGateway.isLoggedIn()
         restoredTabIndex = mainNavigationViewModel.getSavedTabIndex()
@@ -307,6 +310,8 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
     }
 
     override fun onDestroy() {
+        MainThreadJankMonitor.detach(jankMonitorToken)
+        jankMonitorToken = null
         // 双击返回键退出应用时只会 finish Activity，进程仍留在缓存态。
         // 投屏服务（SSDP 组播 + 9958 长连接）是纯线程常驻，不会随 Activity 结束而停止，
         // 于是"退出"之后手机还能继续搜到并投屏。这里在真正的退出路径上显式关闭。
@@ -322,12 +327,11 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         initFragments()
         binding.myTabView.setOnTabClickListener(this)
         binding.root.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
-            AppLog.d(
-                "FocusTrace",
+            AppLog.d("FocusTrace") {
                 "globalFocusChange: old=${old?.javaClass?.simpleName}#${old?.id} " +
                     "new=${new?.javaClass?.simpleName}#${new?.id} " +
                     "inTabBar=${new?.let { isInsideTabBar(it) } ?: false}"
-            )
+            }
             recoverFocusAfterTouchModeBlindRestore(old, new)
         }
         NetworkRecoveryMonitor.start(this) {
@@ -625,7 +629,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
 
         currentFragmentIndex = index
         mainNavigationViewModel.onTabSelected(index)
-        AppLog.d("FocusTrace", "showFragment done index=$index focusedAfter=${currentFocus?.javaClass?.simpleName}#${currentFocus?.id}")
+        AppLog.d("FocusTrace") { "showFragment done index=$index focusedAfter=${currentFocus?.javaClass?.simpleName}#${currentFocus?.id}" }
     }
 
     private fun isInsideTabBar(view: View): Boolean {
@@ -656,12 +660,12 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         // 仅主 tab 在最上层时干预：详情页/设置等 overlay 打开时交还系统默认行为
         val top = supportFragmentManager.fragments.asReversed().firstOrNull { it.isVisible }
         if (top == null || top.tag != "fragment_$currentFragmentIndex") return
-        AppLog.d("FocusTrace", "touch-mode blind restore corrected -> focusCurrentMainContent")
+        AppLog.d("FocusTrace") { "touch-mode blind restore corrected -> focusCurrentMainContent" }
         focusCurrentMainContent(anchorView = null)
     }
 
     override fun onTabSelected(index: Int) {
-        AppLog.d("FocusTrace", "onTabSelected index=$index focusedBefore=${currentFocus?.javaClass?.simpleName}#${currentFocus?.id}")
+        AppLog.d("FocusTrace") { "onTabSelected index=$index focusedBefore=${currentFocus?.javaClass?.simpleName}#${currentFocus?.id}" }
         UiScale.probe("mainTab:$index", this)
         // CCTV 直播 tab：直接进 Marmot 播放器，不加载频道列表 Fragment（对标参考 StartActivity→LiveActivity）
         if (index == CCTV_TAB_INDEX) {
@@ -680,7 +684,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
     }
 
     override fun onTabReselected(index: Int) {
-        AppLog.d("FocusTrace", "onTabReselected index=$index focusedBefore=${currentFocus?.javaClass?.simpleName}#${currentFocus?.id}")
+        AppLog.d("FocusTrace") { "onTabReselected index=$index focusedBefore=${currentFocus?.javaClass?.simpleName}#${currentFocus?.id}" }
         // CCTV 直播 tab 再次点击：重新进入直播（Tab 4 不持有 Fragment，reselect 也要能进直播）
         if (index == CCTV_TAB_INDEX) {
             pendingFocusRestoreAfterExternalReturn = true
@@ -1364,7 +1368,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
             pendingFocusRestoreAfterExternalReturn = false
             binding.root.post {
                 val focused = currentFocus
-                AppLog.d("FocusTrace", "restoreFocusAfterExternalReturn focused=${focused?.javaClass?.simpleName}#${focused?.id}")
+                AppLog.d("FocusTrace") { "restoreFocusAfterExternalReturn focused=${focused?.javaClass?.simpleName}#${focused?.id}" }
                 // CCTV 直播 tab 不持有 Fragment（点选时直接拉起直播 Activity）：进入直播后
                 // 侧栏选中高亮停在直播按钮，但内容区仍是进入前的页面；焦点留在直播按钮上
                 // 合法存在，下方"无焦点才兜底"永远不触发——返回时须把高亮/焦点恢复到实际
@@ -1372,7 +1376,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
                 if (binding.myTabView.getCurrentSelectedIndex() == CCTV_TAB_INDEX &&
                     currentFragmentIndex != CCTV_TAB_INDEX
                 ) {
-                    AppLog.d("FocusTrace", "restoreTabHighlightAfterLiveExit index=$currentFragmentIndex")
+                    AppLog.d("FocusTrace") { "restoreTabHighlightAfterLiveExit index=$currentFragmentIndex" }
                     binding.myTabView.restoreTabHighlight(currentFragmentIndex)
                     binding.myTabView.focusCurrentTab()
                     return@post
@@ -1390,7 +1394,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
             binding.root.post {
                 val focused = currentFocus
                 if (focused != null && focused.isShown) return@post
-                AppLog.d("FocusTrace", "restoreAfterExternalReturn no-focus tree, anchor=${lastExternalFocusAnchor?.get()?.javaClass?.simpleName}")
+                AppLog.d("FocusTrace") { "restoreAfterExternalReturn no-focus tree, anchor=${lastExternalFocusAnchor?.get()?.javaClass?.simpleName}" }
                 val anchor = lastExternalFocusAnchor?.get()
                 if (anchor != null && anchor.isAttachedToWindow && anchor.isShown &&
                     anchor.isFocusable && anchor.requestFocus()

@@ -22,7 +22,7 @@ object RecyclerViewPoolPrewarmer {
             val VideoFeed = Plan(
                 count = 8,
                 budgetMs = 220L,
-                maxPoolSize = 60,
+                maxPoolSize = 32,
                 initialDelayMs = 72L,
                 frameDelayMs = FRAME_DELAY_MS,
                 stopWhenAdapterHasItems = true
@@ -30,7 +30,7 @@ object RecyclerViewPoolPrewarmer {
             val DynamicFeed = Plan(
                 count = 4,
                 budgetMs = 140L,
-                maxPoolSize = 60,
+                maxPoolSize = 32,
                 initialDelayMs = 96L,
                 frameDelayMs = FRAME_DELAY_MS,
                 stopWhenAdapterHasItems = true

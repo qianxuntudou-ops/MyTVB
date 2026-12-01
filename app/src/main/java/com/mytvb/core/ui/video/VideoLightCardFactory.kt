@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -19,7 +20,6 @@ import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import android.widget.ImageView
 import androidx.core.content.ContextCompat
 import com.mytvb.R
@@ -91,6 +91,7 @@ object VideoLightCardFactory {
         }
         root.addView(textLayer)
         root.textLayer = textLayer
+        root.focusTextLayer = textLayer
 
         return VideoCardViews(
             root = root,
@@ -746,11 +747,6 @@ class VideoCardTextLayerView @JvmOverloads constructor(
     private var titleScrollOffset = 0f
     private var titleScrollCycleStartElapsedMs = 0L
 
-    private val cardFocusListener = ViewTreeObserver.OnGlobalFocusChangeListener { _, newFocus ->
-        setTitleScrollEnabled(isFocusOnThisCard(newFocus))
-        applyFocusTextColor()
-    }
-
     private val titleScrollRunnable = Runnable { tickTitleScroll() }
 
     // “正在播放” GIF 动画。GIF 在自定义 Canvas 绘制模式下默认只画首帧，
@@ -788,16 +784,13 @@ class VideoCardTextLayerView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         updatePlayingAnimation()
-        viewTreeObserver.addOnGlobalFocusChangeListener(cardFocusListener)
+        onCardFocusChanged(isCardFocused())
     }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         playingDrawable?.stop()
         setTitleScrollEnabled(false)
-        if (viewTreeObserver.isAlive) {
-            viewTreeObserver.removeOnGlobalFocusChangeListener(cardFocusListener)
-        }
     }
 
     fun setTitle(
@@ -817,9 +810,9 @@ class VideoCardTextLayerView @JvmOverloads constructor(
         playing = isPlaying
         titleColor = color
         titlePaint.color = color
-        // 换标题/播放态变化：复位滚动（新标题若仍超长且焦点在本卡，下一帧焦点
-        // 监听不会再来，这里按当前焦点态重新评估）
-        setTitleScrollEnabled(isFocusOnThisCard(isFocusedCardView()))
+        // 换标题/播放态变化：复位滚动（新标题若仍超长且焦点在本卡，这里按
+        // 当前焦点态重新评估）
+        setTitleScrollEnabled(isCardFocused())
         clearTitleCache()
         if (layoutMayChange) {
             requestLayout()
@@ -934,11 +927,9 @@ class VideoCardTextLayerView @JvmOverloads constructor(
     }
 
     /** 标题/UP主行按焦点状态取色：聚焦=彩色高亮底上恒白，未聚焦=主题文字色；色值有变才重绘。 */
-    private fun applyFocusTextColor() {
-        // 焦点判断必须走 isFocusOnThisCard 的 parent 链遍历——isFocusedCardView() 的
-        // rootView.findFocus() 是全窗口查询（attach 后 rootView=DecorView），焦点在
-        // 页面任何位置时所有卡都会误判聚焦而画白字（白主题下白底白字不可见）
-        val focused = isFocusOnThisCard(rootView.findFocus())
+    private fun applyFocusTextColor(focused: Boolean = isCardFocused()) {
+        // focused 由卡片根 View 的 onFocusChanged 直接通知（O(1)）；onDraw 无参兜底
+        // 走 isCardFocused()，同样 O(1)，覆盖复用/时序导致的漏通知
         val nextTitle = if (focused) focusedTextColor else titleColor
         val nextOwner = if (focused) focusedTextColor else ownerTextColor
         // UP行标签（推荐理由/已关注）仅浅色主题聚焦时切换：亮/粉底上橙字不可读（白主题实测）→
@@ -1164,19 +1155,14 @@ class VideoCardTextLayerView @JvmOverloads constructor(
         return result
     }
 
-    /** 焦点是否落在本卡片（文字层的父链上任意一环持有焦点）。 */
-    private fun isFocusOnThisCard(focused: View?): Boolean {
-        val cardRoot = parent as? View ?: return false
-        var v: View? = focused
-        while (v != null) {
-            if (v === cardRoot) return true
-            v = v.parent as? View
-        }
-        return false
-    }
+    /** 焦点是否落在本卡片（ViewGroup.hasFocus 走 mFocusedChild 缓存，O(1)）。 */
+    private fun isCardFocused(): Boolean = (parent as? View)?.hasFocus() == true
 
-    private fun isFocusedCardView(): View? =
-        if (isAttachedToWindow) rootView.findFocus() else null
+    /** 卡片根 View 焦点变化时直接通知（替代原全局焦点监听广播），同步滚动与取色。 */
+    internal fun onCardFocusChanged(focused: Boolean) {
+        setTitleScrollEnabled(focused)
+        applyFocusTextColor(focused)
+    }
 
     /**
      * 焦点态长标题垂直滚动：先静止读首屏 [TITLE_SCROLL_START_HOLD_MS]，
@@ -1369,6 +1355,12 @@ private class FlatVideoLightCardLayout @JvmOverloads constructor(
     lateinit var progressBar: View
     lateinit var coverMetaOverlay: VideoCoverMetaOverlayView
     lateinit var textLayer: VideoCardTextLayerView
+    internal var focusTextLayer: VideoCardTextLayerView? = null
+
+    override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        focusTextLayer?.onCardFocusChanged(gainFocus)
+    }
 
     private var coverLeft = 0
     private var coverTop = 0

@@ -18,7 +18,6 @@ import com.mytvb.core.ui.focus.VideoCardFocusHelper
 import com.mytvb.core.ui.video.VideoCardViews
 import com.mytvb.core.ui.video.VideoLightCardFactory
 import com.mytvb.ui.dialog.VideoCardMenuDialog
-import java.util.concurrent.atomic.AtomicInteger
 
 class HistoryVideoAdapter(
     private val onItemClick: (HistoryVideoModel) -> Unit,
@@ -33,8 +32,6 @@ class HistoryVideoAdapter(
     private val onItemDisliked: ((HistoryVideoModel) -> Unit)? = null,
     private val onUpDisliked: ((String) -> Unit)? = null
 ) : BaseVideoAdapter<HistoryVideoModel, HistoryVideoAdapter.ViewHolder>() {
-
-    private val contentViewType = nextViewType.getAndIncrement()
 
     init {
         setHasStableIds(true)
@@ -58,7 +55,7 @@ class HistoryVideoAdapter(
 
     override fun areContentsSame(old: HistoryVideoModel, new: HistoryVideoModel): Boolean = old == new
 
-    override fun getContentItemViewType(position: Int): Int = contentViewType
+    override fun getContentItemViewType(position: Int): Int = VIEW_TYPE_CONTENT
 
     override fun setData(
         newItems: List<HistoryVideoModel>,
@@ -85,6 +82,10 @@ class HistoryVideoAdapter(
     }
 
     override fun onBindContentViewHolder(holder: ViewHolder, position: Int) {
+        // 第一时间挂上当前 Adapter：共享池 holder 可能由别的实例创建（旧页面已销毁），
+        // 监听器统一经 boundAdapter 转发，杜绝旧闭包滞留/回调串台
+        holder.boundAdapter = this
+        installEdgeNavigation(holder)
         val item = getItem(position) ?: return
         // touch mode（触摸设备）下不给锚点位视觉状态：focusedPosition 会被 click 记录，
         // 返回后数据刷新 rebind 时按它恢复 selected 会重现孤儿灰底（cf6ac562 补漏）
@@ -97,23 +98,101 @@ class HistoryVideoAdapter(
     }
 
     override fun onViewRecycled(holder: ViewHolder) {
-        applyFocusState(holder.itemView, false)
+        applyFocusedState(holder.itemView, false)
         super.onViewRecycled(holder)
+        holder.boundAdapter = null
     }
 
-    private fun applyFocusState(view: View?, focused: Boolean) {
+    // ===== 事件分发：ViewHolder 不持有创建者闭包，交互经 boundAdapter 转发到当前实例 =====
+
+    /**
+     * bind 期接线边缘导航。bindSidebarExit 对 null 回调有专属兜底语义（左边缘环绕
+     * 侧栏/右边缘吞键），恒非空桥接 lambda 会改变行为，必须按当前 Adapter 的实际
+     * 字段（保持 null）每次 bind 重装（setOnKeyListener 幂等覆盖）。
+     */
+    internal fun installEdgeNavigation(holder: ViewHolder) {
+        VideoCardFocusHelper.bindSidebarExit(
+            view = holder.itemView,
+            onTopEdgeUp = onTopEdgeUp,
+            onLeftEdge = onLeftEdge,
+            onRightEdge = onRightEdge,
+            handleListDpadDown = false,
+            chainedListener = holder.keyListener
+        )
+    }
+
+    /** 卡片点击：position 有效时记录焦点锚点（局部刷新旧锚点），onItemClick 无条件分发。 */
+    internal fun dispatchItemClicked(holder: ViewHolder, item: HistoryVideoModel?) {
+        val position = holder.bindingAdapterPosition
+        if (position != RecyclerView.NO_POSITION) {
+            onItemFocused?.invoke(position)
+            updateFocusedAnchor(holder.itemView, position)
+            // 不在 click 里手动 applyFocusState(true)：触摸设备卡片无真焦点，
+            // selected 设上后没有失焦回调可清，进播放返回后灰底永久残留
+            // （22eb28fb 去掉 focusableInTouchMode 后暴露）。遥控 OK 点击时
+            // 焦点本就在卡片上，OnFocusChangeListener 已做同样的高亮。
+            onItemFocusedWithView?.invoke(holder.itemView, position)
+        }
+        item?.let(onItemClick)
+    }
+
+    internal fun dispatchItemFocused(position: Int) {
+        onItemFocused?.invoke(position)
+    }
+
+    internal fun dispatchItemFocusedWithView(view: View, position: Int) {
+        onItemFocusedWithView?.invoke(view, position)
+    }
+
+    /** 记录焦点锚点：更新 focusedPosition，空闲后局部刷新旧锚点。 */
+    internal fun updateFocusedAnchor(anchor: View, position: Int) {
+        val previous = focusedPosition
+        focusedPosition = position
+        if (previous != RecyclerView.NO_POSITION && previous != position) {
+            anchor.post {
+                if (previous != RecyclerView.NO_POSITION && previous < itemCount) {
+                    notifyItemChanged(previous)
+                }
+            }
+        }
+    }
+
+    internal fun applyFocusedState(view: View?, focused: Boolean) {
         view ?: return
         view.isSelected = focused
         view.findViewById<View>(R.id.textView)?.isSelected = focused
     }
 
-    inner class ViewHolder(
+    internal fun dispatchDpad(view: View, keyCode: Int, event: KeyEvent): Boolean {
+        return onItemDpad?.invoke(view, keyCode, event) == true
+    }
+
+    internal fun dispatchDislikedItem(item: HistoryVideoModel) {
+        onItemDisliked?.invoke(item)
+    }
+
+    internal fun dispatchBlockedUp(upName: String) {
+        onUpDisliked?.invoke(upName)
+    }
+
+    internal fun dispatchHistoryRecordDeleted(item: HistoryVideoModel) {
+        onHistoryRecordDeleted?.invoke(item)
+    }
+
+    class ViewHolder(
         private val views: VideoCardViews
     ) : BaseVideoViewHolder(views.root) {
 
+        /**
+         * 当前绑定的 Adapter：onBindContentViewHolder 开头刷新为持有者实例，
+         * onViewRecycled 清空。ViewHolder 改为静态嵌套类且不捕获创建者闭包，
+         * 旧实例销毁后不会经 holder 泄漏。
+         */
+        internal var boundAdapter: HistoryVideoAdapter? = null
+
         private var currentItem: HistoryVideoModel? = null
 
-        private val keyListener = View.OnKeyListener { view, keyCode, event ->
+        internal val keyListener = View.OnKeyListener { view, keyCode, event ->
             if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
                 when (event.action) {
                     KeyEvent.ACTION_DOWN -> {
@@ -127,7 +206,7 @@ class HistoryVideoAdapter(
                 }
                 false
             } else {
-                onItemDpad?.invoke(view, keyCode, event) == true
+                boundAdapter?.dispatchDpad(view, keyCode, event) == true
             }
         }
 
@@ -138,10 +217,10 @@ class HistoryVideoAdapter(
             VideoCardMenuDialog(
                 context = itemView.context,
                 video = video,
-                onDislikeVideo = { onItemDisliked?.invoke(item) },
-                onDislikeUp = { upName -> onUpDisliked?.invoke(upName) },
+                onDislikeVideo = { boundAdapter?.dispatchDislikedItem(item) },
+                onDislikeUp = { upName -> boundAdapter?.dispatchBlockedUp(upName) },
                 onHistoryRecordDeleted = {
-                    onHistoryRecordDeleted?.invoke(item)
+                    boundAdapter?.dispatchHistoryRecordDeleted(item)
                 }
             ).show()
         }
@@ -154,21 +233,7 @@ class HistoryVideoAdapter(
                     longPressTriggered = false
                     return@setOnClickListener
                 }
-                val position = bindingAdapterPosition
-                if (position != RecyclerView.NO_POSITION) {
-                    onItemFocused?.invoke(position)
-                    val previous = focusedPosition
-                    focusedPosition = position
-                    if (previous != RecyclerView.NO_POSITION && previous != position) {
-                        notifyItemChangedWhenIdle(views.root, previous)
-                    }
-                    // 不在 click 里手动 applyFocusState(true)：触摸设备卡片无真焦点，
-                    // selected 设上后没有失焦回调可清，进播放返回后灰底永久残留
-                    // （22eb28fb 去掉 focusableInTouchMode 后暴露）。遥控 OK 点击时
-                    // 焦点本就在卡片上，OnFocusChangeListener 已做同样的高亮。
-                    onItemFocusedWithView?.invoke(views.root, position)
-                }
-                currentItem?.let(onItemClick)
+                boundAdapter?.dispatchItemClicked(this, currentItem)
             }
             @SuppressLint("ClickableViewAccessibility")
             views.root.setOnTouchListener { _, event ->
@@ -183,27 +248,18 @@ class HistoryVideoAdapter(
                 if (position == RecyclerView.NO_POSITION) {
                     return@setOnFocusChangeListener
                 }
+                val adapter = boundAdapter ?: return@setOnFocusChangeListener
                 if (hasFocus) {
-                    onItemFocused?.invoke(position)
-                    val previous = focusedPosition
-                    focusedPosition = position
-                    if (previous != RecyclerView.NO_POSITION && previous != position) {
-                        notifyItemChangedWhenIdle(view, previous)
-                    }
-                    applyFocusState(view, true)
-                    onItemFocusedWithView?.invoke(view, position)
+                    adapter.dispatchItemFocused(position)
+                    adapter.updateFocusedAnchor(view, position)
+                    adapter.applyFocusedState(view, true)
+                    adapter.dispatchItemFocusedWithView(view, position)
                 } else {
-                    applyFocusState(views.root, false)
+                    adapter.applyFocusedState(views.root, false)
                 }
             }
-            VideoCardFocusHelper.bindSidebarExit(
-                view = views.root,
-                onTopEdgeUp = onTopEdgeUp,
-                onLeftEdge = onLeftEdge,
-                onRightEdge = onRightEdge,
-                handleListDpadDown = false,
-                chainedListener = keyListener
-            )
+            // 边缘导航在 bind 期由 HistoryVideoAdapter.installEdgeNavigation 按当前实例接线
+            // （bindSidebarExit 的 null 回调有专属兜底语义，不能在此一次性装桥接 lambda）
             views.textLayer.setOwner(ownerText = "", showAvatar = false, show = false)
             views.textLayer.clearHistoryTrailing()
             views.coverMetaOverlay.bind(
@@ -283,18 +339,14 @@ class HistoryVideoAdapter(
             )
         }
 
-        private fun notifyItemChangedWhenIdle(anchor: View, position: Int) {
-            anchor.post {
-                if (position != RecyclerView.NO_POSITION && position < itemCount) {
-                    notifyItemChanged(position)
-                }
-            }
-        }
-
     }
 
     private companion object {
-        private val nextViewType = AtomicInteger(0x580100)
+        /**
+         * 固定 viewType：历史页列表挂 sharedVideoPool，与其他历史/收藏等实例共享桶。
+         * 旧实现按实例自增 viewType，桶永不命中（跨页零复用 + 孤儿桶泄漏）。
+         */
+        private const val VIEW_TYPE_CONTENT = 0x580100
 
         fun watchedProgress(rawProgress: Long, duration: Long): Long {
             if (duration <= 0L) return 0L
