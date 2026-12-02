@@ -347,6 +347,7 @@ dependencies {
     implementation("com.google.zxing:core:3.5.2")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     // 纯 JVM 单测中 stub Context 等含 final 方法的 Android 类（mockable jar 无法被子类覆写）
     testImplementation("org.mockito:mockito-core:5.14.2")
     // 纯 JVM 单测用真 org.json（android.jar 里的 org.json 是抛异常的 stub）

@@ -67,6 +67,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        if (PlaybackSessionCoordinator.stopForTaskRemovedIfRequested()) {
+            stopSelf()
+            return
+        }
         // 用户从最近任务划掉 App：仍在播放则继续（后台播放语义），否则退出。
         val playing = PlaybackSessionCoordinator.currentSession()?.player?.isPlaying == true
         if (playing) super.onTaskRemoved(rootIntent) else stopSelf()

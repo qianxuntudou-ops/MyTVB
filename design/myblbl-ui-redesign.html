@@ -1,0 +1,1066 @@
+<style>
+/* ================================================================
+   MyTVB UI 重设计 v2 · Material 3 Expressive 完全重构
+   ------------------------------------------------------------
+   · 色彩：M3 角色体系。primary 紫 #bb86fc（用户拍板保留）/ 白主题粉。
+     surface 六档按 M3E dark tone 结构（页面最暗，容器渐亮）。
+   · 形状：同屏 2-3 阶——卡片 large 16 / 面板·弹窗 xl 28 / 控件 full。
+   · 组件：M3 rail active-indicator、M3E connected button group、
+     M3E floating toolbar、直线进度条（用户拍板不用 wavy）、switch/chip 真 M3 形态。
+   · 动效：TV 压缩口径——焦点 110ms 强 ease-out 可打断、按下 0.97、
+     失焦 80ms；spatial 轻过冲、effects 不过冲。
+   · 安全区：四边 5%（1080p ≈ 54px）。
+   ================================================================ */
+#mytvb-design {
+  /* dark scheme · primary=tone80 紫 */
+  --surface:#111113; --sc-low:#1b1b1f; --sc:#202024; --sc-high:#2a2a2f; --sc-highest:#333338;
+  --on-surface:#e6e3ea; --on-surface-var:#cac4d0;
+  --outline:#938f99; --outline-var:#49454f;
+  --primary:#bb86fc; --on-primary:#21005d; --primary-c:#4a248f; --on-primary-c:#eadcff;
+  --secondary:#cbc2db; --secondary-c:#464058; --on-secondary-c:#e8def8;
+  --scrim:rgba(0,0,0,.6);
+  --toolbar:rgba(42,42,47,.94);
+  --clock-bg:rgba(255,255,255,.14);
+  --clock-border:rgba(255,255,255,.26);
+  --glow:rgba(187,134,252,.30);
+  --likes:#e8762a; --likes-bg:rgba(232,118,42,.16);   /* 「N万点赞」橙标（官方形态） */
+  --ease-out:cubic-bezier(.05,.7,.1,1); /* emphasized-decelerate */
+  font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  color:var(--on-surface);
+}
+#mytvb-design.light {
+  /* light scheme · primary 粉（白主题品牌色） */
+  --surface:#fdf8fb; --sc-low:#f5eef3; --sc:#efe7ee; --sc-high:#e9dfe8; --sc-highest:#e3d8e2;
+  --on-surface:#1c1a1f; --on-surface-var:#3a3542;
+  --outline:#79747e; --outline-var:#cac4d0;
+  --primary:#c31756; --on-primary:#ffffff; --primary-c:#ffd9e6; --on-primary-c:#3e0020;
+  --secondary:#745863; --secondary-c:#f3dde6; --on-secondary-c:#4a2136;
+  --scrim:rgba(0,0,0,.45);
+  --toolbar:rgba(238,231,240,.96);
+  --clock-bg:rgba(0,0,0,.07);
+  --clock-border:rgba(0,0,0,.16);
+  --glow:rgba(195,23,86,.28);
+  --likes:#a34d00; --likes-bg:rgba(163,77,0,.12);   /* 白主题点赞橙标加深，保对比 */
+}
+/* ---- 宿主隔离壳：稿子以 fragment 形态跑在预览 iframe 里，必须自钉排版基线，
+        防宿主全局样式渗透（UP 名叠印就是被渗透改了行高所致；独立打开无此问题） ---- */
+#mytvb-design, #mytvb-design *, #mytvb-design *::before, #mytvb-design *::after { box-sizing:border-box }
+#mytvb-design div, #mytvb-design span { line-height:1.35 !important; margin-block:0 }   /* !important 反杀宿主渗透（叠印根因） */
+#mytvb-design .card { display:block; padding:0; border:none; box-shadow:none;
+  background:transparent; color:inherit }   /* color 必须显式回收：宿主 .card 自带 color 会穿透未设色的标题 */
+/* ---- chrome 工具条 ---- */
+#mytvb-design .chrome {
+  display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+  padding:10px 14px; background:var(--sc); border-bottom:1px solid var(--outline-var);
+}
+#mytvb-design .chrome button {
+  border:1px solid var(--outline); background:transparent; color:var(--on-surface);
+  padding:6px 16px; border-radius:999px; cursor:pointer; font-size:14px;
+  transition:background 120ms var(--ease-out), border-color 120ms var(--ease-out);
+}
+#mytvb-design .chrome button.on { background:var(--secondary-c); color:var(--on-secondary-c); border-color:transparent }
+#mytvb-design .chrome .gap { flex:1 }
+#mytvb-design .chrome .hint { font-size:12px; color:var(--on-surface-var) }
+/* ---- 画布 ---- */
+#mytvb-design .stage-wrap { background:var(--surface); overflow:hidden }
+#mytvb-design .stage {
+  width:1920px; height:1080px; background:var(--surface); position:relative;
+  transform-origin:top left; display:none;
+}
+#mytvb-design .stage.on { display:block }
+/* ---- 焦点系统：tv-material 三件套 + M3 状态层（TV 压缩口径） ----
+   时长不对称（M3 规范）：聚焦 110ms / 失焦复位 80ms / 按下确认 130ms；
+   focused = 3px primary 描边 + glow + 10% onSurface 状态层（::after 叠加） */
+#mytvb-design .f {
+  cursor:pointer; outline:none; border-radius:16px; position:relative;
+  transition:transform 80ms cubic-bezier(.2,0,0,1), box-shadow 80ms var(--ease-out),
+             background-color 80ms var(--ease-out);
+}
+#mytvb-design .f::after {  /* M3 状态层：内容色 10% 叠加，盖在内容之上 */
+  content:""; position:absolute; inset:0; border-radius:inherit;
+  background:var(--on-surface); opacity:0; pointer-events:none;
+  transition:opacity 80ms var(--ease-out);
+}
+#mytvb-design .f:focus-visible, #mytvb-design .f.focused {
+  transform:scale(1.05); z-index:5;
+  box-shadow:0 0 0 3px var(--primary), 0 8px 26px 4px var(--glow);
+  transition-duration:110ms;
+}
+#mytvb-design .f:focus-visible::after, #mytvb-design .f.focused::after {
+  opacity:.10; transition-duration:110ms;
+}
+#mytvb-design .f.pressed { transform:scale(0.97); transition-duration:130ms }
+/* ---- 字阶（M3E 挑档，TV 尺度） ---- */
+#mytvb-design .d56 { font-size:56px; font-weight:600 }              /* display · 英雄区 */
+#mytvb-design .h40 { font-size:40px; font-weight:600 }              /* headline · 页题 */
+#mytvb-design .t32 { font-size:32px; font-weight:500 }              /* title-large */
+#mytvb-design .b28 { font-size:28px; font-weight:400 }              /* body-large */
+#mytvb-design .l24 { font-size:24px; font-weight:400 }              /* body-medium */
+#mytvb-design .l20 { font-size:20px; font-weight:500 }              /* label-large */
+#mytvb-design .l18 { font-size:18px; font-weight:500 }              /* label-medium */
+#mytvb-design .var { color:var(--on-surface-var) }
+/* ============ 通用：窄 rail 侧栏（对齐官方截图：图标+小字，选中变 primary 色） ============ */
+#mytvb-design .rail {
+  width:96px; flex:none; display:flex; flex-direction:column; align-items:center;
+  gap:4px; padding:22px 0 18px;
+}
+#mytvb-design .rail-item {
+  width:84px; padding:8px 0 6px; display:flex; flex-direction:column; align-items:center; gap:4px;
+  border-radius:12px; color:var(--on-surface-var);
+  transition:color 120ms var(--ease-out);
+}
+#mytvb-design .rail-item svg { width:30px; height:30px }
+#mytvb-design .rail-item .lb { font-size:16px; font-weight:500 }
+#mytvb-design .rail-item.active { color:var(--primary) }
+#mytvb-design .rail-flex { flex:1 }
+#mytvb-design .rail-bottom { display:flex; flex-direction:column; align-items:center; gap:4px }
+#mytvb-design .avatar {
+  width:64px; height:64px; border-radius:999px; background:var(--sc-high);
+  display:flex; align-items:center; justify-content:center; overflow:hidden;
+}
+/* ============ 首页 ============ */
+#mytvb-design .home { display:flex; height:100% }
+#mytvb-design .main { flex:1; display:flex; flex-direction:column; min-width:0; padding:34px 54px 40px 10px }
+#mytvb-design .topbar { display:flex; align-items:center; gap:18px; height:96px }
+#mytvb-design .tabs { display:flex; gap:8px; height:76px; align-items:center }
+/* M3 Secondary tabs（同 myMusic 的 SecondaryScrollableTabRow）：选中 = secondaryContainer
+   胶囊底 + onSecondaryContainer 内容；焦点三件套叠加在外（selected 与 focused 分层可叠加） */
+#mytvb-design .tab {
+  height:64px; padding:0 32px; border-radius:999px; display:flex; align-items:center;
+  color:var(--on-surface-var); font-size:30px; font-weight:500;
+  transition:background-color 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+#mytvb-design .tab.active { background:var(--secondary-c); color:var(--on-secondary-c) }
+#mytvb-design .topbar .spring { flex:1 }
+#mytvb-design .icon-btn {
+  width:64px; height:64px; border-radius:999px; display:flex; align-items:center; justify-content:center;
+  background:var(--sc); color:var(--on-surface-var);
+}
+#mytvb-design .icon-btn svg { width:28px; height:28px }
+#mytvb-design .clock {
+  padding:12px 28px; border-radius:999px; font-size:26px; font-weight:500;
+  background:var(--clock-bg); border:2px solid var(--clock-border); color:var(--on-surface);
+}
+#mytvb-design .section-t { font-size:28px; font-weight:600; margin:22px 0 14px; color:var(--on-surface) }
+/* 继续观看 · wide 卡横排 */
+#mytvb-design .continue { display:flex; gap:22px }
+#mytvb-design .wide-card {
+  flex:1; display:flex; gap:0; background:var(--sc-low); border-radius:16px; overflow:hidden;
+}
+#mytvb-design .wide-card .cov {
+  position:relative; width:44%; aspect-ratio:16/9; flex:none;
+  background:linear-gradient(135deg,#31323e,#1a1b22);
+}
+#mytvb-design.light .wide-card .cov { background:linear-gradient(135deg,#cdd3e2,#eceff5) }
+#mytvb-design .wide-card .prog { position:absolute; left:0; right:0; bottom:0; height:6px; background:rgba(255,255,255,.28) }
+#mytvb-design .wide-card .prog i { position:absolute; inset:0 auto 0 0; background:var(--primary) }
+#mytvb-design .wide-card .info { padding:18px 20px; min-width:0 }
+#mytvb-design .wide-card .info .tt { font-size:25px; font-weight:500; line-height:1.3;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+#mytvb-design .wide-card .info .mt { font-size:19px; color:var(--on-surface-var); margin-top:8px }
+/* 卡片网格 */
+#mytvb-design .grid { display:grid; grid-template-columns:repeat(var(--cols,4),1fr); gap:30px 24px; align-content:start }
+/* 官方形态：封面即卡片，无容器底，信息直排页面底 */
+#mytvb-design .card { border-radius:8px }
+#mytvb-design .cover { position:relative; width:100%; aspect-ratio:16/9; border-radius:8px; overflow:hidden; background:linear-gradient(135deg,#31323e,#1a1b22) }
+#mytvb-design.light .cover { background:linear-gradient(135deg,#cdd3e2,#eceff5) }
+#mytvb-design .cover .scrim { position:absolute; inset:auto 0 0 0; height:64px;
+  background:linear-gradient(to top, rgba(0,0,0,.7), transparent) }
+#mytvb-design .cover .meta { position:absolute; left:14px; bottom:10px; display:flex; gap:16px; color:#fff; font-size:19px; align-items:center }
+#mytvb-design .cover .meta span { display:flex; gap:6px; align-items:center }
+#mytvb-design .cover .meta svg { width:20px; height:20px }
+#mytvb-design .cover .dur { position:absolute; right:14px; bottom:10px; color:#fff;
+  font-size:19px; font-weight:400 }   /* 与左侧播放/弹幕同风格：裸白字，靠 scrim 保证可读 */
+#mytvb-design .cover .badge { position:absolute; left:0; top:0; background:var(--primary); color:#fff;
+  font-size:17px; font-weight:500; padding:4px 12px; border-radius:8px 0 8px 0 }
+#mytvb-design .cover .badge-r { position:absolute; right:0; top:0; font-size:17px; font-weight:500;
+  padding:4px 12px; color:#fff }
+#mytvb-design .cover .badge-r.coop { background:#fb7299; border-radius:0 8px 0 8px }        /* 合作 · 粉 */
+#mytvb-design .cover .badge-r.charge { background:#ff9f43; border-radius:0 8px 0 8px }      /* 充电专属 · 橙 */
+#mytvb-design .cover .art { position:absolute; inset:0; width:100%; height:100% }
+#mytvb-design .card .ct { font-size:25px; font-weight:500; padding:12px 2px 0; line-height:1.35;
+  height:80px;   /* 固定两行高度：单行标题也占两行，UP 行网格对齐（官方同款） */
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+#mytvb-design .card .cm { font-size:19px; color:var(--on-surface); padding:6px 2px 0;
+  display:flex; align-items:center; gap:8px }   /* UP 名 = 主信息实色；日期/图标仍走辅文档 */
+#mytvb-design .card .cm .likes { color:var(--likes); font-weight:500; background:var(--likes-bg);
+  padding:3px 12px; border-radius:8px; flex:none }   /* 官方「N万点赞」橙标带暗橙底板 */
+#mytvb-design .card .cm .up-ic { width:26px; height:26px; border-radius:999px; background:var(--sc-high);
+  flex:none; display:flex; align-items:center; justify-content:center; color:var(--on-surface-var) }
+#mytvb-design .card .cm .up-ic svg { width:16px; height:16px }
+#mytvb-design .card .cm .date { margin-left:auto; flex:none; color:var(--on-surface-var) }
+/* ============ 详情页 ============ */
+#mytvb-design .detail { height:100%; display:flex; flex-direction:column; padding:44px 54px 0 }
+#mytvb-design .d-hero { display:flex; gap:44px }
+#mytvb-design .d-cover {
+  position:relative; width:29%; aspect-ratio:16/9; border-radius:16px; flex:none;
+  background:linear-gradient(135deg,#31323e,#1a1b22);
+}
+#mytvb-design.light .d-cover { background:linear-gradient(135deg,#cdd3e2,#eceff5) }
+#mytvb-design .d-play {
+  position:absolute; inset:0; margin:auto; width:112px; height:112px; border-radius:999px;
+  background:var(--primary); display:flex; align-items:center; justify-content:center;
+  box-shadow:0 8px 30px var(--glow);
+}
+#mytvb-design .d-play svg { width:46px; height:46px; fill:var(--on-primary) }
+#mytvb-design .d-side { flex:1; min-width:0; display:flex; flex-direction:column; gap:16px }
+/* UP 区：合作视频多 UP 自适应——flex 1 0 420px：1~2 人平分撑开，≥3 人禁收缩溢出 → TV 左右键横滑 */
+#mytvb-design .d-ups { display:flex; gap:24px; overflow:hidden }
+#mytvb-design .d-up { flex:1 0 420px; min-width:0; display:flex; align-items:center; gap:16px }
+#mytvb-design .d-up .avatar { width:60px; height:60px; flex:none }
+#mytvb-design .d-up .nm { font-size:32px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#mytvb-design .d-up .fd { font-size:24px; color:var(--on-surface-var); margin-top:2px }
+#mytvb-design .d-follow {
+  margin-left:auto; height:56px; padding:0 30px; border-radius:999px; flex:none;   /* M3 chip 形态关注钮 */
+  background:var(--primary); color:var(--on-primary); font-size:22px; font-weight:500;
+  display:flex; gap:8px; align-items:center;
+}
+#mytvb-design .d-follow svg { width:26px; height:26px }
+#mytvb-design .d-title { font-size:42px; font-weight:600; line-height:1.25 }
+#mytvb-design .d-stats { display:flex; gap:36px; font-size:24px; color:var(--on-surface-var); align-items:center }
+#mytvb-design .d-stats span { display:flex; gap:8px; align-items:center }
+#mytvb-design .d-stats svg { width:26px; height:26px }
+/* M3E connected button group · 三连 */
+#mytvb-design .btn-group { display:flex; border-radius:999px; overflow:hidden; width:max-content;
+  border:1px solid var(--outline) }
+#mytvb-design .btn-group .seg {
+  height:76px; padding:0 34px; display:flex; gap:10px; align-items:center; justify-content:center;
+  font-size:22px; background:var(--sc-low); color:var(--on-surface);
+  border-right:1px solid var(--outline);
+}
+#mytvb-design .btn-group .seg:last-child { border-right:none }
+#mytvb-design .btn-group .seg svg { width:26px; height:26px }
+#mytvb-design .btn-group .seg.on { background:var(--primary-c); color:var(--on-primary-c) }
+/* chips */
+#mytvb-design .chips { display:flex; gap:12px }
+#mytvb-design .chip {
+  height:48px; padding:0 24px; border-radius:999px; display:flex; align-items:center; gap:8px;
+  font-size:20px; background:var(--sc); color:var(--on-surface-var); border:1px solid var(--outline);
+}
+#mytvb-design .chip svg { width:20px; height:20px }
+#mytvb-design .chip.active { background:var(--secondary-c); color:var(--on-secondary-c); border-color:transparent }
+/* tabs */
+#mytvb-design .d-tabs { display:flex; gap:8px; margin:30px 0 4px }
+#mytvb-design .d-tab {
+  height:60px; padding:0 32px; border-radius:999px; display:flex; align-items:center;
+  font-size:26px; color:var(--on-surface-var);
+}
+#mytvb-design .d-tab.active { background:var(--secondary-c); color:var(--on-secondary-c) }
+/* ============ 设置页 ============ */
+#mytvb-design .settings { height:100%; display:flex }
+#mytvb-design .s-main { flex:1; padding:44px 54px 40px 10px; min-width:0 }
+#mytvb-design .s-list { overflow:hidden }
+#mytvb-design .s-group { background:var(--sc-low); border-radius:16px; overflow:hidden }
+#mytvb-design .s-row {
+  display:flex; align-items:center; gap:18px; padding:0 30px; height:108px;
+  border-bottom:1px solid var(--outline-var);
+}
+#mytvb-design .s-row:last-child { border-bottom:none }
+#mytvb-design .s-row .ri-ic { width:40px; height:40px; color:var(--on-surface-var); flex:none }
+#mytvb-design .s-row .rt { font-size:27px; font-weight:500 }
+#mytvb-design .s-row .rd { font-size:20px; color:var(--on-surface-var); margin-top:2px }
+#mytvb-design .s-row .right { margin-left:auto; display:flex; align-items:center; gap:14px }
+#mytvb-design .s-row .arrow { width:28px; height:28px; color:var(--on-surface-var) }
+/* M3 switch：轨 52×32 · 把手 24 */
+#mytvb-design .m3-sw { width:64px; height:40px; border-radius:999px; background:var(--sc-high);
+  position:relative; flex:none; transition:background-color 150ms var(--ease-out) }
+#mytvb-design .m3-sw::after {
+  content:""; position:absolute; top:8px; left:8px; width:24px; height:24px; border-radius:999px;
+  background:var(--outline); transition:all 150ms var(--ease-out);
+}
+#mytvb-design .m3-sw.on { background:var(--primary) }
+#mytvb-design .m3-sw.on::after { left:32px; width:24px; background:var(--on-primary) }
+#mytvb-design .val-chip { font-size:21px; color:var(--on-secondary-c); background:var(--secondary-c);
+  border-radius:999px; padding:8px 22px; font-weight:500 }
+/* ============ 播放器 ============ */
+#mytvb-design .player { height:100%; position:relative; background:#0a0b0f; overflow:hidden }
+#mytvb-design .danmaku { position:absolute; inset:0; overflow:hidden; pointer-events:none }
+#mytvb-design .danmaku span { position:absolute; white-space:nowrap; font-size:30px; color:#fff;
+  text-shadow:0 0 4px rgba(0,0,0,.85); opacity:.92 }
+/* 顶栏（渐隐） */
+#mytvb-design .p-top { position:absolute; top:0; left:0; right:0; height:130px;
+  display:flex; align-items:center; gap:22px; padding:0 54px;
+  background:linear-gradient(to bottom, rgba(0,0,0,.72), transparent); color:#fff }
+#mytvb-design .p-top .icon-btn { background:rgba(255,255,255,.14); color:#fff }
+#mytvb-design .p-top .clock { background:rgba(255,255,255,.16); color:#fff }
+/* M3E floating toolbar · 控制浮条 */
+#mytvb-design .p-toolbar {
+  position:absolute; left:50%; transform:translateX(-50%); bottom:150px;
+  display:flex; gap:6px; padding:10px 14px; border-radius:999px;
+  background:var(--toolbar); border:1px solid var(--outline-var);
+  box-shadow:0 10px 40px rgba(0,0,0,.45);
+}
+#mytvb-design .p-btn {
+  min-width:104px; height:80px; border-radius:999px; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:2px; font-size:17px; color:var(--on-surface-var);
+}
+#mytvb-design .p-btn svg { width:32px; height:32px }
+#mytvb-design .p-btn.primary { background:var(--primary); color:var(--on-primary) }
+/* 直线进度条（用户拍板：不用 wavy） */
+#mytvb-design .p-progress { position:absolute; left:54px; right:54px; bottom:64px; height:8px;
+  border-radius:999px; background:rgba(255,255,255,.24) }
+#mytvb-design .p-progress .played { position:absolute; inset:0 auto 0 0; width:38%;
+  background:var(--primary); border-radius:999px }
+#mytvb-design .p-progress .knob { position:absolute; left:38%; top:50%; transform:translate(-50%,-50%);
+  width:22px; height:22px; border-radius:999px; background:var(--primary) }
+#mytvb-design .p-time { position:absolute; right:54px; bottom:94px; font-size:22px; color:rgba(255,255,255,.85) }
+#mytvb-design .p-time b { color:#fff; font-weight:500 }
+/* ============ 播放器浮层面板（选集 / 设置 / 评论）============ */
+#mytvb-design .p-panel { position:absolute; top:0; right:0; bottom:0; width:42%;
+  background:var(--sc); border-left:1px solid var(--outline-var); display:flex; flex-direction:column }
+#mytvb-design .p-ph { height:104px; flex:none; display:flex; align-items:center; gap:20px; padding:0 36px;
+  border-bottom:1px solid var(--outline-var) }
+#mytvb-design .p-ph .pt { font-size:32px; font-weight:600 }
+#mytvb-design .p-ph .icon-btn { margin-left:auto }
+/* 选集：季度行 + 集卡网格，正在播 = primaryContainer */
+#mytvb-design .ep-season { display:flex; gap:10px; padding:24px 36px 6px; flex-wrap:wrap }
+#mytvb-design .ep-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; padding:20px 36px; align-content:start }
+#mytvb-design .ep-card { background:var(--sc-low); border-radius:12px; padding:16px 18px; min-width:0 }
+#mytvb-design .ep-card .no { font-size:20px; color:var(--on-surface-var); font-weight:500 }
+#mytvb-design .ep-card .et { font-size:21px; font-weight:500; line-height:1.3; margin-top:6px; height:56px;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+#mytvb-design .ep-card.cur { background:var(--primary-c); border:1px solid var(--primary) }
+#mytvb-design .ep-card.cur .no { color:var(--on-primary-c) }
+/* 播放器设置：右侧列表（行内二级推入，不弹窗） */
+#mytvb-design .set-row { display:flex; align-items:center; gap:18px; padding:0 36px; height:96px;
+  border-bottom:1px solid var(--outline-var) }
+#mytvb-design .set-row svg { width:32px; height:32px; color:var(--on-surface-var); flex:none }
+#mytvb-design .set-row .st { font-size:26px; font-weight:500 }
+#mytvb-design .set-row .right { margin-left:auto; display:flex; align-items:center; gap:14px }
+#mytvb-design .set-row .arrow { width:26px; height:26px; color:var(--on-surface-var) }
+/* 评论：排序行 + 评论项（UP 标记 / 两行内容 / 点赞回复） */
+#mytvb-design .cm-sort { display:flex; gap:10px; padding:20px 36px 8px }
+#mytvb-design .cm-list { flex:1; overflow:hidden; padding:6px 36px 0 }
+#mytvb-design .cm-item { display:flex; gap:18px; padding:20px 0; border-bottom:1px solid var(--outline-var) }
+#mytvb-design .cm-item .avatar { width:52px; height:52px; flex:none }
+#mytvb-design .cm-item .cb { flex:1; min-width:0 }
+#mytvb-design .cm-item .ch { display:flex; align-items:center; gap:12px; font-size:20px; color:var(--on-surface-var) }
+#mytvb-design .cm-item .ch .cn { color:var(--on-surface); font-weight:500 }
+#mytvb-design .cm-item .ch .upb { font-size:15px; font-weight:600; color:var(--on-primary-c);
+  background:var(--primary-c); border-radius:4px; padding:2px 10px }   /* UP 回复徽标 */
+#mytvb-design .cm-item .avatar b { font-size:22px; font-weight:500; color:var(--on-surface-var) }
+#mytvb-design .cm-item .ct { font-size:24px; line-height:1.45; margin-top:8px;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+/* 图片评论：内容下方缩略图行（TV 点开 → 大图查看器） */
+#mytvb-design .cm-imgs { display:flex; gap:12px; margin-top:12px }
+#mytvb-design .cm-imgs .im { width:208px; aspect-ratio:16/9; border-radius:12px; overflow:hidden;
+  position:relative; background:var(--sc-high) }
+#mytvb-design .cm-imgs .im svg { width:100%; height:100%; position:absolute; inset:0 }
+#mytvb-design .cm-item .cf { display:flex; gap:28px; margin-top:10px; font-size:19px; color:var(--on-surface-var) }
+#mytvb-design .cm-item .cf span { display:flex; gap:6px; align-items:center }
+#mytvb-design .cm-item .cf svg { width:20px; height:20px }
+/* ============ 搜索页 ============ */
+#mytvb-design .srch { height:100%; display:flex; flex-direction:column; padding:44px 54px 40px }
+#mytvb-design .s-field { height:88px; border-radius:999px; background:var(--sc); border:2px solid var(--outline);
+  display:flex; align-items:center; gap:18px; padding:0 34px }
+#mytvb-design .s-field > svg { width:34px; height:34px; color:var(--on-surface-var) }
+#mytvb-design .s-field .q { font-size:30px; font-weight:500 }
+#mytvb-design .s-field .caret { width:3px; height:40px; background:var(--primary); border-radius:2px;
+  animation:mb-caret 1.1s steps(1) infinite }
+@keyframes mb-caret { 50% { opacity:0 } }
+#mytvb-design .s-body { flex:1; display:flex; gap:40px; margin-top:30px; min-height:0 }
+/* T9 九宫格键盘（遥控器输入主力） */
+#mytvb-design .kbd { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; width:600px; flex:none; align-content:start }
+#mytvb-design .key { height:92px; border-radius:14px; background:var(--sc); border:1px solid var(--outline);
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px }
+#mytvb-design .key b { font-size:32px; font-weight:500 }
+#mytvb-design .key i { font-size:15px; font-style:normal; color:var(--on-surface-var); letter-spacing:2px }
+/* 联想词 + 热门搜索 */
+#mytvb-design .s-col { flex:1; min-width:0; display:flex; flex-direction:column; gap:12px }
+#mytvb-design .sug-row { height:76px; border-radius:16px; display:flex; align-items:center; gap:18px; padding:0 26px }
+#mytvb-design .sug-row > svg { width:26px; height:26px; color:var(--on-surface-var); flex:none }
+#mytvb-design .sug-row .st { font-size:27px }
+#mytvb-design .sug-row .sn { margin-left:auto; font-size:19px; color:var(--on-surface-var) }
+#mytvb-design .hot-t { font-size:22px; font-weight:600; color:var(--on-surface-var); margin:16px 0 4px }
+/* ============ 直播页 ============ */
+#mytvb-design .cover .live-b { position:absolute; left:0; top:0; background:#f25d8e; color:#fff;
+  font-size:17px; font-weight:500; padding:4px 12px; border-radius:8px 0 8px 0 }   /* B站直播品牌粉红 */
+#mytvb-design .cover .hot { position:absolute; right:14px; bottom:10px; color:#fff; font-size:19px;
+  display:flex; gap:6px; align-items:center }
+#mytvb-design .cover .hot svg { width:20px; height:20px; color:#ffc44d }
+#mytvb-design .card .ct.ct1 { height:38px; -webkit-line-clamp:1 }   /* 直播卡标题单行 */
+/* ============ 动态页 ============ */
+#mytvb-design .ups { display:flex; gap:24px; margin:8px 0 20px }
+#mytvb-design .up-item { display:flex; flex-direction:column; align-items:center; gap:8px; width:110px; padding:6px 0 }
+#mytvb-design .up-item .avatar { width:88px; height:88px; font-size:32px; font-weight:500; color:var(--on-surface-var) }
+#mytvb-design .up-item .avatar svg { width:40px; height:40px }
+#mytvb-design .up-item .un { font-size:17px; color:var(--on-surface-var); max-width:106px;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+/* ============ 规范页 ============ */
+#mytvb-design .tokens { height:100%; padding:44px 54px; display:flex; flex-direction:column; gap:26px; overflow:hidden }
+#mytvb-design .tbox { border:1px solid var(--outline-var); border-radius:16px; padding:20px 24px; background:var(--sc-low) }
+#mytvb-design .tbox h3 { margin:0 0 14px; font-size:22px; font-weight:600; color:var(--on-surface-var) }
+#mytvb-design .trow { display:flex; gap:14px }
+#mytvb-design .sw { width:126px; border-radius:12px; overflow:hidden; border:1px solid var(--outline-var); flex:none }
+#mytvb-design .sw .c { height:74px }
+#mytvb-design .sw .l { padding:7px 10px; font-size:16px; background:var(--sc) }
+#mytvb-design .sw .l b { display:block; font-size:17px; font-weight:500 }
+#mytvb-design .typed { display:flex; align-items:baseline; gap:30px }
+#mytvb-design .typed > div { flex:none }
+#mytvb-design .typed .tg { font-size:15px; color:var(--on-surface-var); margin-top:2px }
+#mytvb-design .radii { display:flex; gap:16px; align-items:center }
+#mytvb-design .radii .r { width:118px; height:84px; background:var(--sc-high); display:flex; align-items:center;
+  justify-content:center; font-size:16px; color:var(--on-surface-var) }
+#mytvb-design .fdemo { display:flex; gap:22px }
+#mytvb-design .fdemo .fd { width:200px; border-radius:16px; background:var(--sc); padding:14px; font-size:18px; color:var(--on-surface-var) }
+#mytvb-design .fdemo .fd .cv { height:100px; border-radius:12px; background:var(--sc-high); margin-bottom:10px }
+#mytvb-design .spring-tbl { font-size:18px; color:var(--on-surface-var); line-height:1.7 }
+#mytvb-design .spring-tbl code { color:var(--on-surface); font-weight:500 }
+</style>
+
+<div id="mytvb-design">
+  <div class="chrome">
+    <button data-page="tokens" class="on">规范</button>
+    <button data-page="home">首页</button>
+    <button data-page="detail">详情页</button>
+    <button data-page="search">搜索</button>
+    <button data-page="live">直播</button>
+    <button data-page="dyn">动态</button>
+    <button data-page="settings">设置页</button>
+    <button data-page="player">播放器</button>
+    <button data-page="player-ep">选集</button>
+    <button data-page="player-set">播放设置</button>
+    <button data-page="player-cm">评论</button>
+    <span class="gap"></span>
+    <span class="hint">卡片列数</span>
+    <button data-cols="3">3 列</button>
+    <button data-cols="4" class="on">4 列</button>
+    <button data-cols="5">5 列</button>
+    <button id="theme-toggle">切换白色主题</button>
+    <span class="hint">↑↓←→ 焦点 · Enter 按下 · 全稿按 Material 3 Expressive token 构建</span>
+  </div>
+
+  <div class="stage-wrap">
+    <!-- ============ 规范页 ============ -->
+    <section class="stage on" id="page-tokens">
+      <div class="tokens">
+        <div class="trow">
+          <div class="tbox" style="flex:1.2">
+            <h3>Dark scheme · M3 角色体系（primary 紫 tone80，surface 六档：页面最暗 → 容器渐亮）</h3>
+            <div class="trow">
+              <div class="sw"><div class="c" style="background:#111113"></div><div class="l"><b>surface</b>页面底</div></div>
+              <div class="sw"><div class="c" style="background:#1b1b1f"></div><div class="l"><b>sc-low</b>卡片</div></div>
+              <div class="sw"><div class="c" style="background:#2a2a2f"></div><div class="l"><b>sc-high</b>浮条</div></div>
+              <div class="sw"><div class="c" style="background:#333338"></div><div class="l"><b>sc-highest</b>顶层</div></div>
+              <div class="sw"><div class="c" style="background:#bb86fc"></div><div class="l"><b>primary</b>强调</div></div>
+              <div class="sw"><div class="c" style="background:#4a248f"></div><div class="l"><b>primary-c</b>强调容器</div></div>
+              <div class="sw"><div class="c" style="background:#464058"></div><div class="l"><b>secondary-c</b>选中底</div></div>
+              <div class="sw"><div class="c" style="background:#938f99"></div><div class="l"><b>outline</b>描边</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="trow">
+          <div class="tbox" style="flex:1.35">
+            <h3>字阶（M3E 挑档 · TV 尺度 · 标题 600 emphasized）</h3>
+            <div class="typed">
+              <div><div class="d56">Display 56</div><div class="tg">display · 英雄区/频道页</div></div>
+              <div><div class="h40">Headline 40</div><div class="tg">headline · 页面标题</div></div>
+              <div><div class="t32">Title 32</div><div class="tg">title-large · 区块</div></div>
+              <div><div class="b28">正文 28</div><div class="tg">body-large · 条目</div></div>
+              <div><div class="l24 var">辅文 24</div><div class="tg">body-medium</div></div>
+              <div><div class="l18 var">角标 18</div><div class="tg">label · 角标/时间</div></div>
+            </div>
+          </div>
+          <div class="tbox" style="flex:.62">
+            <h3>形状阶（同屏 ≤3 阶）</h3>
+            <div class="radii">
+              <div class="r" style="border-radius:16px">16 卡片</div>
+              <div class="r" style="border-radius:28px">28 面板</div>
+              <div class="r" style="border-radius:999px;width:160px">full 控件</div>
+            </div>
+          </div>
+        </div>
+        <div class="trow">
+          <div class="tbox" style="flex:1.35">
+            <h3>焦点三件套（tv-material · TV 压缩口径）—— 方向键试试</h3>
+            <div class="fdemo">
+              <div class="fd f" tabindex="0"><div class="cv"></div>CardScale 1.05</div>
+              <div class="fd f" tabindex="0"><div class="cv"></div>CardBorder 3px primary</div>
+              <div class="fd f" tabindex="0"><div class="cv"></div>CardGlow 弱辉光</div>
+              <div class="fd f" tabindex="0"><div class="cv"></div>110ms · 可打断 retarget</div>
+            </div>
+            <div class="l18 var" style="margin-top:12px">focused = 描边 3px + glow + 10% 状态层（M3 state layer）· 聚焦 110ms / 失焦复位 80ms / 按下 scale(.97) 130ms —— 时长不对称 · spatial 轻过冲 / effects 不过冲</div>
+          </div>
+          <div class="tbox" style="flex:.62">
+            <h3>M3E spring（TV 压缩落地）</h3>
+            <div class="spring-tbl">
+              焦点移动 <code>100-130ms</code> 强 ease-out<br>
+              按下确认 <code>0.97 / 130ms</code><br>
+              弹窗 <code>scale .95 + 淡入 250ms</code><br>
+              列表高频区 <code>无入场动画</code><br>
+              官方 default-spatial 475ms → TV 压缩
+            </div>
+          </div>
+        </div>
+        <div class="trow">
+          <div class="tbox" style="flex:1">
+            <h3>组件形态对照（本次重构引入的 M3/M3E 组件）</h3>
+            <div class="l24" style="line-height:1.8">
+              <b>Navigation rail</b> 侧栏：图标+小字，选中 primary 高亮（对齐官方 TV 截图）<br>
+              <b>Connected button group</b> 三连钮：连体分段胶囊，已赞段 = primary-container<br>
+              <b>Floating toolbar</b> 播放器控制：sc-high 浮条收编全部按钮（M3E 新组件）<br>
+              <b>Progress</b> 直线进度条（Wavy 波形已否决）· <b>Switch</b> 轨 52×32 · <b>Chip</b> 显示当前值 · <b>Tab</b> 选中 = Secondary tabs 胶囊
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 首页 ============ -->
+    <section class="stage" id="page-home">
+      <div class="home">
+        <div class="rail">
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></div><div class="lb">搜索</div></div>
+          <div class="rail-item f active" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-8 9 8"/><path d="M5 9v11h14V9"/></svg></div><div class="lb">推荐</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></div><div class="lb">分类</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 8a5 5 0 1 0-10 0"/><path d="M3 16a9 4 0 0 0 18 0"/></svg></div><div class="lb">动态</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg></div><div class="lb">直播</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M8 21h8"/></svg></div><div class="lb">CCTV</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></div><div class="lb">我的</div></div>
+          <div class="rail-flex"></div>
+          <div class="rail-bottom">
+            <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg></div><div class="lb">设置</div></div>
+            <div class="avatar f" tabindex="0"></div>
+          </div>
+        </div>
+        <div class="main">
+          <div class="topbar">
+            <div class="tabs">
+              <div class="tab f active" tabindex="0">推荐</div>
+              <div class="tab f" tabindex="0">热门</div>
+              <div class="tab f" tabindex="0">追番</div>
+              <div class="tab f" tabindex="0">影视</div>
+              <div class="tab f" tabindex="0">知识</div>
+            </div>
+            <div class="spring"></div>
+            <div class="clock">14:32</div>
+          </div>
+          <div class="grid" id="home-grid" style="margin-top:14px"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 详情页 ============ -->
+    <section class="stage" id="page-detail">
+      <div class="detail">
+        <div class="d-hero">
+          <div class="d-cover f" tabindex="0">
+            <div class="d-play"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></div>
+          </div>
+          <div class="d-side">
+            <div class="d-ups">
+              <div class="d-up">
+                <div class="avatar f" tabindex="0"></div>
+                <div><div class="nm">影视飓风</div><div class="fd">128.6万 粉丝</div></div>
+                <div class="d-follow f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>关注</div>
+              </div>
+              <div class="d-up">
+                <div class="avatar f" tabindex="0"></div>
+                <div><div class="nm">先看评测</div><div class="fd">98.2万 粉丝</div></div>
+                <div class="d-follow f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>关注</div>
+              </div>
+              <div class="d-up">
+                <div class="avatar f" tabindex="0"></div>
+                <div><div class="nm">极客实验室</div><div class="fd">45.1万 粉丝</div></div>
+                <div class="d-follow f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>关注</div>
+              </div>
+              <div class="d-up">
+                <div class="avatar f" tabindex="0"></div>
+                <div><div class="nm">街头漫游</div><div class="fd">23.4万 粉丝</div></div>
+                <div class="d-follow f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>关注</div>
+              </div>
+              <div class="d-up">
+                <div class="avatar f" tabindex="0"></div>
+                <div><div class="nm">工程师慢速</div><div class="fd">12.8万 粉丝</div></div>
+                <div class="d-follow f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 5v14M5 12h14"/></svg>关注</div>
+              </div>
+            </div>
+            <div class="d-title">我们把一台电视拆了，发现厂商不会告诉你的 5 个秘密</div>
+            <div class="d-stats">
+              <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 5v14l11-7z"/></svg>286.4万</span>
+              <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h7"/></svg>1.2万弹幕</span>
+              <span>2026-11-28</span>
+              <span>✦ 342 人正在看</span>
+            </div>
+            <div class="btn-group f" tabindex="0">
+              <div class="seg on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21C7 16.5 3 13.2 3 9.3 3 6.4 5.2 4 8 4c1.6 0 3 .8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.4 5 5.3 0 3.9-4 7.2-9 11.7z"/></svg>12.8万</div>
+              <div class="seg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/></svg>3.4万</div>
+              <div class="seg"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 3 2.7 5.9 6.3.7-4.7 4.3 1.3 6.1-5.6-3.2-5.6 3.2 1.3-6.1L3 9.6l6.3-.7z"/></svg>8.9万</div>
+            </div>
+          </div>
+        </div>
+        <div class="chips" style="margin-top:20px">
+          <div class="chip f" tabindex="0">数码评测</div>
+          <div class="chip f" tabindex="0">电视选购</div>
+          <div class="chip f" tabindex="0">科技</div>
+        </div>
+        <div class="d-tabs">
+          <div class="d-tab f active" tabindex="0">简介</div>
+          <div class="d-tab f" tabindex="0">评论 8,421</div>
+          <div class="d-tab f" tabindex="0">选集</div>
+          <div class="d-tab f" tabindex="0">相关推荐</div>
+        </div>
+        <div class="grid" id="detail-grid" style="padding:12px 0 0"></div>
+      </div>
+    </section>
+
+    <!-- ============ 设置页 ============ -->
+    <section class="stage" id="page-settings">
+      <div class="settings">
+        <div class="rail">
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 5-7 7 7 7"/></svg></div><div class="lb">返回</div></div>
+          <div class="rail-item f active" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg></div><div class="lb">通用</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></div><div class="lb">显示</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17V7a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10M3 17h18M16 9h3l2 3v5h-5"/></svg></div><div class="lb">播放</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h9"/></svg></div><div class="lb">弹幕</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></div><div class="lb">关于</div></div>
+        </div>
+        <div class="s-main">
+          <div class="h40" style="margin-bottom:24px">设置 · 通用</div>
+          <div class="s-list">
+            <div class="s-group" style="margin-bottom:26px">
+              <div class="s-row f" tabindex="0"><svg class="ri-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg><div><div class="rt">主题</div><div class="rd">切换应用整体外观</div></div><div class="right"><span class="val-chip">黑色</span><svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 5 7 7-7 7"/></svg></div></div>
+              <div class="s-row f" tabindex="0"><svg class="ri-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M4 6h16v12H4z"/></svg><div><div class="rt">UI 缩放</div><div class="rd">界面整体大小</div></div><div class="right"><span class="val-chip">100%</span><svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 5 7 7-7 7"/></svg></div></div>
+              <div class="s-row f" tabindex="0"><svg class="ri-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg><div><div class="rt">文字大小</div><div class="rd">列表与标题文字</div></div><div class="right"><span class="val-chip">标准</span><svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 5 7 7-7 7"/></svg></div></div>
+            </div>
+            <div class="s-group">
+              <div class="s-row f" tabindex="0"><svg class="ri-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 1 1-2.3-5.6"/><path d="M21 3v6h-6"/></svg><div><div class="rt">启动时检查更新</div><div class="rd">开启后启动自动检查新版本</div></div><div class="right"><div class="m3-sw on"></div></div></div>
+              <div class="s-row f" tabindex="0"><svg class="ri-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16M12 4v16"/></svg><div><div class="rt">边缘滑动切换 Tab</div><div class="rd">遥控器左右边缘切页</div></div><div class="right"><div class="m3-sw"></div></div></div>
+              <div class="s-row f" tabindex="0"><svg class="ri-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M6 6v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V6M9 10v6M15 10v6"/></svg><div><div class="rt">清理图片缓存</div></div><div class="right"><span class="val-chip">128.4 MB</span></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 播放器 ============ -->
+    <section class="stage" id="page-player">
+      <div class="player">
+        <div class="danmaku">
+          <span style="top:9%;left:32%">前方高能预警</span>
+          <span style="top:18%;left:56%">这画质绝了</span>
+          <span style="top:27%;left:14%">23333</span>
+          <span style="top:38%;left:48%">来了来了</span>
+          <span style="top:50%;left:64%">名场面</span>
+          <span style="top:58%;left:22%">保护我方UP</span>
+        </div>
+        <div class="p-top">
+          <div class="icon-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 5-7 7 7 7"/></svg></div>
+          <div style="font-size:28px;font-weight:500">我们把一台电视拆了，发现厂商不会告诉你的 5 个秘密</div>
+          <div class="clock" style="margin-left:auto">14:32</div>
+        </div>
+        <div class="p-time"><b>14:52</b> / 38:40</div>
+        <div class="p-progress"><div class="played"></div><div class="knob"></div></div>
+        <div class="p-toolbar">
+          <div class="p-btn f primary" tabindex="0"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>暂停</div>
+          <div class="p-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 5 8 7-8 7zM18 5v14"/></svg>上一集</div>
+          <div class="p-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 5-8 7 8 7zM6 5v14"/></svg>下一集</div>
+          <div class="p-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 7 5 12l6 5M19 7l-6 5 6 5"/></svg>快退</div>
+          <div class="p-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m13 7 6 5-6 5M5 7l6 5-6 5"/></svg>快进</div>
+          <div class="p-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h7"/></svg>弹幕</div>
+          <div class="p-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M5 8l14 8M19 8 5 16"/></svg>倍速</div>
+          <div class="p-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M8 21h8"/></svg>1080P</div>
+          <div class="p-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h10M4 12h16M4 18h10M18 4v8M15 8l3-4 3 4"/></svg>选集</div>
+          <div class="p-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 15h4"/></svg>字幕</div>
+          <div class="p-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/></svg>评论</div>
+          <div class="p-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/></svg>更多</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 搜索 ============ -->
+    <section class="stage" id="page-search">
+      <div class="home">
+        <div class="rail">
+          <div class="rail-item f active" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></div><div class="lb">搜索</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-8 9 8"/><path d="M5 9v11h14V9"/></svg></div><div class="lb">推荐</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></div><div class="lb">分类</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 8a5 5 0 1 0-10 0"/><path d="M3 16a9 4 0 0 0 18 0"/></svg></div><div class="lb">动态</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg></div><div class="lb">直播</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M8 21h8"/></svg></div><div class="lb">CCTV</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></div><div class="lb">我的</div></div>
+          <div class="rail-flex"></div>
+          <div class="rail-bottom">
+            <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg></div><div class="lb">设置</div></div>
+            <div class="avatar f" tabindex="0"></div>
+          </div>
+        </div>
+        <div class="main">
+          <div class="topbar">
+            <div class="h40">搜索</div>
+            <div class="spring"></div>
+            <div class="clock">14:32</div>
+          </div>
+          <div class="s-field f" tabindex="0" style="margin-top:18px">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+            <span class="q">重</span><span class="caret"></span>
+          </div>
+          <div class="s-body">
+            <div class="kbd">
+              <div class="key f" tabindex="0"><b>1</b><i>· 、 ！</i></div>
+              <div class="key f" tabindex="0"><b>2</b><i>ABC</i></div>
+              <div class="key f" tabindex="0"><b>3</b><i>DEF</i></div>
+              <div class="key f" tabindex="0"><b>4</b><i>GHI</i></div>
+              <div class="key f" tabindex="0"><b>5</b><i>JKL</i></div>
+              <div class="key f" tabindex="0"><b>6</b><i>MNO</i></div>
+              <div class="key f" tabindex="0"><b>7</b><i>PQRS</i></div>
+              <div class="key f" tabindex="0"><b>8</b><i>TUV</i></div>
+              <div class="key f" tabindex="0"><b>9</b><i>WXYZ</i></div>
+              <div class="key f" tabindex="0"><b>删除</b></div>
+              <div class="key f" tabindex="0"><b>0</b><i>空格</i></div>
+              <div class="key f" tabindex="0"><b>清空</b></div>
+            </div>
+            <div class="s-col">
+              <div class="sug-row f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span class="st">重新安装</span><span class="sn">1.2万</span></div>
+              <div class="sug-row f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span class="st">重庆火锅探店</span><span class="sn">8634</span></div>
+              <div class="sug-row f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span class="st">重度勤奋日常</span><span class="sn">4210</span></div>
+              <div class="sug-row f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span class="st">重紫 动态漫</span><span class="sn">3208</span></div>
+              <div class="sug-row f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span class="st">重启人生 第二季</span><span class="sn">1567</span></div>
+              <div class="hot-t">热门搜索</div>
+              <div class="chips">
+                <div class="chip f" tabindex="0">世界杯预选赛</div>
+                <div class="chip f" tabindex="0">双十一必买清单</div>
+                <div class="chip f" tabindex="0">新品发布会</div>
+                <div class="chip f" tabindex="0">冬日旅行vlog</div>
+                <div class="chip f" tabindex="0">4K修复版</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 直播 ============ -->
+    <section class="stage" id="page-live">
+      <div class="home">
+        <div class="rail">
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></div><div class="lb">搜索</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-8 9 8"/><path d="M5 9v11h14V9"/></svg></div><div class="lb">推荐</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></div><div class="lb">分类</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 8a5 5 0 1 0-10 0"/><path d="M3 16a9 4 0 0 0 18 0"/></svg></div><div class="lb">动态</div></div>
+          <div class="rail-item f active" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg></div><div class="lb">直播</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M8 21h8"/></svg></div><div class="lb">CCTV</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></div><div class="lb">我的</div></div>
+          <div class="rail-flex"></div>
+          <div class="rail-bottom">
+            <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg></div><div class="lb">设置</div></div>
+            <div class="avatar f" tabindex="0"></div>
+          </div>
+        </div>
+        <div class="main">
+          <div class="topbar">
+            <div class="tabs">
+              <div class="tab f active" tabindex="0">推荐</div>
+              <div class="tab f" tabindex="0">关注</div>
+              <div class="tab f" tabindex="0">手游</div>
+              <div class="tab f" tabindex="0">网游</div>
+              <div class="tab f" tabindex="0">娱乐</div>
+              <div class="tab f" tabindex="0">电台</div>
+            </div>
+            <div class="spring"></div>
+            <div class="clock">14:32</div>
+          </div>
+          <div class="grid" id="live-grid" style="margin-top:14px"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 动态 ============ -->
+    <section class="stage" id="page-dyn">
+      <div class="home">
+        <div class="rail">
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></div><div class="lb">搜索</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-8 9 8"/><path d="M5 9v11h14V9"/></svg></div><div class="lb">推荐</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></div><div class="lb">分类</div></div>
+          <div class="rail-item f active" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 8a5 5 0 1 0-10 0"/><path d="M3 16a9 4 0 0 0 18 0"/></svg></div><div class="lb">动态</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg></div><div class="lb">直播</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M8 21h8"/></svg></div><div class="lb">CCTV</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></div><div class="lb">我的</div></div>
+          <div class="rail-flex"></div>
+          <div class="rail-bottom">
+            <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg></div><div class="lb">设置</div></div>
+            <div class="avatar f" tabindex="0"></div>
+          </div>
+        </div>
+        <div class="main">
+          <div class="topbar">
+            <div class="h40">动态</div>
+            <div class="spring"></div>
+            <div class="clock">14:32</div>
+          </div>
+          <div class="ups" id="dyn-ups"></div>
+          <div class="grid" id="dyn-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 播放器 · 选集面板 ============ -->
+    <section class="stage" id="page-player-ep">
+      <div class="player">
+        <div class="danmaku">
+          <span style="top:12%;left:12%">这期选题太顶了</span>
+          <span style="top:34%;left:40%">排线细节好评</span>
+          <span style="top:56%;left:20%">23333</span>
+        </div>
+        <div class="p-top">
+          <div class="icon-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 5-7 7 7 7"/></svg></div>
+          <div style="font-size:28px;font-weight:500">我们把一台电视拆了，发现厂商不会告诉你的 5 个秘密</div>
+          <div class="clock" style="margin-left:auto">14:32</div>
+        </div>
+        <div class="p-panel">
+          <div class="p-ph">
+            <div class="pt">选集</div><div class="l24 var">共 9 集</div>
+            <div class="icon-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></div>
+          </div>
+          <div class="ep-season">
+            <div class="chip f active" tabindex="0">正片</div>
+            <div class="chip f" tabindex="0">花絮</div>
+            <div class="chip f" tabindex="0">预告</div>
+          </div>
+          <div class="ep-grid" id="ep-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 播放器 · 设置面板 ============ -->
+    <section class="stage" id="page-player-set">
+      <div class="player">
+        <div class="danmaku">
+          <span style="top:16%;left:30%">设置面板好评</span>
+          <span style="top:48%;left:52%">1080P 高码率舒服</span>
+        </div>
+        <div class="p-top">
+          <div class="icon-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 5-7 7 7 7"/></svg></div>
+          <div style="font-size:28px;font-weight:500">我们把一台电视拆了，发现厂商不会告诉你的 5 个秘密</div>
+          <div class="clock" style="margin-left:auto">14:32</div>
+        </div>
+        <div class="p-panel" style="width:36%">
+          <div class="p-ph">
+            <div class="pt">播放设置</div>
+            <div class="icon-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></div>
+          </div>
+          <div class="set-row f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h7"/></svg><div class="st">弹幕</div><div class="right"><div class="m3-sw on"></div></div></div>
+          <div class="set-row f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M12 9v6M9 12h6"/></svg><div class="st">弹幕显示区域</div><div class="right"><span class="val-chip">1/4 屏</span><svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 5 7 7-7 7"/></svg></div></div>
+          <div class="set-row f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M8 21h8"/></svg><div class="st">画质</div><div class="right"><span class="val-chip">1080P 高码率</span><svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 5 7 7-7 7"/></svg></div></div>
+          <div class="set-row f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18M5 8l14 8M19 8 5 16"/></svg><div class="st">倍速</div><div class="right"><span class="val-chip">1.0x</span><svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 5 7 7-7 7"/></svg></div></div>
+          <div class="set-row f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="m9 12 2 2 4-4"/></svg><div class="st">解码器</div><div class="right"><span class="val-chip">硬解</span><svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 5 7 7-7 7"/></svg></div></div>
+          <div class="set-row f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12a8 8 0 0 1 16 0M2 9v6M22 9v6"/></svg><div class="st">音轨</div><div class="right"><span class="val-chip">默认</span><svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 5 7 7-7 7"/></svg></div></div>
+          <div class="set-row f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg><div class="st">自动跳过片头</div><div class="right"><div class="m3-sw on"></div></div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 播放器 · 评论面板 ============ -->
+    <section class="stage" id="page-player-cm">
+      <div class="player">
+        <div class="danmaku">
+          <span style="top:10%;left:14%">前排围观</span>
+          <span style="top:40%;left:44%">评论区都在说排线</span>
+        </div>
+        <div class="p-top">
+          <div class="icon-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 5-7 7 7 7"/></svg></div>
+          <div style="font-size:28px;font-weight:500">我们把一台电视拆了，发现厂商不会告诉你的 5 个秘密</div>
+          <div class="clock" style="margin-left:auto">14:32</div>
+        </div>
+        <div class="p-panel" style="width:46%">
+          <div class="p-ph">
+            <div class="pt">评论 8,421</div>
+            <div class="icon-btn f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></div>
+          </div>
+          <div class="cm-sort">
+            <div class="chip f active" tabindex="0">最热</div>
+            <div class="chip f" tabindex="0">最新</div>
+          </div>
+          <div class="cm-list" id="cm-list"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  const root = document.getElementById('mytvb-design');
+
+  /* ---- 主题切换 ---- */
+  const themeBtn = document.getElementById('theme-toggle');
+  themeBtn.addEventListener('click', () => {
+    root.classList.toggle('light');
+    themeBtn.textContent = root.classList.contains('light') ? '切换黑色主题' : '切换白色主题';
+  });
+
+  /* ---- 页面切换 ---- */
+  const chromeBtns = root.querySelectorAll('.chrome [data-page]');
+  chromeBtns.forEach(b => b.addEventListener('click', () => {
+    chromeBtns.forEach(x => x.classList.toggle('on', x === b));
+    root.querySelectorAll('.stage').forEach(s => s.classList.toggle('on', s.id === 'page-' + b.dataset.page));
+    const first = document.querySelector('#page-' + b.dataset.page + ' .f');
+    if (first) first.focus();
+  }));
+
+  /* ---- 卡片数据 ---- */
+  const cards = [
+    { t: '2026 年最值得买的显示器居然是它？', u: '先看评测', v: '98.2万', d: '6,421', dur: '18:22', date: '2 天前', art: 3 },
+    { t: '【4K】步行东京 · 下北泽雨天散步', u: '街头漫游', v: '45.7万', d: '2,108', dur: '52:10', date: '3 天前', art: 2 },
+    { t: '全网最全的投影仪避坑指南，看完再买不后悔', u: '极客实验室', v: '120.3万', d: '9,877', dur: '26:05', charge: 1, date: '5 天前', art: 4 },
+    { t: '用了三年的旗舰手机还能战吗？深度续航实测', u: '小白测评', v: '77.1万', d: '5,432', dur: '21:47', date: '6 天前', art: 3 },
+    { t: '米其林主厨挑战 50 元成本做一桌年夜饭', u: '美食作家王刚', v: '310.9万', d: '2.1万', dur: '15:33', b: '热门', coop: 1, likes: '28万', date: '11-28', art: 5 },
+    { t: '这件国货音响凭什么卖到断货？拆解给你看', u: '工程师慢速', v: '56.4万', d: '3,206', dur: '19:58', date: '1 周前', art: 4 },
+    { t: '雪山徒步入门：装备、路线与保命细节全讲透', u: '户外档案', v: '64.2万', d: '4,110', dur: '30:41', date: '1 周前', art: 0 },
+    { t: '【Live】城市夜景车流延时摄影合集', u: '光影玩家', v: '29.6万', d: '1,522', dur: '08:45', date: '2 周前', art: 2 },
+    { t: '徒手拆解洗地机：两千块的东西值不值', u: '拆解研究所', v: '48.9万', d: '2,864', dur: '23:17', date: '2 周前', art: 4 },
+    { t: '一周做一个面包窑，成品超出预期', u: '院造生活', v: '37.2万', d: '1,943', dur: '28:56', charge: 1, date: '2 周前', art: 5 },
+    { t: '无人机航拍海岸线：上帝视角看冬天', u: '云端影像', v: '52.8万', d: '3,057', dur: '14:09', likes: '3万', date: '11-21', art: 1 },
+    { t: '十年老车主聊养车：哪些钱根本不用花', u: '老司机说车', v: '69.4万', d: '4,508', dur: '20:33', coop: 1, date: '3 周前', art: 2 },
+  ];
+  const playSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 5v14l11-7z"/></svg>';
+  const dmSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h7"/></svg>';
+  const upIcSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 20c1.3-3.6 4.4-5.2 7.5-5.2s6.2 1.6 7.5 5.2"/></svg>';
+  /* 封面临时图：内嵌 SVG 场景剪影（山景/海岸/城市/桌搭/美食/夜景轮换） */
+  function artSVG(i) {
+    const arts = [
+      '<rect width="160" height="90" fill="#56749f"/><circle cx="134" cy="20" r="9" fill="#f4e9c8" opacity=".9"/><path d="M0 64 L34 30 L52 48 L78 20 L106 56 L128 38 L160 62 V90 H0 Z" fill="#22314a"/><path d="M70 24 l8 9 -5 -1 -4 4 -4 -6 Z" fill="#e8edf5"/>',
+      '<rect width="160" height="90" fill="#63b8c9"/><circle cx="44" cy="26" r="13" fill="#ffe9b0"/><path d="M0 62 q30 -10 60 0 t60 0 t60 0 V90 H0 Z" fill="#2a7d94"/><path d="M0 74 q30 -8 60 0 t60 0 t60 0 V90 H0 Z" fill="#1d5e73"/>',
+      '<rect width="160" height="90" fill="#3b3757"/><rect x="14" y="34" width="20" height="56" fill="#4a4570"/><rect x="40" y="20" width="26" height="70" fill="#554f80"/><rect x="72" y="42" width="18" height="48" fill="#453f66"/><rect x="94" y="28" width="28" height="62" fill="#4d4773"/><rect x="128" y="50" width="22" height="40" fill="#3f3a5e"/><g fill="#ffe9a8"><rect x="46" y="30" width="5" height="5"/><rect x="58" y="30" width="5" height="5"/><rect x="46" y="42" width="5" height="5"/><rect x="100" y="38" width="5" height="5"/><rect x="112" y="38" width="5" height="5"/><rect x="100" y="50" width="5" height="5"/><rect x="20" y="42" width="4" height="4"/><rect x="133" y="58" width="4" height="4"/></g>',
+      '<rect width="160" height="90" fill="#5d5470"/><rect x="28" y="22" width="104" height="58" rx="6" fill="#12121a"/><rect x="34" y="28" width="92" height="46" rx="3" fill="#7fb2e8"/><rect x="72" y="82" width="16" height="6" fill="#0e0e14"/><rect x="58" y="88" width="44" height="4" rx="2" fill="#3a3546"/><rect x="40" y="34" width="40" height="5" rx="2.5" fill="#fff" opacity=".85"/><rect x="40" y="44" width="64" height="5" rx="2.5" fill="#fff" opacity=".55"/><rect x="40" y="54" width="52" height="5" rx="2.5" fill="#fff" opacity=".35"/>',
+      '<rect width="160" height="90" fill="#c98a4b"/><circle cx="80" cy="52" r="34" fill="#f5ead8"/><circle cx="80" cy="52" r="26" fill="#efdcb8"/><circle cx="72" cy="44" r="7" fill="#d97b4f"/><path d="M62 60 q18 12 36 0" stroke="#c9553e" stroke-width="5" fill="none" stroke-linecap="round"/><circle cx="94" cy="62" r="4" fill="#7fb069"/>',
+      '<rect width="160" height="90" fill="#6d4a8f"/><path d="M0 58 q12 -5 24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 V90 H0 Z" fill="#8a5ab8" opacity=".85"/><path d="M0 74 q16 -6 32 0 t32 0 t32 0 t32 0 t32 0 t32 0 V90 H0 Z" fill="#4d3370"/><circle cx="130" cy="22" r="10" fill="#f0e6ff" opacity=".9"/>',
+    ];
+    return '<svg class="art" viewBox="0 0 160 90" preserveAspectRatio="none">' + arts[i % arts.length] + '</svg>';
+  }
+  function cardHTML(c) {
+    return '<div class="card f" tabindex="0">'
+      + '<div class="cover">' + artSVG(c.art || 0) + '<div class="scrim"></div>'
+      + (c.b ? '<div class="badge">' + c.b + '</div>' : '')
+      + (c.coop ? '<div class="badge-r coop">合作</div>' : '')
+      + (c.charge ? '<div class="badge-r charge">充电专属</div>' : '')
+      + '<div class="meta"><span>' + playSvg + c.v + '</span><span>' + dmSvg + c.d + '</span></div>'
+      + '<div class="dur">' + c.dur + '</div></div>'
+      + '<div class="ct">' + c.t + '</div>'
+      + '<div class="cm">'
+      + (c.likes
+          ? '<span class="likes">' + c.likes + '点赞</span>' + c.u        /* 有标签：标签顶替 UP 图标位 */
+          : '<span class="up-ic">' + upIcSvg + '</span>' + c.u)          /* 无标签：UP 图标 + 名字 */
+      + '<span class="date">' + c.date + '</span></div></div>';
+  }
+  document.getElementById('home-grid').innerHTML = cards.map(cardHTML).join('');
+  document.getElementById('detail-grid').innerHTML = cards.slice(2, 6).map(cardHTML).join('');
+
+  /* ---- 动态页：关注 UP 横排 + 动态流（复用视频卡形态） ---- */
+  const ups = ['影视飓风', '先看评测', '美食作家王刚', '街头漫游', '极客实验室', '户外档案'];
+  document.getElementById('dyn-ups').innerHTML =
+    '<div class="up-item f" tabindex="0"><div class="avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg></div><div class="un">全部动态</div></div>'
+    + ups.map(n => '<div class="up-item f" tabindex="0"><div class="avatar"><b>' + n[0] + '</b></div><div class="un">' + n + '</div></div>').join('');
+  document.getElementById('dyn-grid').innerHTML = cards.slice(0, 8).map(cardHTML).join('');
+
+  /* ---- 直播卡：左上「直播中」粉红角标 + 右下人气值（flame），标题单行 ---- */
+  const lives = [
+    { t: '【星际争霸】深夜天梯冲分 实力上大师', u: '星际老男孩', v: '1.2万', tag: '网游', art: 0 },
+    { t: '新人歌手翻唱挑战 点歌就唱', u: '声波电台', v: '8642', tag: '电台', art: 1 },
+    { t: '巅峰赛2400分 带粉上分', u: '峡谷之巅', v: '23.4万', tag: '手游', art: 2 },
+    { t: '云顶之弈上分阵容 一行讲透', u: '棋高一着', v: '5.6万', tag: '网游', art: 4 },
+    { t: '深夜厨房 暖冬羊肉汤', u: '灶台边', v: '1.8万', tag: '美食', art: 5 },
+    { t: '城市夜景电台 点歌 + 聊天', u: '月亮不打烊', v: '4321', tag: '电台', art: 2 },
+    { t: '塞尔达100%全收集马拉松', u: '海拉鲁漫游', v: '9.8万', tag: '主机', art: 3 },
+    { t: '健身打卡第188天 深蹲教学', u: '铁馆教练', v: '2.1万', tag: '健身', art: 1 },
+  ];
+  const flameSvg = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>';
+  function liveCardHTML(c) {
+    return '<div class="card f" tabindex="0"><div class="cover">' + artSVG(c.art || 0) + '<div class="scrim"></div>'
+      + '<div class="live-b">直播中</div>'
+      + '<div class="hot">' + flameSvg + c.v + '人气</div></div>'
+      + '<div class="ct ct1">' + c.t + '</div>'
+      + '<div class="cm"><span class="up-ic">' + upIcSvg + '</span>' + c.u
+      + '<span class="date">' + c.tag + '</span></div></div>';
+  }
+  document.getElementById('live-grid').innerHTML = lives.map(liveCardHTML).join('');
+
+  /* ---- 播放器 · 选集面板（正在播 = primaryContainer + primary 描边） ---- */
+  const eps = ['我们把一台电视拆了', '开箱：1299 元的性价比之王', '画质实测：数据不会说谎', '系统广告去除指南',
+    '音响与外接方案', '壁挂安装踩坑记', '运动模式与游戏延迟', '护眼认证是不是智商税', '半年使用总结'];
+  document.getElementById('ep-grid').innerHTML = eps.map((t, i) =>
+    '<div class="ep-card' + (i === 3 ? ' cur' : '') + ' f" tabindex="0"><div class="no">第 ' + (i + 1) + ' 集</div><div class="et">' + t + '</div></div>').join('');
+
+  /* ---- 播放器 · 评论面板（UP 回复带 primary 标记，楼层 footer = 赞/回复/展开） ---- */
+  const comments = [
+    { n: '数码老王', t: '3 天前', ip: '广东', up: 1, c: '拆解部分太细了，连排线走向都拍出来了，这才是评测该有的样子', l: '2.1万', r: '342', m: '查看 12 条回复' },
+    { n: '先看评测', t: '2 天前', ip: '浙江', c: '护眼那段的对比数据很有说服力，家里有小孩的确实该关注频闪，放两张实拍对比', l: '8,634', r: '89', imgs: [2, 5] },
+    { n: '极客实验室', t: '昨天', ip: '北京', c: '有个疑问：拆完还能质保吗？', l: '1,203', r: '56', m: '查看 8 条回复' },
+    { n: '街头漫游', t: '5 小时前', ip: '四川', c: '看完立刻下单了同款支架，UP 主视频里那套壁挂方案抄作业成功', l: '432', r: '7', imgs: [3] },
+  ];
+  const likeSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 10v12M15 5.9 13.6 10H20a2 2 0 0 1 2 2.4l-1.4 6A2 2 0 0 1 18.6 20H7V10l4-8a3 3 0 0 1 4 3.9z"/></svg>';
+  const repSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/></svg>';
+  document.getElementById('cm-list').innerHTML = comments.map(c =>
+    '<div class="cm-item f" tabindex="0"><div class="avatar"><b>' + c.n[0] + '</b></div><div class="cb">'
+    + '<div class="ch"><span class="cn">' + c.n + '</span>' + (c.up ? '<span class="upb">UP</span>' : '') + '<span>' + c.t + ' · ' + c.ip + '</span></div>'
+    + '<div class="ct">' + c.c + '</div>'
+    + (c.imgs ? '<div class="cm-imgs">' + c.imgs.map(i => '<div class="im f" tabindex="0">' + artSVG(i) + '</div>').join('') + '</div>' : '')
+    + '<div class="cf"><span>' + likeSvg + c.l + '</span><span>' + repSvg + c.r + '</span>'
+    + (c.m ? '<span style="color:var(--primary)">' + c.m + ' ›</span>' : '') + '</div></div></div>').join('');
+
+  /* ---- 方向键焦点导航 ---- */
+  const GAP = 14;
+  function moveFocus(dir) {
+    const cur = document.activeElement;
+    if (!cur || !cur.classList || !cur.classList.contains('f')) return;
+    const a = cur.getBoundingClientRect();
+    const cx = a.left + a.width / 2, cy = a.top + a.height / 2;
+    let best = null, bestScore = Infinity;
+    root.querySelectorAll('.stage.on .f').forEach(el => {
+      if (el === cur) return;
+      const b = el.getBoundingClientRect();
+      const bx = b.left + b.width / 2, by = b.top + b.height / 2;
+      const dx = bx - cx, dy = by - cy;
+      let primary, cross;
+      if (dir === 'left')      { if (dx >= -GAP) return; primary = -dx; cross = Math.abs(dy); }
+      else if (dir === 'right'){ if (dx <=  GAP) return; primary =  dx; cross = Math.abs(dy); }
+      else if (dir === 'up')   { if (dy >= -GAP) return; primary = -dy; cross = Math.abs(dx); }
+      else                     { if (dy <=  GAP) return; primary =  dy; cross = Math.abs(dx); }
+      const overlap = dir === 'left' || dir === 'right'
+        ? Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
+        : Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+      const score = primary - Math.min(overlap, 200) * .5 + cross * .9;
+      if (score < bestScore) { bestScore = score; best = el; }
+    });
+    if (best) best.focus();
+  }
+  document.addEventListener('keydown', e => {
+    const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+    if (!map[e.key] && e.key !== 'Enter') return;
+    // 无焦点兜底：打开页面直接按方向键 → 先落焦到当前页第一个可聚焦元素
+    let cur = document.activeElement;
+    if (!cur || !root.contains(cur) || !cur.classList || !cur.classList.contains('f')) {
+      cur = root.querySelector('.stage.on .f');
+      if (!cur) return;
+      cur.focus();
+    }
+    if (map[e.key]) { e.preventDefault(); moveFocus(map[e.key]); }
+    if (e.key === 'Enter' && cur.classList.contains('f')) {
+      cur.classList.add('pressed');
+      const off = () => cur.classList.remove('pressed');
+      cur.addEventListener('keyup', off, { once: true });
+      setTimeout(off, 220);
+    }
+  });
+
+  /* ---- 卡片列数切换（对应 UiCardSize 档位：分辨率/用户设置改变列数，卡片自适应） ---- */
+  const colsBtns = root.querySelectorAll('.chrome [data-cols]');
+  colsBtns.forEach(b => b.addEventListener('click', () => {
+    colsBtns.forEach(x => x.classList.toggle('on', x === b));
+    root.querySelectorAll('.grid').forEach(g => { g.style.setProperty('--cols', b.dataset.cols); });
+  }));
+
+  /* ---- 画布缩放 ---- */
+  function fit() {
+    const wrap = root.querySelector('.stage-wrap');
+    const s = wrap.clientWidth / 1920;
+    root.querySelectorAll('.stage').forEach(st => { st.style.transform = 'scale(' + s + ')'; });
+    wrap.style.height = (1080 * s) + 'px';
+  }
+  window.addEventListener('resize', fit);
+  fit();
+  /* 初始尝试落焦（浏览器可能拦无手势聚焦，失败时由 keydown 兜底） */
+  const initF = root.querySelector('.stage.on .f');
+  if (initF) { try { initF.focus({ preventScroll: true }); } catch (e) {} }
+})();
+</script>

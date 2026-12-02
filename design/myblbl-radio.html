@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyBLBL 网络收音机 · UI 设计稿（M3 Expressive）</title>
+<style>
+/* ================================================================
+   MyBLBL 网络收音机页 · Material 3 Expressive（延续 myblbl-ui-redesign）
+   ------------------------------------------------------------
+   · token / 焦点三件套 / rail / clock / 设置组件均照搬基准稿
+   · 新增组件：电台行 .r-row、省份筛选 chips、正在播放条 .np、
+     三态卡 .state-card、下划线式页签（44×6 短下划线）
+   · 安全区：四边 5%（1080p ≈ 54px），内容不贴边
+   ================================================================ */
+#mytvb-radio {
+  /* dark scheme · primary=tone80 紫 */
+  --surface:#111113; --sc-low:#1b1b1f; --sc:#202024; --sc-high:#2a2a2f; --sc-highest:#333338;
+  --on-surface:#e6e3ea; --on-surface-var:#c6c3cf;
+  --outline:#48454f; --outline-var:#5a5764;
+  --primary:#bb86fc; --on-primary:#21005d; --primary-c:#4a248f; --on-primary-c:#eadcff;
+  --secondary:#cbc2db; --secondary-c:#464058; --on-secondary-c:#e8def8;
+  --scrim:rgba(0,0,0,.6);
+  --toolbar:rgba(42,42,47,.94);
+  --clock-bg:rgba(255,255,255,.14);
+  --clock-border:rgba(255,255,255,.26);
+  --glow:rgba(187,134,252,.30);
+  --ease-out:cubic-bezier(.05,.7,.1,1); /* emphasized-decelerate */
+  font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  color:var(--on-surface);
+  background:var(--surface);
+}
+#mytvb-radio.light {
+  /* light scheme · primary 粉（白主题品牌色） */
+  --surface:#fdf8fb; --sc-low:#f5eef3; --sc:#efe7ee; --sc-high:#e9dfe8; --sc-highest:#e3d8e2;
+  --on-surface:#1c1a1f; --on-surface-var:#4a4550;
+  --outline:#cdc5cd; --outline-var:#d9d0d9;
+  --primary:#c31756; --on-primary:#ffffff; --primary-c:#ffd9e6; --on-primary-c:#3e0020;
+  --secondary:#745863; --secondary-c:#f3dde6; --on-secondary-c:#4a2136;
+  --scrim:rgba(0,0,0,.45);
+  --toolbar:rgba(238,231,240,.96);
+  --clock-bg:rgba(0,0,0,.07);
+  --clock-border:rgba(0,0,0,.16);
+  --glow:rgba(195,23,86,.28);
+}
+body { margin:0 }
+/* ---- chrome 工具条（舞台外，不随缩放） ---- */
+#mytvb-radio .chrome {
+  display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+  padding:10px 14px; background:var(--sc); border-bottom:1px solid var(--outline-var);
+}
+#mytvb-radio .chrome button {
+  border:1px solid var(--outline); background:transparent; color:var(--on-surface);
+  padding:6px 16px; border-radius:999px; cursor:pointer; font-size:14px;
+  font-family:inherit;
+  transition:background 120ms var(--ease-out), border-color 120ms var(--ease-out);
+}
+#mytvb-radio .chrome button.on { background:var(--secondary-c); color:var(--on-secondary-c); border-color:transparent }
+#mytvb-radio .chrome .gap { flex:1 }
+#mytvb-radio .chrome .hint { font-size:12px; color:var(--on-surface-var) }
+/* ---- 画板说明（舞台外，不随缩放） ---- */
+#mytvb-radio .cap { display:none; padding:14px 8px 10px; font-size:14px; line-height:1.65; color:var(--on-surface-var); max-width:1560px }
+#mytvb-radio .cap.on { display:block }
+#mytvb-radio .cap h2 { margin:0 0 6px; font-size:15px; font-weight:600; color:var(--on-surface) }
+#mytvb-radio .cap ul { margin:0; padding-left:20px }
+#mytvb-radio .cap li { margin:2px 0 }
+/* ---- 画布 ---- */
+#mytvb-radio .stage-wrap { background:var(--surface); overflow:hidden }
+#mytvb-radio .stage {
+  width:1920px; height:1080px; background:var(--surface); position:relative;
+  transform-origin:top left; display:none;
+}
+#mytvb-radio .stage.on { display:block }
+/* ---- 焦点系统：tv-material 三件套 + M3 状态层（TV 压缩口径） ----
+   时长不对称（M3 规范）：聚焦 110ms / 失焦复位 80ms / 按下确认 130ms；
+   focused = 3px primary 描边 + glow + 10% onSurface 状态层（::after 叠加） */
+#mytvb-radio .f {
+  cursor:pointer; outline:none; border-radius:16px; position:relative;
+  transition:transform 80ms cubic-bezier(.2,0,0,1), box-shadow 80ms var(--ease-out),
+             background-color 80ms var(--ease-out);
+}
+#mytvb-radio .f::after {  /* M3 状态层：内容色 10% 叠加，盖在内容之上 */
+  content:""; position:absolute; inset:0; border-radius:inherit;
+  background:var(--on-surface); opacity:0; pointer-events:none;
+  transition:opacity 80ms var(--ease-out);
+}
+#mytvb-radio .f:focus-visible, #mytvb-radio .f.focused {
+  transform:scale(1.05); z-index:5;
+  box-shadow:0 0 0 3px var(--primary), 0 8px 26px 4px var(--glow);
+  transition-duration:110ms;
+}
+#mytvb-radio .f:focus-visible::after, #mytvb-radio .f.focused::after {
+  opacity:.10; transition-duration:110ms;
+}
+#mytvb-radio .f.pressed { transform:scale(0.97); transition-duration:130ms }
+/* ---- 字阶（M3E 挑档，TV 尺度） ---- */
+#mytvb-radio .h40 { font-size:40px; font-weight:600 }                /* headline · 页题 */
+#mytvb-radio .t32 { font-size:32px; font-weight:500 }                /* title-large */
+#mytvb-radio .b28 { font-size:28px; font-weight:400 }                /* body-large */
+#mytvb-radio .l24 { font-size:24px; font-weight:400 }                /* body-medium */
+#mytvb-radio .l20 { font-size:20px; font-weight:500 }                /* label-large */
+#mytvb-radio .l18 { font-size:18px; font-weight:500 }                /* label-medium */
+#mytvb-radio .var { color:var(--on-surface-var) }
+/* ============ 窄 rail 侧栏（图标+小字，选中变 primary 色） ============ */
+#mytvb-radio .rail {
+  width:96px; flex:none; display:flex; flex-direction:column; align-items:center;
+  gap:4px; padding:22px 0 18px;
+}
+#mytvb-radio .rail-item {
+  width:84px; padding:8px 0 6px; display:flex; flex-direction:column; align-items:center; gap:4px;
+  border-radius:12px; color:var(--on-surface-var); position:relative;
+  transition:color 120ms var(--ease-out);
+}
+#mytvb-radio .rail-item svg { width:30px; height:30px }
+#mytvb-radio .rail-item .lb { font-size:16px; font-weight:500 }
+#mytvb-radio .rail-item.active { color:var(--primary) }
+#mytvb-radio .rail-dot {  /* 后台播放小红点 */
+  position:absolute; top:4px; right:12px; width:8px; height:8px; border-radius:999px; background:var(--primary);
+}
+#mytvb-radio .rail-flex { flex:1 }
+#mytvb-radio .rail-bottom { display:flex; flex-direction:column; align-items:center; gap:4px }
+#mytvb-radio .avatar {
+  width:64px; height:64px; border-radius:999px; background:var(--sc-high);
+  display:flex; align-items:center; justify-content:center; overflow:hidden;
+}
+/* ============ 电台页骨架 ============ */
+#mytvb-radio .radio { display:flex; height:100% }
+#mytvb-radio .r-main { flex:1; display:flex; flex-direction:column; min-width:0; padding:34px 54px 40px 10px }
+#mytvb-radio .r-top { display:flex; align-items:center; gap:18px; height:76px }
+#mytvb-radio .tabs { display:flex; gap:12px; height:76px; align-items:center }
+/* 页签：选中 = primary 文字 + 44×6 短下划线 */
+#mytvb-radio .tab {
+  position:relative; height:56px; padding:0 28px; border-radius:12px;
+  border:none; background:none; font-family:inherit;
+  display:flex; align-items:center; color:var(--on-surface-var);
+  font-size:30px; font-weight:500; cursor:pointer;
+  transition:color 120ms var(--ease-out);
+}
+#mytvb-radio .tab.active { color:var(--primary) }
+#mytvb-radio .tab.active::after {  /* 覆盖 .f::after 状态层的 inset:0 / opacity:0，否则下划线不可见 */
+  content:""; position:absolute; left:50%; right:auto; top:auto; bottom:6px;
+  transform:translateX(-50%);
+  width:44px; height:6px; border-radius:999px; background:var(--primary); opacity:1;
+}
+#mytvb-radio .clock {
+  padding:12px 28px; border-radius:999px; font-size:26px; font-weight:500; margin-left:auto;
+  background:var(--clock-bg); border:2px solid var(--clock-border); color:var(--on-surface);
+}
+/* 提示行 */
+#mytvb-radio .r-hint { font-size:20px; color:var(--on-surface-var); margin:8px 0 22px }
+/* 电台列表：2 列网格 */
+#mytvb-radio .r-list { display:grid; grid-template-columns:1fr 1fr; gap:12px 24px; align-content:start }
+/* 电台行（真实 button） */
+#mytvb-radio .r-row {
+  height:108px; background:var(--sc-low); border-radius:16px;
+  display:flex; align-items:center; gap:24px; padding:0 28px 0 20px;
+  color:inherit; text-align:left; border:none; font-family:inherit; cursor:pointer; min-width:0;
+}
+#mytvb-radio .r-row.f:focus-visible, #mytvb-radio .r-row.f.focused {
+  transform:scale(1.02);                       /* 电台行：温和缩放，不加辉光 */
+  box-shadow:0 0 0 3px var(--primary);
+  transition-duration:110ms;
+}
+#mytvb-radio .r-row .logo {
+  width:72px; height:72px; border-radius:16px; background:var(--sc-high); flex:none;
+  display:flex; align-items:center; justify-content:center; color:var(--on-surface-var);
+}
+#mytvb-radio .r-row .logo svg { width:40px; height:40px }
+#mytvb-radio .r-row .txt { flex:1; min-width:0; display:block }
+#mytvb-radio .r-row .name { display:block; font-size:28px; font-weight:500; color:var(--on-surface);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#mytvb-radio .r-row .sub { display:block; font-size:20px; color:var(--on-surface-var); margin-top:2px }
+#mytvb-radio .r-row .right { display:flex; align-items:center; gap:16px; flex:none }
+#mytvb-radio .r-row .heart { color:var(--primary) }
+#mytvb-radio .r-row .heart svg { width:24px; height:24px }
+#mytvb-radio .r-row.playing .name { color:var(--primary) }
+/* 音柱动画：3 根柱错相位 */
+#mytvb-radio .playing { display:flex; align-items:center; flex:none }
+#mytvb-radio .playing .bars { display:flex; align-items:flex-end; gap:4px; height:24px }
+#mytvb-radio .playing .bars i { width:4px; height:14px; border-radius:2px; background:var(--primary);
+  animation:eq 1s ease-in-out infinite }
+#mytvb-radio .playing .bars i:nth-child(2) { animation-delay:-.33s }
+#mytvb-radio .playing .bars i:nth-child(3) { animation-delay:-.66s }
+@keyframes eq { 0%,100% { height:10px } 50% { height:22px } }
+#mytvb-radio .playing .pt { font-size:20px; font-weight:500; color:var(--primary); margin-left:8px }
+/* 省份筛选 chips（仅地方台） */
+#mytvb-radio .r-chips {
+  position:relative; display:flex; align-items:center; gap:12px; height:64px;
+  margin:8px 0 20px; overflow:hidden;
+}
+#mytvb-radio .r-chips::after {  /* 右侧渐隐 = 可横向滚动 */
+  content:""; position:absolute; top:0; right:0; bottom:0; width:120px;
+  background:linear-gradient(to right, transparent, var(--surface)); pointer-events:none;
+}
+#mytvb-radio .chip {
+  height:48px; padding:0 26px; border-radius:999px; flex:none;
+  display:flex; align-items:center; gap:8px;
+  border:none; background:var(--sc-high); color:var(--on-surface-var);
+  font-size:26px; font-weight:500; font-family:inherit; cursor:pointer;
+  transition:background-color 120ms var(--ease-out), color 120ms var(--ease-out);
+}
+#mytvb-radio .chip.on { background:var(--secondary-c); color:var(--on-secondary-c) }
+#mytvb-radio .chip svg { width:18px; height:18px }
+/* 迷你播放条（底部常驻；收藏/上一台/播放暂停/下一台，台名区只展示） */
+#mytvb-radio .mini {
+  margin-top:auto; height:128px; background:var(--sc-high); border-radius:28px;
+  padding:0 28px 0 20px; display:flex; align-items:center; gap:24px;
+}
+#mytvb-radio .mini-logo {
+  width:88px; height:88px; border-radius:16px; background:var(--sc-highest); flex:none;
+  display:flex; align-items:center; justify-content:center; color:var(--on-surface-var);
+}
+#mytvb-radio .mini-logo svg { width:52px; height:52px }
+#mytvb-radio .mini-info { flex:1; min-width:0; text-align:left }   /* 台名区只展示，不聚焦 */
+#mytvb-radio .mini-name { display:block; font-size:30px; font-weight:500; color:var(--on-surface);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#mytvb-radio .mini-sub { display:block; font-size:20px; color:var(--on-surface-var); margin-top:2px }
+#mytvb-radio .mini-actions { display:flex; align-items:center; gap:16px; flex:none }
+#mytvb-radio .mini-btn {
+  width:56px; height:56px; border-radius:999px; border:none;
+  background:var(--sc-highest); color:var(--on-surface);
+  display:flex; align-items:center; justify-content:center; cursor:pointer;
+}
+#mytvb-radio .mini-btn svg { width:24px; height:24px }
+#mytvb-radio .mini-btn.fav { color:var(--primary) }   /* 已收藏实心心形 */
+#mytvb-radio .mini-play {
+  width:72px; height:72px; border-radius:999px; border:none;
+  background:var(--primary-c); color:var(--on-primary-c);
+  display:flex; align-items:center; justify-content:center; cursor:pointer;
+}
+#mytvb-radio .mini-play svg { width:28px; height:28px }
+/* filled tonal 行动按钮（本屏唯一） */
+#mytvb-radio .btn-tonal {
+  height:56px; padding:0 30px; border-radius:999px; border:none;
+  background:var(--primary-c); color:var(--on-primary-c); font-family:inherit;
+  display:flex; align-items:center; gap:10px; font-size:26px; font-weight:500; cursor:pointer;
+}
+#mytvb-radio .btn-tonal svg { width:24px; height:24px }
+/* ============ 三态卡（空态 / 加载 / 失败） ============ */
+#mytvb-radio .r-state { display:grid; grid-template-columns:1fr 1fr 1fr; gap:24px; margin-top:24px }
+#mytvb-radio .state-card {
+  height:420px; background:var(--sc-low); border-radius:28px;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:20px;
+  text-align:center; padding:0 32px;
+}
+#mytvb-radio .state-card .st-ic { color:var(--on-surface-var); display:flex }
+#mytvb-radio .state-card .st-ic svg { width:64px; height:64px }
+#mytvb-radio .state-card .st-ic.accent { color:var(--primary) }
+#mytvb-radio .state-card .st-t { font-size:28px; font-weight:500; color:var(--on-surface) }
+#mytvb-radio .state-card .st-d { font-size:22px; color:var(--on-surface-var) }
+#mytvb-radio .spin { animation:rot 1s linear infinite }
+@keyframes rot { to { transform:rotate(360deg) } }
+/* ============ 设置页（照搬基准稿骨架） ============ */
+#mytvb-radio .settings { height:100%; display:flex }
+#mytvb-radio .s-main { flex:1; padding:44px 54px 40px 10px; min-width:0 }
+#mytvb-radio .s-list { overflow:hidden }
+#mytvb-radio .s-cat { font-size:20px; font-weight:500; color:var(--on-surface-var); margin:18px 0 8px }
+#mytvb-radio .s-group { background:var(--sc-low); border-radius:16px; overflow:hidden }
+#mytvb-radio .s-group.new { box-shadow:0 0 0 3px var(--primary) }   /* 本次新增组标记 */
+#mytvb-radio .s-row {
+  display:flex; align-items:center; gap:18px; padding:0 30px; height:108px;
+  border-bottom:1px solid var(--outline-var);
+}
+#p5 .s-row { height:88px }   /* 4 组 8 行：行高压缩以整屏容纳 */
+#mytvb-radio .s-row:last-child { border-bottom:none }
+#mytvb-radio .s-row .ri-ic { width:40px; height:40px; color:var(--on-surface-var); flex:none }
+#mytvb-radio .s-row .rt { font-size:27px; font-weight:500 }
+#mytvb-radio .s-row .rd { font-size:20px; color:var(--on-surface-var); margin-top:2px }
+#mytvb-radio .s-row .right { margin-left:auto; display:flex; align-items:center; gap:14px }
+/* 设置行整行焦点：inset 3px 主色描边（不被组 overflow:hidden 裁剪）+ 状态层；圆角随组框 16；不放大 */
+#mytvb-radio .s-row.f.focused {
+  transform:none;
+  box-shadow:inset 0 0 0 3px var(--primary);
+  border-radius:16px;
+  transition-duration:110ms;
+}
+/* M3 switch：轨 64×40 · 把手 24 */
+#mytvb-radio .m3-sw { width:64px; height:40px; border-radius:999px; background:var(--sc-high);
+  position:relative; flex:none; transition:background-color 150ms var(--ease-out) }
+#mytvb-radio .m3-sw::after {
+  content:""; position:absolute; top:8px; left:8px; width:24px; height:24px; border-radius:999px;
+  background:var(--outline); transition:all 150ms var(--ease-out);
+}
+#mytvb-radio .m3-sw.on { background:var(--primary) }
+#mytvb-radio .m3-sw.on::after { left:32px; width:24px; background:var(--on-primary) }
+#mytvb-radio .val-chip { font-size:21px; color:var(--on-secondary-c); background:var(--secondary-c);
+  border-radius:999px; padding:8px 22px; font-weight:500 }
+/* ---- 减动效 ---- */
+@media (prefers-reduced-motion: reduce) {
+  #mytvb-radio *, #mytvb-radio *::after, #mytvb-radio *::before {
+    animation:none !important; transition:none !important;
+  }
+}
+</style>
+</head>
+<body>
+<div id="mytvb-radio">
+  <div class="chrome">
+    <button type="button" data-page="p1" class="on">p1 中央广播</button>
+    <button type="button" data-page="p2">p2 地方台·播放中</button>
+    <button type="button" data-page="p3">p3 我的收藏</button>
+    <button type="button" data-page="p4">p4 状态三态</button>
+    <button type="button" data-page="p5">p5 设置·电视广播</button>
+    <span class="gap"></span>
+    <button type="button" id="theme-toggle">切换白色主题</button>
+    <span class="hint">↑↓←→ 焦点 · Enter 按下 · #p1~#p5 直达 · ?raw=1 平铺全部画板</span>
+  </div>
+
+  <div class="stage-wrap">
+    <!-- ============ p1 电台 · 中央广播（未播放） ============ -->
+    <div class="cap" data-for="p1">
+      <h2>画板 p1 · 电台 · 中央广播（未播放）</h2>
+      <ul>
+        <li>页签选中 = 主色文字 + 44×6 短下划线（广播页较基准稿胶囊页签改为下划线形态）</li>
+        <li>列表 2 列网格、行高 108；第 1 行展示焦点态：scale 1.02 + 3px 主色描边 + 10% 状态层，电台行不加辉光</li>
+        <li>已收藏行右侧实心心形（中国之声 / 音乐之声），未收藏行不占位</li>
+        <li>台标为占位图形（中心实心圆 + 左右对称声波弧），实现时替换真实台标，保持 72×72 / 圆角 16</li>
+        <li>副行频率与类型为示例数据，实际以接口返回为准</li>
+        <li>未播放时不渲染底部迷你播放条</li>
+      </ul>
+    </div>
+    <section class="stage" id="p1" aria-label="画板 p1 电台中央广播">
+      <div class="radio">
+        <nav class="rail" aria-label="主导航">
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></div><div class="lb">搜索</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 9v11h14V9"/></svg></div><div class="lb">推荐</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></div><div class="lb">分类</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8a5 5 0 1 0-10 0"/><path d="M3 16a9 4 0 0 0 18 0"/></svg></div><div class="lb">动态</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg></div><div class="lb">直播</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="13.5" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg></div><div class="lb">电视直播</div></div>
+          <div class="rail-item f active" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M16.8 3 7.5 8.5"/><circle cx="8.8" cy="14.2" r="3"/><circle cx="14.9" cy="12.6" r=".9" fill="currentColor" stroke="none"/><circle cx="17.3" cy="14.2" r=".9" fill="currentColor" stroke="none"/><circle cx="14.9" cy="15.8" r=".9" fill="currentColor" stroke="none"/></svg></div><div class="lb">广播</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M10.2 8.8v6.4l5.6-3.2z" fill="currentColor" stroke="none"/></svg></div><div class="lb">CCTV影视</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.4Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></div><div class="lb">红果短剧</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></div><div class="lb">我的</div></div>
+          <div class="rail-flex"></div>
+          <div class="rail-bottom">
+            <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg></div><div class="lb">设置</div></div>
+            <div class="avatar f" tabindex="0" aria-label="账号"></div>
+          </div>
+        </nav>
+        <main class="r-main">
+          <header class="r-top">
+            <nav class="tabs" aria-label="电台分类">
+              <button type="button" class="tab f active" tabindex="0" aria-current="true">中央广播</button>
+              <button type="button" class="tab f" tabindex="0">地方台</button>
+              <button type="button" class="tab f" tabindex="0">网络台</button>
+              <button type="button" class="tab f" tabindex="0">我的收藏</button>
+            </nav>
+            <div class="clock">20:30</div>
+          </header>
+          <div class="r-hint">央广 16 个频率 + 国广 3 个频率</div>
+          <div class="r-list">
+            <button type="button" class="r-row f focused" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">中国之声</span><span class="sub">FM 106.1 · 新闻</span></span>
+              <span class="right heart"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C7 16.5 3 13.2 3 9.3 3 6.4 5.2 4 8 4c1.6 0 3 .8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.4 5 5.3 0 3.9-4 7.2-9 11.7z"/></svg></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">经济之声</span><span class="sub">FM 96.6 · 财经</span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">音乐之声</span><span class="sub">FM 90.0 · 音乐</span></span>
+              <span class="right heart"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C7 16.5 3 13.2 3 9.3 3 6.4 5.2 4 8 4c1.6 0 3 .8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.4 5 5.3 0 3.9-4 7.2-9 11.7z"/></svg></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">经典音乐广播</span><span class="sub">FM 102.5 · 音乐</span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">台海之声</span><span class="sub">FM 101.8 · 对台广播</span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">神州之声</span><span class="sub">FM 88.9 · 对台广播</span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">大湾区之声</span><span class="sub">FM 104.9 · 粤语</span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">香港之声</span><span class="sub">FM 88.3 · 粤语</span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">民族之声</span><span class="sub">FM 96.5 · 民族</span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">文艺之声</span><span class="sub">FM 106.6 · 文艺</span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">老年之声</span><span class="sub">FM 99.0 · 生活</span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">中国交通广播</span><span class="sub">FM 99.6 · 交通</span></span>
+            </button>
+          </div>
+        </main>
+      </div>
+    </section>
+
+    <!-- ============ p2 电台 · 地方台（播放中，后台仍在响） ============ -->
+    <div class="cap" data-for="p2">
+      <h2>画板 p2 · 电台 · 地方台（播放中，后台仍在响）</h2>
+      <ul>
+        <li>省份 chip 行仅地方台出现：选中 = secondary-container 底 + 对勾；最右渐隐提示横向可滚动</li>
+        <li>「河南」chip 展示选中 + 焦点叠加态（secondary-container 底上叠焦点描边与状态层）</li>
+        <li>播放中行：台名变主色，右侧 3 根音柱错相位动画（1s ease-in-out）+「正在播放」</li>
+        <li>底部迷你条（高 128）：台标 + 台名 + 副行（节目名 · 线路 1/2 · 来源 · 格式）+ 收藏 / 上一台 / 播放暂停 / 下一台；台名区只展示</li>
+        <li>rail「广播」项右上角 8px 主色圆点 = 后台播放不中断</li>
+        <li>流地址过期自动续签时，副行显示『正在重新连接…』，不弹窗</li>
+        <li>上一台/下一台按当前列表顺序换台；线路首批只做自动选线与失败自动换线</li>
+      </ul>
+    </div>
+    <section class="stage" id="p2" aria-label="画板 p2 电台地方台播放中">
+      <div class="radio">
+        <nav class="rail" aria-label="主导航">
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></div><div class="lb">搜索</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 9v11h14V9"/></svg></div><div class="lb">推荐</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></div><div class="lb">分类</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8a5 5 0 1 0-10 0"/><path d="M3 16a9 4 0 0 0 18 0"/></svg></div><div class="lb">动态</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg></div><div class="lb">直播</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="13.5" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg></div><div class="lb">电视直播</div></div>
+          <div class="rail-item f active" tabindex="0"><div class="rail-dot" aria-hidden="true"></div><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M16.8 3 7.5 8.5"/><circle cx="8.8" cy="14.2" r="3"/><circle cx="14.9" cy="12.6" r=".9" fill="currentColor" stroke="none"/><circle cx="17.3" cy="14.2" r=".9" fill="currentColor" stroke="none"/><circle cx="14.9" cy="15.8" r=".9" fill="currentColor" stroke="none"/></svg></div><div class="lb">广播</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M10.2 8.8v6.4l5.6-3.2z" fill="currentColor" stroke="none"/></svg></div><div class="lb">CCTV影视</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.4Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></div><div class="lb">红果短剧</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></div><div class="lb">我的</div></div>
+          <div class="rail-flex"></div>
+          <div class="rail-bottom">
+            <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg></div><div class="lb">设置</div></div>
+            <div class="avatar f" tabindex="0" aria-label="账号"></div>
+          </div>
+        </nav>
+        <main class="r-main">
+          <header class="r-top">
+            <nav class="tabs" aria-label="电台分类">
+              <button type="button" class="tab f" tabindex="0">中央广播</button>
+              <button type="button" class="tab f active" tabindex="0" aria-current="true">地方台</button>
+              <button type="button" class="tab f" tabindex="0">网络台</button>
+              <button type="button" class="tab f" tabindex="0">我的收藏</button>
+            </nav>
+            <div class="clock">20:30</div>
+          </header>
+          <div class="r-chips" role="tablist" aria-label="省份筛选">
+            <button type="button" class="chip f on" tabindex="0" aria-current="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>河南</button>
+            <button type="button" class="chip f" tabindex="0">江苏</button>
+            <button type="button" class="chip f" tabindex="0">山东</button>
+            <button type="button" class="chip f" tabindex="0">浙江</button>
+            <button type="button" class="chip f" tabindex="0">河北</button>
+            <button type="button" class="chip f" tabindex="0">广东</button>
+            <button type="button" class="chip f" tabindex="0">四川</button>
+            <button type="button" class="chip f" tabindex="0">湖南</button>
+            <button type="button" class="chip f" tabindex="0">湖北</button>
+            <button type="button" class="chip f" tabindex="0">福建</button>
+            <button type="button" class="chip f" tabindex="0">安徽</button>
+            <button type="button" class="chip f" tabindex="0">辽宁</button>
+            <button type="button" class="chip f" tabindex="0">陕西</button>
+            <button type="button" class="chip f" tabindex="0">江西</button>
+            <button type="button" class="chip f" tabindex="0">广西</button>
+            <button type="button" class="chip f" tabindex="0">山西</button>
+          </div>
+          <div class="r-list">
+            <button type="button" class="r-row playing f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">河南新闻广播</span><span class="sub">FM 95.5 · 新闻</span></span>
+              <span class="right"><span class="playing"><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span><span class="pt">正在播放</span></span><span class="heart"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C7 16.5 3 13.2 3 9.3 3 6.4 5.2 4 8 4c1.6 0 3 .8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.4 5 5.3 0 3.9-4 7.2-9 11.7z"/></svg></span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">河南经济广播</span><span class="sub">大象财富 · FM 103.2</span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">河南交通广播</span><span class="sub">FM 104.1 · 交通</span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">河南音乐广播</span><span class="sub">FM 88.1 · 音乐</span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">河南信息广播</span><span class="sub">FM 105.6 · 资讯</span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">河南教育广播</span><span class="sub">FM 106.6 · 教育</span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">河南大象资讯台</span><span class="sub">FM 107.4 · 资讯</span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">巩义融媒</span><span class="sub">县级融媒 · 综合</span></span>
+            </button>
+          </div>
+          <div class="mini">
+            <span class="mini-logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+            <div class="mini-info">
+              <span class="mini-name">河南新闻广播</span>
+              <span class="mini-sub">正在播:新闻纵横 · 线路 1/2 · 央广网 · HLS</span>
+            </div>
+            <div class="mini-actions">
+              <button type="button" class="mini-btn fav f" tabindex="0" aria-label="取消收藏"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C7 16.5 3 13.2 3 9.3 3 6.4 5.2 4 8 4c1.6 0 3 .8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.4 5 5.3 0 3.9-4 7.2-9 11.7z"/></svg></button>
+              <button type="button" class="mini-btn f" tabindex="0" aria-label="上一台"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 5 8 7-8 7zM18 5v14"/></svg></button>
+              <button type="button" class="mini-play f focused" tabindex="0" aria-label="暂停"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.5 5h2.6v14H8.5zM12.9 5h2.6v14h-2.6z"/></svg></button>
+              <button type="button" class="mini-btn f" tabindex="0" aria-label="下一台"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 5-8 7 8 7zM6 5v14"/></svg></button>
+            </div>
+          </div>
+        </main>
+      </div>
+    </section>
+
+    <!-- ============ p3 电台 · 我的收藏 ============ -->
+    <div class="cap" data-for="p3">
+      <h2>画板 p3 · 电台 · 我的收藏</h2>
+      <ul>
+        <li>收藏 4 台，正在播放的台置顶并带播放态（主色台名 + 音柱 +「正在播放」）</li>
+        <li>长按 OK 键收藏或取消收藏（提示行文案说明）</li>
+        <li>第 3 行展示焦点态（scale 1.02 + 3px 主色描边 + 10% 状态层）</li>
+        <li>底部迷你条与 p2 相同：收藏 / 上一台 / 播放暂停 / 下一台，台名区只展示</li>
+      </ul>
+    </div>
+    <section class="stage" id="p3" aria-label="画板 p3 电台我的收藏">
+      <div class="radio">
+        <nav class="rail" aria-label="主导航">
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></div><div class="lb">搜索</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 9v11h14V9"/></svg></div><div class="lb">推荐</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></div><div class="lb">分类</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8a5 5 0 1 0-10 0"/><path d="M3 16a9 4 0 0 0 18 0"/></svg></div><div class="lb">动态</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg></div><div class="lb">直播</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="13.5" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg></div><div class="lb">电视直播</div></div>
+          <div class="rail-item f active" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M16.8 3 7.5 8.5"/><circle cx="8.8" cy="14.2" r="3"/><circle cx="14.9" cy="12.6" r=".9" fill="currentColor" stroke="none"/><circle cx="17.3" cy="14.2" r=".9" fill="currentColor" stroke="none"/><circle cx="14.9" cy="15.8" r=".9" fill="currentColor" stroke="none"/></svg></div><div class="lb">广播</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M10.2 8.8v6.4l5.6-3.2z" fill="currentColor" stroke="none"/></svg></div><div class="lb">CCTV影视</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.4Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></div><div class="lb">红果短剧</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></div><div class="lb">我的</div></div>
+          <div class="rail-flex"></div>
+          <div class="rail-bottom">
+            <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg></div><div class="lb">设置</div></div>
+            <div class="avatar f" tabindex="0" aria-label="账号"></div>
+          </div>
+        </nav>
+        <main class="r-main">
+          <header class="r-top">
+            <nav class="tabs" aria-label="电台分类">
+              <button type="button" class="tab f" tabindex="0">中央广播</button>
+              <button type="button" class="tab f" tabindex="0">地方台</button>
+              <button type="button" class="tab f" tabindex="0">网络台</button>
+              <button type="button" class="tab f active" tabindex="0" aria-current="true">我的收藏</button>
+            </nav>
+            <div class="clock">20:30</div>
+          </header>
+          <div class="r-hint">已收藏 4 个电台 · 长按 OK 键收藏或取消</div>
+          <div class="r-list">
+            <button type="button" class="r-row playing f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">河南新闻广播</span><span class="sub">FM 95.5 · 新闻</span></span>
+              <span class="right"><span class="playing"><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span><span class="pt">正在播放</span></span><span class="heart"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C7 16.5 3 13.2 3 9.3 3 6.4 5.2 4 8 4c1.6 0 3 .8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.4 5 5.3 0 3.9-4 7.2-9 11.7z"/></svg></span></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">中国之声</span><span class="sub">FM 106.1 · 新闻</span></span>
+              <span class="right heart"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C7 16.5 3 13.2 3 9.3 3 6.4 5.2 4 8 4c1.6 0 3 .8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.4 5 5.3 0 3.9-4 7.2-9 11.7z"/></svg></span>
+            </button>
+            <button type="button" class="r-row f focused" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">音乐之声</span><span class="sub">FM 90.0 · 音乐</span></span>
+              <span class="right heart"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C7 16.5 3 13.2 3 9.3 3 6.4 5.2 4 8 4c1.6 0 3 .8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.4 5 5.3 0 3.9-4 7.2-9 11.7z"/></svg></span>
+            </button>
+            <button type="button" class="r-row f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name">江苏新闻广播</span><span class="sub">FM 93.7 · 新闻</span></span>
+              <span class="right heart"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C7 16.5 3 13.2 3 9.3 3 6.4 5.2 4 8 4c1.6 0 3 .8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.4 5 5.3 0 3.9-4 7.2-9 11.7z"/></svg></span>
+            </button>
+          </div>
+          <div class="mini">
+            <span class="mini-logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+            <div class="mini-info">
+              <span class="mini-name">河南新闻广播</span>
+              <span class="mini-sub">正在播:新闻纵横 · 线路 1/2 · 央广网 · HLS</span>
+            </div>
+            <div class="mini-actions">
+              <button type="button" class="mini-btn fav f" tabindex="0" aria-label="取消收藏"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C7 16.5 3 13.2 3 9.3 3 6.4 5.2 4 8 4c1.6 0 3 .8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.4 5 5.3 0 3.9-4 7.2-9 11.7z"/></svg></button>
+              <button type="button" class="mini-btn f" tabindex="0" aria-label="上一台"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 5 8 7-8 7zM18 5v14"/></svg></button>
+              <button type="button" class="mini-play f" tabindex="0" aria-label="暂停"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.5 5h2.6v14H8.5zM12.9 5h2.6v14h-2.6z"/></svg></button>
+              <button type="button" class="mini-btn f" tabindex="0" aria-label="下一台"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 5-8 7 8 7zM6 5v14"/></svg></button>
+            </div>
+          </div>
+        </main>
+      </div>
+    </section>
+
+    <!-- ============ p4 电台 · 三种状态 ============ -->
+    <div class="cap" data-for="p4">
+      <h2>画板 p4 · 电台 · 三种状态</h2>
+      <ul>
+        <li>空态 / 加载中 / 加载失败三张状态卡；实际使用时各占整个列表区，此处并排仅为展示</li>
+        <li>页签在「地方台」下、无省份 chips；状态卡替代电台列表渲染</li>
+        <li>加载转圈为 SVG 圆弧 + CSS 旋转（1s linear infinite）；空态用描边心形、失败态用云朵加叉</li>
+        <li>失败态提供 filled tonal「重试」按钮（展示焦点态），成功后回到 p1/p2 列表形态</li>
+      </ul>
+    </div>
+    <section class="stage" id="p4" aria-label="画板 p4 电台三种状态">
+      <div class="radio">
+        <nav class="rail" aria-label="主导航">
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></div><div class="lb">搜索</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 9v11h14V9"/></svg></div><div class="lb">推荐</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></div><div class="lb">分类</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8a5 5 0 1 0-10 0"/><path d="M3 16a9 4 0 0 0 18 0"/></svg></div><div class="lb">动态</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg></div><div class="lb">直播</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="13.5" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg></div><div class="lb">电视直播</div></div>
+          <div class="rail-item f active" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M16.8 3 7.5 8.5"/><circle cx="8.8" cy="14.2" r="3"/><circle cx="14.9" cy="12.6" r=".9" fill="currentColor" stroke="none"/><circle cx="17.3" cy="14.2" r=".9" fill="currentColor" stroke="none"/><circle cx="14.9" cy="15.8" r=".9" fill="currentColor" stroke="none"/></svg></div><div class="lb">广播</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M10.2 8.8v6.4l5.6-3.2z" fill="currentColor" stroke="none"/></svg></div><div class="lb">CCTV影视</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.4Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg></div><div class="lb">红果短剧</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg></div><div class="lb">我的</div></div>
+          <div class="rail-flex"></div>
+          <div class="rail-bottom">
+            <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg></div><div class="lb">设置</div></div>
+            <div class="avatar f" tabindex="0" aria-label="账号"></div>
+          </div>
+        </nav>
+        <main class="r-main">
+          <header class="r-top">
+            <nav class="tabs" aria-label="电台分类">
+              <button type="button" class="tab f" tabindex="0">中央广播</button>
+              <button type="button" class="tab f active" tabindex="0" aria-current="true">地方台</button>
+              <button type="button" class="tab f" tabindex="0">网络台</button>
+              <button type="button" class="tab f" tabindex="0">我的收藏</button>
+            </nav>
+            <div class="clock">20:30</div>
+          </header>
+          <div class="r-state">
+            <div class="state-card">
+              <span class="st-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21C7 16.5 3 13.2 3 9.3 3 6.4 5.2 4 8 4c1.6 0 3 .8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.4 5 5.3 0 3.9-4 7.2-9 11.7z"/></svg></span>
+              <div class="st-t">还没有收藏的电台</div>
+              <div class="st-d">在电台列表里长按 OK 键收藏</div>
+            </div>
+            <div class="state-card">
+              <span class="st-ic accent"><svg class="spin" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true"><circle cx="24" cy="24" r="18" stroke-dasharray="85 113"/></svg></span>
+              <div class="st-d">正在加载电台列表…</div>
+            </div>
+            <div class="state-card">
+              <span class="st-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.8 19a4.3 4.3 0 0 1-.44-8.58 6.2 6.2 0 0 1 12.1-1.5A4.1 4.1 0 0 1 17.3 19z"/><path d="m10 12.5 4 4m0-4-4 4"/></svg></span>
+              <div class="st-t">电台列表加载失败</div>
+              <div class="st-d">请检查网络后重试</div>
+              <button type="button" class="btn-tonal f focused" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 1 1-2.3-5.6"/><path d="M21 3v6h-6"/></svg>重试</button>
+            </div>
+          </div>
+        </main>
+      </div>
+    </section>
+
+    <!-- ============ p5 设置 · 电视广播 ============ -->
+    <div class="cap" data-for="p5">
+      <h2>画板 p5 · 设置 · 电视广播</h2>
+      <ul>
+        <li>新增「广播」组（主色 3px 外框标记本次新增）：广播入口默认关闭，整行展示焦点态（inset 3px 主色描边 + 10% 状态层，不放大）</li>
+        <li>设置分类 rail：通用 / 显示 / 播放设置 / 播放界面 / 弹幕设置 / 电视广播（选中）/ 青少年模式 / 关于</li>
+        <li>行高由通用 108 压缩至 88、组标题为组外小标签，以便整屏容纳 4 组设置</li>
+        <li>开关沿用 M3 形态（轨 64×40、把手 24）；X5 内核右侧 val-chip 显示「未安装」</li>
+        <li>CCTV直播 / 直播极速模式 / 影视极速模式为开启态，其余入口默认关闭</li>
+      </ul>
+    </div>
+    <section class="stage" id="p5" aria-label="画板 p5 设置电视广播">
+      <div class="settings">
+        <nav class="rail" aria-label="设置分类">
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg></div><div class="lb">通用</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></div><div class="lb">显示</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17V7a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10M3 17h18M16 9h3l2 3v5h-5"/></svg></div><div class="lb">播放设置</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></svg></div><div class="lb">播放界面</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h9"/></svg></div><div class="lb">弹幕设置</div></div>
+          <div class="rail-item f active" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M16.8 3 7.5 8.5"/><circle cx="8.8" cy="14.2" r="3"/><circle cx="14.9" cy="12.6" r=".9" fill="currentColor" stroke="none"/><circle cx="17.3" cy="14.2" r=".9" fill="currentColor" stroke="none"/><circle cx="14.9" cy="15.8" r=".9" fill="currentColor" stroke="none"/></svg></div><div class="lb">电视广播</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="m9.5 11.5 2 2 3.5-3.5"/></svg></div><div class="lb">青少年模式</div></div>
+          <div class="rail-item f" tabindex="0"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M12 11v5"/></svg></div><div class="lb">关于</div></div>
+          <div class="rail-flex"></div>
+        </nav>
+        <main class="s-main">
+          <div class="h40" style="margin-bottom:24px">设置 · 电视广播</div>
+          <div class="s-list">
+            <div class="s-cat">电视直播</div>
+            <div class="s-group">
+              <div class="s-row f" tabindex="0"><svg class="ri-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg><div><div class="rt">CCTV直播</div></div><div class="right"><div class="m3-sw on"></div></div></div>
+              <div class="s-row f" tabindex="0"><svg class="ri-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h7l-1 8 10-12h-7z"/></svg><div><div class="rt">直播极速模式</div><div class="rd">低延迟优先，画质自动降低</div></div><div class="right"><div class="m3-sw on"></div></div></div>
+              <div class="s-row f" tabindex="0"><svg class="ri-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12 4 7.5"/></svg><div><div class="rt">X5内核替换</div><div class="rd">用腾讯 X5 内核替换系统 WebView</div></div><div class="right"><span class="val-chip">未安装</span></div></div>
+              <div class="s-row f" tabindex="0"><svg class="ri-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="13.5" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg><div><div class="rt">B站直播入口</div><div class="rd">在侧栏显示 B站直播入口</div></div><div class="right"><div class="m3-sw"></div></div></div>
+            </div>
+            <div class="s-cat">广播</div>
+            <div class="s-group new">
+              <div class="s-row f focused" tabindex="0"><svg class="ri-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M16.8 3 7.5 8.5"/><circle cx="8.8" cy="14.2" r="3"/><circle cx="14.9" cy="12.6" r=".9" fill="currentColor" stroke="none"/><circle cx="17.3" cy="14.2" r=".9" fill="currentColor" stroke="none"/><circle cx="14.9" cy="15.8" r=".9" fill="currentColor" stroke="none"/></svg><div><div class="rt">广播入口</div><div class="rd">在侧栏显示「广播」入口</div></div><div class="right"><div class="m3-sw"></div></div></div>
+            </div>
+            <div class="s-cat">CCTV影视</div>
+            <div class="s-group">
+              <div class="s-row f" tabindex="0"><svg class="ri-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M10.2 8.8v6.4l5.6-3.2z" fill="currentColor" stroke="none"/></svg><div><div class="rt">CCTV影视入口</div><div class="rd">在侧栏显示 CCTV影视入口</div></div><div class="right"><div class="m3-sw"></div></div></div>
+              <div class="s-row f" tabindex="0"><svg class="ri-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 3 14h7l-1 8 10-12h-7z"/></svg><div><div class="rt">影视极速模式</div><div class="rd">省流优先，画质自动降低</div></div><div class="right"><div class="m3-sw on"></div></div></div>
+            </div>
+            <div class="s-cat">红果短剧</div>
+            <div class="s-group">
+              <div class="s-row f" tabindex="0"><svg class="ri-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.4Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg><div><div class="rt">红果短剧入口</div><div class="rd">在侧栏显示 红果短剧入口</div></div><div class="right"><div class="m3-sw"></div></div></div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </section>
+
+</div>
+
+<script>
+(function () {
+  const root = document.getElementById('mytvb-radio');
+  const wrap = root.querySelector('.stage-wrap');
+  const stages = Array.from(root.querySelectorAll('.stage'));
+  const caps = Array.from(root.querySelectorAll('.cap'));
+  const pageBtns = Array.from(root.querySelectorAll('.chrome [data-page]'));
+  const RAW = new URLSearchParams(location.search).get('raw') !== null;   /* ?raw=1 平铺全部 */
+
+  /* ---- 画布缩放（raw 模式不缩放、不平铺裁剪） ---- */
+  function fit() {
+    if (RAW) { wrap.style.height = 'auto'; stages.forEach(s => { s.style.transform = ''; }); return; }
+    const s = wrap.clientWidth / 1920;
+    stages.forEach(st => { st.style.transform = 'scale(' + s + ')'; });
+    const cap = wrap.querySelector('.cap.on');
+    const ch = cap ? cap.offsetHeight : 0;
+    wrap.style.height = (ch + 1080 * s) + 'px';
+    wrap.scrollTop = 0; wrap.scrollLeft = 0;   /* 锚点导航可能编程滚动 overflow:hidden 容器，复位之 */
+    window.scrollTo(0, 0);   /* 展示页固定从顶部呈现，避免浏览器因聚焦元素触发初始滚动 */
+  }
+
+  /* ---- 画板切换 ---- */
+  function show(id) {
+    pageBtns.forEach(b => b.classList.toggle('on', b.dataset.page === id));
+    stages.forEach(st => st.classList.toggle('on', st.id === id));
+    caps.forEach(c => c.classList.toggle('on', c.dataset.for === id));
+    const f = document.querySelector('#' + id + ' .f');
+    if (f) { try { f.focus({ preventScroll: true }); } catch (e) {} }
+    fit();
+  }
+  const ids = stages.map(s => s.id);
+  if (new URLSearchParams(location.search).get('theme') === 'light') root.classList.add('light');
+  const h = location.hash.replace('#', '');
+  if (RAW) {
+    stages.forEach(s => s.classList.add('on'));
+    caps.forEach(c => c.classList.add('on'));
+    pageBtns.forEach(b => b.classList.remove('on'));
+  } else {
+    show(ids.includes(h) ? h : ids[0]);
+  }
+
+  /* ---- 主题切换 ---- */
+  const themeBtn = document.getElementById('theme-toggle');
+  themeBtn.addEventListener('click', () => {
+    root.classList.toggle('light');
+    themeBtn.textContent = root.classList.contains('light') ? '切换黑色主题' : '切换白色主题';
+  });
+
+  pageBtns.forEach(b => b.addEventListener('click', () => show(b.dataset.page)));
+
+  /* ---- 方向键焦点导航（当前画板内按几何位置就近移动） ---- */
+  const GAP = 14;
+  const FOCI = '.stage.on .f, .stage.on [tabindex="0"]';
+  function moveFocus(dir) {
+    const cur = document.activeElement;
+    if (!cur) return;
+    const a = cur.getBoundingClientRect();
+    const cx = a.left + a.width / 2, cy = a.top + a.height / 2;
+    let best = null, bestScore = Infinity;
+    Array.from(new Set(Array.from(root.querySelectorAll(FOCI)))).forEach(el => {
+      if (el === cur) return;
+      const b = el.getBoundingClientRect();
+      const bx = b.left + b.width / 2, by = b.top + b.height / 2;
+      const dx = bx - cx, dy = by - cy;
+      let primary, cross;
+      if (dir === 'left')      { if (dx >= -GAP) return; primary = -dx; cross = Math.abs(dy); }
+      else if (dir === 'right'){ if (dx <=  GAP) return; primary =  dx; cross = Math.abs(dy); }
+      else if (dir === 'up')   { if (dy >= -GAP) return; primary = -dy; cross = Math.abs(dx); }
+      else                     { if (dy <=  GAP) return; primary =  dy; cross = Math.abs(dx); }
+      const overlap = dir === 'left' || dir === 'right'
+        ? Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
+        : Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+      const score = primary - Math.min(overlap, 200) * .5 + cross * .9;
+      if (score < bestScore) { bestScore = score; best = el; }
+    });
+    if (best) best.focus();
+  }
+  document.addEventListener('keydown', e => {
+    const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+    if (!map[e.key] && e.key !== 'Enter') return;
+    /* 无焦点兜底：直接按方向键 → 先落焦到当前画板第一个可聚焦元素 */
+    let cur = document.activeElement;
+    if (!cur || !root.contains(cur) || !(cur.classList.contains('f') || cur.hasAttribute('tabindex'))) {
+      cur = root.querySelector('.stage.on .f');
+      if (!cur) return;
+      cur.focus();
+    }
+    if (map[e.key]) { e.preventDefault(); moveFocus(map[e.key]); }
+    if (e.key === 'Enter') {
+      cur.classList.add('pressed');
+      const off = () => cur.classList.remove('pressed');
+      cur.addEventListener('keyup', off, { once: true });
+      setTimeout(off, 220);
+    }
+  });
+
+  window.addEventListener('resize', fit);
+  fit();
+})();
+</script>
+</body>
+</html>

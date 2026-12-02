@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:exitFadeDuration="@android:integer/config_shortAnimTime">
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="?attr/colorPrimary" />
+            <corners android:radius="@dimen/px28" />
+        </shape>
+    </item>
+    <item android:state_focused="true" android:state_selected="true">
+        <shape android:shape="rectangle">
+            <solid android:color="?attr/colorAccent" />
+            <stroke
+                android:width="@dimen/px3"
+                android:color="@android:color/white" />
+            <corners android:radius="@dimen/px28" />
+        </shape>
+    </item>
+    <item android:state_focused="true">
+        <shape android:shape="rectangle">
+            <solid android:color="?attr/colorControlHighlight" />
+            <stroke
+                android:width="@dimen/px3"
+                android:color="?attr/colorAccent" />
+            <corners android:radius="@dimen/px28" />
+        </shape>
+    </item>
+    <item android:state_selected="true">
+        <shape android:shape="rectangle">
+            <solid android:color="?attr/colorAccent" />
+            <corners android:radius="@dimen/px28" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="?attr/buttonBackgroundColor" />
+            <stroke
+                android:width="@dimen/px1"
+                android:color="?attr/buttonStrokeColor" />
+            <corners android:radius="@dimen/px28" />
+        </shape>
+    </item>
+</selector>

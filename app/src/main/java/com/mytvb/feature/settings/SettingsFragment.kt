@@ -141,6 +141,8 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         // 与 PlayerWakeFocusStore.STORE_KEY 同键；空=默认落播放/暂停
         private const val KEY_PLAYER_WAKE_FOCUS = PlayerWakeFocusStore.STORE_KEY
         private const val KEY_CCTV_LIVE_ENTRY = "cctv_live_entry"
+        // 广播入口开关（存储值"开/关"，默认关）：开启后侧栏出现广播按钮，进入网络收音机页
+        private const val KEY_RADIO_ENTRY = "radio_entry"
         private const val KEY_CCTV_VOD_ENTRY = "cctv_vod_entry"
         // 红果短剧入口开关（存储值"开/关"，默认关）：开启后侧栏功能区出现红果按钮；
         // 红果账号/设备身份与 B 站完全隔离（独立 DataStore + 独立网络栈）
@@ -549,6 +551,9 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
                 plain(KEY_X5_CORE, R.string.x5_core_replace, getString(R.string.x5_status_not_installed)),
                 stored(KEY_LIVE_ENTRY, R.string.live_entry, "关")
             )),
+            SettingGroup(R.string.setting_group_radio, listOf(
+                stored(KEY_RADIO_ENTRY, R.string.radio_entry, "关", R.string.radio_entry_desc)
+            )),
             SettingGroup(R.string.setting_group_tv_vod, listOf(
                 stored(KEY_CCTV_VOD_ENTRY, R.string.cctv_vod, "关"),
                 stored(KEY_CCTV_NATIVE_VOD, R.string.cctv_native_vod, "开")
@@ -950,6 +955,10 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             KEY_CCTV_LIVE_ENTRY -> toggle(key) {
                 appSettings.putStringBlocking(key, it)
                 (activity as? MainActivity)?.applyCctvLiveEntryVisibility()
+            }
+            KEY_RADIO_ENTRY -> toggle(key) {
+                appSettings.putStringBlocking(key, it)
+                (activity as? MainActivity)?.applyRadioEntryVisibility()
             }
             KEY_CCTV_NATIVE_LIVE -> toggle(key)
             KEY_CCTV_VOD_ENTRY -> toggle(key) {
@@ -1621,6 +1630,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         applyStored(KEY_FOCUS_AUTO_SWITCH)
         applyStored(KEY_EXIT_DOUBLE_CONFIRM)
         applyStored(KEY_CCTV_LIVE_ENTRY)
+        applyStored(KEY_RADIO_ENTRY)
         applyStored(KEY_CCTV_NATIVE_LIVE)
         applyStored(KEY_CCTV_VOD_ENTRY)
         applyStored(KEY_CCTV_NATIVE_VOD)

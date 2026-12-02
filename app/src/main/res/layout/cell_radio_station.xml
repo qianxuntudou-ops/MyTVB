@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/px113"
+    android:background="@drawable/bg_radio_station"
+    android:clickable="true"
+    android:focusable="true"
+    android:longClickable="true"
+    android:paddingStart="@dimen/px24"
+    android:paddingEnd="@dimen/px24">
+
+    <ImageView
+        android:id="@+id/iv_station_logo"
+        android:layout_width="@dimen/px88"
+        android:layout_height="@dimen/px88"
+        android:background="?attr/fourthBackgroundColor"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        android:src="@drawable/ic_radio_station_placeholder"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <TextView
+        android:id="@+id/tv_station_name"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/px24"
+        android:layout_marginEnd="@dimen/px8"
+        android:ellipsize="end"
+        android:singleLine="true"
+        android:textColor="?android:attr/textColorPrimary"
+        android:textSize="@dimen/px28"
+        app:layout_constraintBottom_toTopOf="@id/tv_station_program"
+        app:layout_constraintEnd_toStartOf="@id/iv_station_playing"
+        app:layout_constraintStart_toEndOf="@id/iv_station_logo"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintVertical_chainStyle="packed"
+        app:layout_goneMarginEnd="0dp" />
+
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/iv_station_playing"
+        android:layout_width="@dimen/px30"
+        android:layout_height="@dimen/px30"
+        android:layout_marginEnd="@dimen/px8"
+        android:clickable="false"
+        android:contentDescription="@null"
+        android:focusable="false"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="@id/tv_station_name"
+        app:layout_constraintEnd_toStartOf="@id/iv_station_favorite"
+        app:layout_constraintTop_toTopOf="@id/tv_station_name"
+        app:srcCompat="@drawable/playing" />
+
+    <TextView
+        android:id="@+id/tv_station_program"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/px24"
+        android:layout_marginTop="@dimen/px4"
+        android:layout_marginEnd="@dimen/px16"
+        android:ellipsize="end"
+        android:singleLine="true"
+        android:textColor="?android:attr/textColorSecondary"
+        android:textSize="@dimen/px22"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toStartOf="@id/iv_station_favorite"
+        app:layout_constraintStart_toEndOf="@id/iv_station_logo"
+        app:layout_constraintTop_toBottomOf="@id/tv_station_name"
+        app:layout_goneMarginEnd="0dp" />
+
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/iv_station_favorite"
+        android:layout_width="@dimen/px36"
+        android:layout_height="@dimen/px36"
+        android:contentDescription="@string/radio_favorite"
+        android:scaleType="fitCenter"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:srcCompat="@drawable/ic_radio_favorite_filled"
+        app:tint="?attr/colorAccent" />
+
+</androidx.constraintlayout.widget.ConstraintLayout>

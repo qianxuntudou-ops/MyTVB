@@ -1,0 +1,478 @@
+package com.mytvb.feature.radio.player
+
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import com.mytvb.core.common.log.AppLog
+import com.mytvb.feature.player.PlayerInstancePool
+import com.mytvb.feature.player.PlayerPlaybackPolicy
+import com.mytvb.feature.player.session.PlaybackService
+import com.mytvb.feature.player.session.PlaybackSessionCoordinator
+import com.mytvb.feature.player.session.PlaybackSessionInfo
+import com.mytvb.feature.radio.data.RadioCatalogRepository
+import com.mytvb.feature.radio.model.RadioStation
+import com.mytvb.ui.activity.MainActivity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import org.koin.mp.KoinPlatform
+import java.util.Collections
+import java.util.IdentityHashMap
+import java.util.concurrent.TimeoutException
+
+/**
+ * 收音机纯音频播放控制器：
+ * - 单例持有无 Surface 的 ExoPlayer（音频焦点托管 + 耳机拔出暂停 + 网络唤醒锁）；
+ * - 切台前检查签名安全窗口，遇错按 [RadioFallbackPolicy] 自动续签重试或换备线；
+ * - 看门狗监控起播/重缓冲超时，前后台通过 [ProcessLifecycleOwner] 衔接 [PlaybackSessionCoordinator]。
+ */
+class RadioPlayerController(
+    private val context: Context,
+    private val repository: RadioCatalogRepository,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val watchdogTimeoutMs: Long = 20_000L,
+) {
+    private val appContext: Context = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val _state = MutableStateFlow(RadioPlaybackState())
+    val state: StateFlow<RadioPlaybackState> = _state.asStateFlow()
+
+    private var playerInitialized = false
+    private var generation: Long = 0L
+    private var currentStation: RadioStation? = null
+    private var currentSourceIndex: Int = 0
+    private var alreadyRefreshed: Boolean = false
+    private var hasStarted: Boolean = false
+    private var watchdogRunnable: Runnable? = null
+
+    private val playerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (!isPlaying) return
+            cancelWatchdog()
+            hasStarted = true
+            val cur = _state.value
+            if (cur.station != null) {
+                _state.value = cur.copy(
+                    status = RadioPlaybackStatus.PLAYING,
+                    buffering = false,
+                )
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            when (playbackState) {
+                Player.STATE_IDLE -> {
+                    cancelWatchdog()
+                }
+
+                Player.STATE_READY -> {
+                    cancelWatchdog()
+                    hasStarted = true
+                    val cur = _state.value
+                    if (cur.station != null) {
+                        _state.value = cur.copy(
+                            status = if (player.playWhenReady) {
+                                RadioPlaybackStatus.PLAYING
+                            } else {
+                                RadioPlaybackStatus.PAUSED
+                            },
+                            buffering = false,
+                        )
+                    }
+                }
+
+                Player.STATE_BUFFERING -> {
+                    val cur = _state.value
+                    if (cur.station != null && hasStarted) {
+                        _state.value = cur.copy(buffering = true)
+                        if (player.playWhenReady) {
+                            armWatchdog()
+                        }
+                    }
+                }
+
+                Player.STATE_ENDED -> {
+                    if (currentStation != null) {
+                        handleError(IllegalStateException("直播流意外结束"))
+                    }
+                }
+            }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady) {
+                cancelWatchdog()
+                val cur = _state.value
+                if (cur.station != null &&
+                    cur.status != RadioPlaybackStatus.IDLE &&
+                    cur.status != RadioPlaybackStatus.ERROR
+                ) {
+                    _state.value = cur.copy(
+                        status = RadioPlaybackStatus.PAUSED,
+                        buffering = false,
+                    )
+                }
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            handleError(error)
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private val player: ExoPlayer by lazy {
+        playerInitialized = true
+        ExoPlayer.Builder(appContext)
+            .setRenderersFactory(PlayerInstancePool.createRenderersFactory(appContext))
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(5_000, 15_000, 1_500, 3_000)
+                    .build()
+            )
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+            .also { p ->
+                PlayerPlaybackPolicy.apply(p)
+                p.addListener(playerListener)
+            }
+    }
+
+    private val processLifecycleObserver = object : DefaultLifecycleObserver {
+        override fun onStop(owner: LifecycleOwner) {
+            if (!playerInitialized) return
+            if (_state.value.status != RadioPlaybackStatus.ERROR && (player.playWhenReady || player.isPlaying)) {
+                PlaybackSessionCoordinator.startBackgroundIfAttached(
+                    context = appContext,
+                    player = player,
+                    ignoreSetting = true,
+                )
+            }
+        }
+
+        override fun onStart(owner: LifecycleOwner) {
+            if (playerInitialized && PlaybackSessionCoordinator.isAttachedTo(player)) {
+                PlaybackService.stop(appContext)
+            }
+        }
+    }
+
+    init {
+        val register = {
+            ProcessLifecycleOwner.get().lifecycle.addObserver(processLifecycleObserver)
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            register()
+        } else {
+            mainHandler.post(register)
+        }
+    }
+
+    /** 切台：从第 0 条线路起播。播放前若目录已超过签名安全窗口先续签。 */
+    fun play(station: RadioStation) {
+        playInternal(station, 0)
+    }
+
+    /** 手动切下一线路：无会话 / 单线路 / 播放器未初始化时不动作返回 false。 */
+    fun switchToNextSource(): Boolean {
+        val station = _state.value.station ?: return false
+        if (!playerInitialized || station.sources.size <= 1) return false
+        val next = (_state.value.sourceIndex + 1) % station.sources.size
+        playInternal(station, next)
+        return true
+    }
+
+    /** 起播指定电台的 [startIndex] 线路。播放前若目录已超过签名安全窗口先续签。 */
+    private fun playInternal(station: RadioStation, startIndex: Int) {
+        val currentGeneration = ++generation
+        cancelWatchdog()
+        alreadyRefreshed = false
+        hasStarted = false
+        currentStation = station
+        currentSourceIndex = startIndex
+        if (playerInitialized) {
+            player.stop()
+        }
+        _state.value = RadioPlaybackState(
+            station = station,
+            sourceIndex = startIndex,
+            status = RadioPlaybackStatus.CONNECTING,
+            buffering = false,
+        )
+        scope.launch {
+            val fresh = if (repository.needsRefresh(station)) {
+                try {
+                    repository.refresh(station)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLog.w(TAG, "续签失败，先用原地址试: ${station.name}", e)
+                    station
+                }
+            } else {
+                station
+            }
+            if (generation != currentGeneration) return@launch
+            startSource(fresh, startIndex)
+        }
+    }
+
+    fun togglePlayPause() {
+        if (!playerInitialized || currentStation == null) return
+        if (player.playWhenReady && _state.value.status != RadioPlaybackStatus.ERROR) {
+            pause()
+        } else {
+            resume()
+        }
+    }
+
+    fun pause() {
+        if (currentStation == null) return
+        generation++
+        cancelWatchdog()
+        if (playerInitialized) {
+            player.playWhenReady = false
+        }
+    }
+
+    fun resume() {
+        if (_state.value.status == RadioPlaybackStatus.ERROR) {
+            currentStation?.let { play(it) }
+            return
+        }
+        val station = currentStation ?: return
+        if (!playerInitialized) return
+        val p = player
+        if (!PlaybackSessionCoordinator.isAttachedTo(p)) {
+            attachSession(station)
+        }
+        if (p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED) {
+            startSource(station, currentSourceIndex)
+        } else {
+            p.playWhenReady = true
+            if (p.playbackState == Player.STATE_BUFFERING) {
+                _state.value = _state.value.copy(
+                    status = RadioPlaybackStatus.PLAYING,
+                    buffering = true,
+                )
+                armWatchdog()
+            }
+        }
+    }
+
+    /** 停播、从协调器卸下、状态归 IDLE */
+    fun stop() {
+        generation++
+        cancelWatchdog()
+        val hadPlayer = playerInitialized
+        currentStation = null
+        currentSourceIndex = 0
+        alreadyRefreshed = false
+        hasStarted = false
+        _state.value = RadioPlaybackState()
+        if (hadPlayer) {
+            if (PlaybackSessionCoordinator.isAttachedTo(player)) {
+                PlaybackService.stop(appContext)
+            }
+            PlaybackSessionCoordinator.detach(player)
+            player.stop()
+        }
+    }
+
+    private fun startSource(station: RadioStation, index: Int) {
+        val source = station.sources.getOrNull(index)
+        if (source == null) {
+            markFailed(station, IllegalStateException("电台无可用线路: ${station.name}"))
+            return
+        }
+        currentStation = station
+        currentSourceIndex = index
+        hasStarted = false
+        val p = player
+        p.stop()
+        p.setMediaItem(MediaItem.fromUri(source.url))
+        p.prepare()
+        p.playWhenReady = true
+        _state.value = RadioPlaybackState(
+            station = station,
+            sourceIndex = index,
+            status = RadioPlaybackStatus.CONNECTING,
+            buffering = false,
+        )
+        armWatchdog()
+        attachSession(station)
+    }
+
+    private fun attachSession(station: RadioStation) {
+        PlaybackSessionCoordinator.attach(
+            context = appContext,
+            player = player,
+            info = PlaybackSessionInfo(
+                title = station.name,
+                artist = station.program,
+                isLive = true,
+            ),
+            activityIntent = openAppIntent(),
+            stopOnTaskRemoved = true,
+            onTaskRemovedStop = { stop() },
+        )
+    }
+
+    private fun openAppIntent(): Intent =
+        Intent(appContext, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+    private fun handleError(error: Throwable) {
+        val station = currentStation ?: return
+        val src = station.sources.getOrNull(currentSourceIndex) ?: return
+        val code = findHttpCode(error)
+        val currentGeneration = generation
+        when (val decision = RadioFallbackPolicy.decide(
+            httpCode = code,
+            sourceSigned = src.signed,
+            alreadyRefreshed = alreadyRefreshed,
+            sourceIndex = currentSourceIndex,
+            sourceCount = station.sources.size,
+        )) {
+            RadioFallbackDecision.RefreshAndRetry -> {
+                alreadyRefreshed = true
+                cancelWatchdog()
+                AppLog.w(TAG, "403 续签重试: ${station.name} 线路 ${currentSourceIndex + 1}", error)
+                scope.launch {
+                    val fresh = try {
+                        repository.refresh(station)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppLog.w(TAG, "续签失败换下一线路: ${station.name}", e)
+                        if (generation == currentGeneration) {
+                            fallbackToNextOrFail(station, e)
+                        }
+                        return@launch
+                    }
+                    if (generation != currentGeneration) return@launch
+                    if (fresh.sources.isEmpty()) {
+                        markFailed(fresh, error)
+                        return@launch
+                    }
+                    val targetIndex = currentSourceIndex.coerceIn(0, fresh.sources.size - 1)
+                    startSource(fresh, targetIndex)
+                }
+            }
+
+            is RadioFallbackDecision.NextSource -> {
+                AppLog.w(
+                    TAG,
+                    "换线路 → ${decision.index + 1}/${station.sources.size}: ${station.name}",
+                    error,
+                )
+                startSource(station, decision.index)
+            }
+
+            RadioFallbackDecision.Fail -> {
+                markFailed(station, error)
+            }
+        }
+    }
+
+    private fun fallbackToNextOrFail(station: RadioStation, error: Throwable) {
+        when (val decision = RadioFallbackPolicy.decide(
+            httpCode = null,
+            sourceSigned = false,
+            alreadyRefreshed = true,
+            sourceIndex = currentSourceIndex,
+            sourceCount = station.sources.size,
+        )) {
+            is RadioFallbackDecision.NextSource -> {
+                AppLog.w(
+                    TAG,
+                    "换线路 → ${decision.index + 1}/${station.sources.size}: ${station.name}",
+                    error,
+                )
+                startSource(station, decision.index)
+            }
+
+            RadioFallbackDecision.Fail,
+            RadioFallbackDecision.RefreshAndRetry -> {
+                markFailed(station, error)
+            }
+        }
+    }
+
+    private fun markFailed(station: RadioStation, error: Throwable) {
+        cancelWatchdog()
+        if (playerInitialized) {
+            player.playWhenReady = false
+            player.stop()
+        }
+        _state.value = _state.value.copy(
+            status = RadioPlaybackStatus.ERROR,
+            buffering = false,
+        )
+        AppLog.w(TAG, "全部线路失败: ${station.name}", error)
+    }
+
+    private fun armWatchdog() {
+        cancelWatchdog()
+        val expectedGeneration = generation
+        val expectedIndex = currentSourceIndex
+        val runnable = Runnable {
+            watchdogRunnable = null
+            if (generation != expectedGeneration || currentSourceIndex != expectedIndex) return@Runnable
+            handleError(TimeoutException("线路 ${expectedIndex + 1} ${watchdogTimeoutMs}ms 内未起播"))
+        }
+        watchdogRunnable = runnable
+        mainHandler.postDelayed(runnable, watchdogTimeoutMs)
+    }
+
+    private fun cancelWatchdog() {
+        watchdogRunnable?.let { mainHandler.removeCallbacks(it) }
+        watchdogRunnable = null
+    }
+
+    companion object {
+        private const val TAG = "RadioPlayer"
+
+        /** 进程级单例（照 PlaybackSessionCoordinator 形态） */
+        val instance: RadioPlayerController by lazy {
+            RadioPlayerController(
+                KoinPlatform.getKoin().get<Context>().applicationContext,
+                RadioCatalogRepository.instance,
+            )
+        }
+
+        /** 沿 cause 链找 HTTP 状态码（HttpDataSource.InvalidResponseCodeException.responseCode），无则 null；用 identity 集合防环。 */
+        @OptIn(UnstableApi::class)
+        fun findHttpCode(error: Throwable): Int? {
+            val visited = Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
+            var current: Throwable? = error
+            while (current != null && visited.add(current)) {
+                if (current is HttpDataSource.InvalidResponseCodeException) {
+                    return current.responseCode
+                }
+                current = current.cause
+            }
+            return null
+        }
+    }
+}

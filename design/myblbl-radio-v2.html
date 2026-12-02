@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyBLBL 网络收音机 v2 · 左右分栏设计稿</title>
+<style>
+/* ================================================================
+   MyBLBL 网络收音机 v2 · 左右分栏（延续 myblbl-radio 的 M3E 语言）
+   ------------------------------------------------------------
+   结构变化：全宽列表 + 底部迷你条 → 左栏(2/3) 列表 + 右栏(1/3) 整高播放面板
+   焦点链：页签 → 省份 chips → 电台卡片；列表右缘 RIGHT → 面板，面板 LEFT → 列表
+   面板四状态：playing / empty / connecting / paused（2×2 画板）
+   焦点三件套（TV 压缩口径）：3px accent 描边 + 20px glow(accent 35%) + scale 1.05
+   + 10% 状态层；聚焦 110ms / 失焦复位 80ms / 按下 130ms；CSS transition 天然可打断
+   ================================================================ */
+:root{
+  /* ---- dark scheme（默认，TV 从暗主题出发）---- */
+  --surface:#111113; --sc-low:#1b1b1f; --sc:#202024; --sc-high:#2a2a2f; --sc-highest:#333338;
+  --on-surface:#e6e3ea; --on-surface-var:#c6c3cf;
+  --outline:#48454f; --outline-var:#5a5764;
+  --primary:#bb86fc; --on-primary:#21005d; --primary-c:#4a248f; --on-primary-c:#eadcff;
+  --secondary:#cbc2db; --secondary-c:#464058; --on-secondary-c:#e8def8;
+  --glow:rgba(187,134,252,.35);
+  --clock-bg:rgba(255,255,255,.14); --clock-border:rgba(255,255,255,.26);
+  /* ---- 字阶 ---- */
+  --fs-page:40px;      /* 面板台名（大标题） */
+  --fs-name:26px;      /* 电台卡台名 */
+  --fs-sub:18px;       /* 电台卡副行 */
+  --fs-tab:28px;       /* 页签 */
+  --fs-chip:24px;      /* 省份 chip */
+  --fs-prog:24px;      /* 节目/状态副标题 */
+  --fs-line:22px;      /* 线路 chip */
+  --fs-empty:28px;     /* 面板空态文案 */
+  --fs-rail:16px;      /* 侧栏标签 */
+  --fs-clock:24px;
+  /* ---- 布局 ---- */
+  --rail-w:100px;
+  --pad-top:34px; --pad-right:54px; --pad-bottom:40px; --pad-left:10px;
+  --gap-col:24px;      /* 左右栏间距 */
+  --gap-list:16px;     /* 卡片网格间距 */
+  --card-h:124px; --logo-card:88px; --logo-panel:200px;
+  /* ---- 圆角 ---- */
+  --radius-card:16px; --radius-panel:28px; --radius-full:999px;
+  /* ---- 动效 ---- */
+  --ease-out:cubic-bezier(.05,.7,.1,1);   /* emphasized-decelerate */
+  --dur-focus:110ms; --dur-blur:80ms; --dur-press:130ms;
+  /* 均衡器（面板四柱主动效） */
+  --eq-w:10px; --eq-gap:8px; --eq-min:12px; --eq-max:44px; --eq-dur:.9s;
+  --eq-slow-dur:1.6s; --eq-slow-max:18px;  /* 连接中：1.6s、上限 40% */
+}
+html.light{
+  --surface:#fdf8fb; --sc-low:#f5eef3; --sc:#efe7ee; --sc-high:#e9dfe8; --sc-highest:#e3d8e2;
+  --on-surface:#1c1a1f; --on-surface-var:#4a4550;
+  --outline:#cdc5cd; --outline-var:#d9d0d9;
+  --primary:#c31756; --on-primary:#ffffff; --primary-c:#ffd9e6; --on-primary-c:#3e0020;
+  --secondary:#745863; --secondary-c:#f3dde6; --on-secondary-c:#4a2136;
+  --glow:rgba(195,23,86,.35);
+  --clock-bg:rgba(0,0,0,.07); --clock-border:rgba(0,0,0,.16);
+}
+body{ margin:0; background:var(--surface); color:var(--on-surface);
+  font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif; }
+/* ---- 预览 chrome（舞台外，不随缩放；hash 单画板模式下隐藏） ---- */
+.chrome{ display:flex; gap:12px; align-items:center; padding:10px 16px;
+  background:var(--sc); border-bottom:1px solid var(--outline-var); }
+.chrome strong{ font-size:14px; font-weight:600 }
+.chrome .gap{ flex:1 }
+.chrome .hint{ font-size:12px; color:var(--on-surface-var) }
+.chrome button{ border:1px solid var(--outline); background:transparent; color:var(--on-surface);
+  padding:6px 16px; border-radius:var(--radius-full); cursor:pointer; font-size:13px; font-family:inherit;
+  transition:background 120ms var(--ease-out), border-color 120ms var(--ease-out) }
+.capbar{ display:flex; flex-wrap:wrap; gap:6px 22px; padding:10px 16px;
+  font-size:13px; line-height:1.6; color:var(--on-surface-var); border-bottom:1px solid var(--outline-var) }
+.capbar b{ color:var(--on-surface); font-weight:600 }
+.capbar .note{ width:100% }
+/* ---- 侧栏指示示意（说明区下方，hash 单画板模式下隐藏） ----
+   右下角动图示意：落码用项目现成 playing.gif，尺寸 30，贴图标右下角、向内缩 6 */
+.rail-indic{ display:flex; align-items:center; gap:20px; flex-wrap:wrap; padding:8px 16px 12px;
+  font-size:12.5px; line-height:1.6; color:var(--on-surface-var); border-bottom:1px solid var(--outline-var) }
+.rail-indic .ri-t{ font-weight:600; color:var(--on-surface) }
+.rail-indic .ri-item{ display:flex; align-items:center; gap:10px }
+.rail-indic .ri-ic{ position:relative; width:30px; height:30px; flex:none;
+  display:flex; align-items:center; justify-content:center }
+.rail-indic .ri-ic svg{ width:30px; height:30px }
+.rail-indic .ri-ic.here{ color:var(--primary) }        /* 在广播页：项为选中态 */
+.rail-indic .ri-ic.away{ color:var(--on-surface-var) } /* 人在别的页面：项非选中 */
+.gif-badge{ position:absolute; right:-6px; bottom:-6px; width:30px; height:30px;
+  display:flex; align-items:center; justify-content:center; gap:3px }
+.gif-badge i{ width:4px; height:8px; border-radius:2px; background:var(--primary);
+  animation:eqb 1s ease-in-out infinite }
+.gif-badge i:nth-child(2){ animation-delay:-.33s }
+.gif-badge i:nth-child(3){ animation-delay:-.66s }
+@keyframes eqb{ 0%,100%{ height:6px } 50%{ height:14px } }
+body.single .rail-indic{ display:none }
+/* ---- 2×2 画板 ---- */
+.board{ display:grid; grid-template-columns:1fr 1fr; gap:24px; padding:24px }
+.frame{ position:relative; border:1px solid var(--outline-var); border-radius:12px;
+  overflow:hidden; background:var(--surface) }
+.frame:not(.show){ display:none }
+.stage{ width:1920px; height:1080px; background:var(--surface); transform-origin:top left; position:relative }
+/* hash 单画板：原尺寸 1920×1080，chrome/说明隐藏 */
+body.single .chrome, body.single .capbar{ display:none }
+body.single .board{ grid-template-columns:1fr; padding:0; gap:0 }
+body.single .frame{ border:none; border-radius:0; width:100vw }
+@media (max-width:1000px){ body:not(.single) .board{ grid-template-columns:1fr } }
+
+/* ============ 焦点系统：tv-material 三件套 + M3 状态层 ============ */
+/* focused = 3px accent 描边 + 20px glow(accent 35%) + scale 1.05 + 10% 状态层；
+   transition 由属性驱动，可打断、可 retarget */
+.f{ cursor:pointer; outline:none; border-radius:var(--radius-card); position:relative;
+  transition:transform var(--dur-blur) cubic-bezier(.2,0,0,1), box-shadow var(--dur-blur) var(--ease-out) }
+.f::after{ /* M3 状态层：内容色 10% 叠加 */
+  content:""; position:absolute; inset:0; border-radius:inherit;
+  background:var(--on-surface); opacity:0; pointer-events:none;
+  transition:opacity var(--dur-blur) var(--ease-out) }
+.f:focus-visible, .f.focused{
+  transform:scale(1.05); z-index:5;
+  box-shadow:0 0 0 3px var(--primary), 0 0 20px var(--glow);
+  transition-duration:var(--dur-focus) }
+.f:focus-visible::after, .f.focused::after{ opacity:.10; transition-duration:var(--dur-focus) }
+.f.pressed{ transform:scale(0.97); transition-duration:var(--dur-press) }
+
+/* ============ 画板骨架 ============ */
+.app{ display:flex; height:100% }
+/* ---- 窄 rail 侧栏（沿用上一版样式，宽 100） ---- */
+.rail{ width:var(--rail-w); flex:none; display:flex; flex-direction:column; align-items:center;
+  gap:4px; padding:22px 0 18px }
+.rail-item{ width:88px; padding:8px 0 6px; display:flex; flex-direction:column; align-items:center; gap:4px;
+  border-radius:12px; color:var(--on-surface-var); position:relative;
+  transition:color 120ms var(--ease-out) }
+.rail-item svg{ width:30px; height:30px }
+.rail-item .lb{ font-size:var(--fs-rail); font-weight:500 }
+.rail-item.active{ color:var(--primary) }
+.rail-flex{ flex:1 }
+.rail-bottom{ display:flex; flex-direction:column; align-items:center; gap:4px }
+.avatar{ width:60px; height:60px; border-radius:var(--radius-full); background:var(--sc-high) }
+/* ---- 主区：左右分栏 ---- */
+.main{ flex:1; min-width:0; display:flex;
+  padding:var(--pad-top) var(--pad-right) var(--pad-bottom) var(--pad-left) }
+.cols{ flex:1; min-height:0; display:flex; gap:var(--gap-col); margin-top:16px }
+.list-col{ flex:2; min-width:0; display:flex; flex-direction:column }
+.panel-col{ flex:1; min-width:0; display:flex }
+/* ---- 左栏：页签胶囊行 ---- */
+.content{ flex:1; min-width:0; display:flex; flex-direction:column }
+.top-row{ display:flex; align-items:center; gap:12px; height:76px; flex:none }
+.tabs-nav{ display:flex; align-items:center; gap:12px; margin-left:-12px }
+.tab{ height:56px; padding:0 28px; border-radius:var(--radius-full); border:none; background:transparent;
+  color:var(--on-surface-var); font-size:var(--fs-tab); font-weight:500; font-family:inherit; cursor:pointer;
+  transition:color 120ms var(--ease-out), background-color 120ms var(--ease-out) }
+.tab.active{ background:var(--primary-c); color:var(--on-primary-c) }
+.clock{ margin-left:auto; padding:10px 26px; border-radius:var(--radius-full); font-size:var(--fs-clock);
+  font-weight:500; background:var(--clock-bg); border:2px solid var(--clock-border); color:var(--on-surface) }
+/* ---- 左栏：省份 chip 行（横向可滚动，两侧渐隐） ---- */
+.chips-wrap{ margin:0 -12px 8px; flex:none }
+.chips{ display:flex; gap:12px; height:48px; padding:12px; box-sizing:content-box;
+  overflow-x:auto; scrollbar-width:none; position:relative }
+.chips.maskable{
+  -webkit-mask-image:linear-gradient(to right, transparent 0, #000 48px, #000 calc(100% - 48px), transparent 100%);
+  mask-image:linear-gradient(to right, transparent 0, #000 48px, #000 calc(100% - 48px), transparent 100%) }
+.chips::-webkit-scrollbar{ display:none }
+.p-chip{ height:48px; padding:0 24px; border-radius:var(--radius-full); flex:none; border:none;
+  background:var(--sc-high); color:var(--on-surface-var); font-size:var(--fs-chip); font-weight:500;
+  font-family:inherit; display:flex; align-items:center; gap:8px; cursor:pointer }
+.p-chip svg{ width:20px; height:20px }
+.p-chip.on{ background:var(--secondary-c); color:var(--on-secondary-c) }
+/* ---- 左栏：电台卡片网格（一行 3 个） ---- */
+.grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:var(--gap-list); align-content:start }
+.card{ height:var(--card-h); background:var(--sc-low); border-radius:var(--radius-card);
+  display:flex; align-items:center; gap:14px; padding:0 18px; min-width:0;
+  text-align:left; border:none; font-family:inherit; color:inherit; cursor:pointer }
+.card .logo{ width:var(--logo-card); height:var(--logo-card); border-radius:var(--radius-card);
+  background:var(--sc-high); flex:none; display:flex; align-items:center; justify-content:center;
+  color:var(--on-surface-var) }
+.card .logo svg{ width:48px; height:48px }
+.card .txt{ flex:1; min-width:0; display:block }
+.card .name-row{ display:flex; align-items:center; gap:10px; min-width:0 }
+.card .name{ display:block; font-size:var(--fs-name); font-weight:500; color:var(--on-surface);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0 }
+.card .sub{ display:block; font-size:var(--fs-sub); color:var(--on-surface-var); margin-top:2px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.card.playing .name{ color:var(--primary) }
+/* 卡片三柱“正在播放”动效（沿用上一版） */
+.bars{ display:flex; align-items:flex-end; gap:4px; height:24px; flex:none }
+.bars i{ width:4px; height:14px; border-radius:2px; background:var(--primary);
+  animation:eqs 1s ease-in-out infinite }
+.bars i:nth-child(2){ animation-delay:-.33s }
+.bars i:nth-child(3){ animation-delay:-.66s }
+@keyframes eqs{ 0%,100%{ height:10px } 50%{ height:22px } }
+
+/* ============ 右栏：整高播放面板 ============ */
+.panel{ flex:1; height:100%; background:var(--sc); border-radius:var(--radius-panel);
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:40px;
+  padding:48px 28px; text-align:center; min-width:0 }
+.p-logo{ width:var(--logo-panel); height:var(--logo-panel); border-radius:var(--radius-panel);
+  background:var(--sc-high); display:flex; align-items:center; justify-content:center;
+  color:var(--on-surface-var); flex:none; transition:opacity 160ms var(--ease-out) }
+.p-logo svg{ width:112px; height:112px }
+.name-row{ display:flex; align-items:center; gap:18px; max-width:100% }
+.p-name{ font-size:var(--fs-page); font-weight:600; color:var(--on-surface);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.p-prog{ font-size:var(--fs-prog); color:var(--on-surface-var) }
+/* 面板四柱均衡器：主动效（accent，柱宽 10 / 间距 8 / 12→44px，0.9s alternate，相位 0/.15/.3/.45s） */
+.eq-big{ display:flex; align-items:flex-end; gap:var(--eq-gap); height:var(--eq-max); flex:none }
+.eq-big i{ width:var(--eq-w); height:var(--eq-min); border-radius:5px; background:var(--primary);
+  animation:eq var(--eq-dur) ease-in-out infinite alternate }
+.eq-big i:nth-child(1){ animation-delay:0s }
+.eq-big i:nth-child(2){ animation-delay:-.15s }
+.eq-big i:nth-child(3){ animation-delay:-.3s }
+.eq-big i:nth-child(4){ animation-delay:-.45s }
+@keyframes eq{ from{ height:var(--eq-min) } to{ height:var(--eq-max) } }
+/* 连接中：慢速低幅（1.6s，上限 40%），台标压暗 */
+.panel.conn .p-logo{ opacity:.5 }
+.panel.conn .eq-big i{ animation-name:eq-slow; animation-duration:var(--eq-slow-dur) }
+@keyframes eq-slow{ from{ height:var(--eq-min) } to{ height:var(--eq-slow-max) } }
+/* 暂停：静止，柱高固定错落、无动画 */
+.panel.hold .eq-big i{ animation:none }
+.panel.hold .eq-big i:nth-child(1){ height:16px }
+.panel.hold .eq-big i:nth-child(2){ height:26px }
+.panel.hold .eq-big i:nth-child(3){ height:12px }
+.panel.hold .eq-big i:nth-child(4){ height:20px }
+/* 线路 chip（可聚焦胶囊） */
+.line-chip{ height:52px; padding:0 26px; border-radius:var(--radius-full); border:none;
+  background:var(--sc-high); color:var(--on-surface-var); font-size:var(--fs-line); font-weight:500;
+  font-family:inherit; display:flex; align-items:center; gap:10px; cursor:pointer }
+.line-chip svg{ width:22px; height:22px }
+/* 控制行：收藏/上一台/下一台 96，播放暂停 120（accent-container tonal） */
+.ctrl{ display:flex; align-items:center; gap:18px }
+.c-btn{ width:96px; height:96px; border-radius:var(--radius-full); border:none;
+  background:var(--sc-highest); color:var(--on-surface);
+  display:flex; align-items:center; justify-content:center; cursor:pointer }
+.c-btn svg{ width:36px; height:36px }
+.c-btn.fav{ color:var(--primary) }
+.c-play{ width:120px; height:120px; background:var(--primary-c); color:var(--on-primary-c) }
+.c-play svg{ width:48px; height:48px }
+/* 空态 */
+.p-empty{ display:flex; flex-direction:column; align-items:center; gap:24px }
+.p-empty svg{ width:120px; height:120px; color:var(--on-surface-var); opacity:.38 }
+.p-empty .t{ font-size:var(--fs-empty); font-weight:500; color:var(--on-surface) }
+
+/* ---- 减动效 ---- */
+@media (prefers-reduced-motion: reduce){
+  *, *::after, *::before{ animation:none !important; transition:none !important }
+}
+</style>
+</head>
+<body>
+<header class="chrome">
+  <strong>MyBLBL 网络收音机 v2 · 左右分栏（1920×1080）</strong>
+  <span class="gap"></span>
+  <span class="hint">hash 直达原尺寸：#playing / #empty / #connecting / #paused / #category · 方向键模拟 D-pad · Enter 按下</span>
+  <button type="button" id="theme-toggle">切换浅色主题</button>
+</header>
+<div class="capbar">
+  <p style="margin:0"><b>playing</b> 主稿：地方台·四川，「四川新闻广播」播放中，焦点在播放/暂停；面板四柱均衡器为主动效</p>
+  <p style="margin:0"><b>empty</b> 中央广播未选台：面板空态占位，焦点在列表第一张卡</p>
+  <p style="margin:0"><b>connecting</b> 换线重连：均衡器慢速低幅 +「正在连接…」，焦点在线路 chip</p>
+  <p style="margin:0"><b>paused</b> 暂停态：均衡器静止、按钮显示播放三角，焦点在页签「中央广播」</p>
+  <p style="margin:0"><b>category</b> 分类筛选：二级分类 chip 选中「音乐」，面板沿用播放中状态，焦点在「音乐」chip</p>
+  <p class="note" style="margin:0">台标占位图形与节目/来源为示例数据；焦点链：页签 → 省份 → 列表，列表右缘 → 面板，面板 LEFT → 列表</p>
+</div>
+
+<div class="rail-indic">
+  <span class="ri-t">侧栏指示</span>
+  <span class="ri-item">
+    <span class="ri-ic here"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M16.8 3 7.5 8.5"/><circle cx="8.8" cy="14.2" r="3"/><circle cx="14.9" cy="12.6" r=".9" fill="currentColor" stroke="none"/><circle cx="17.3" cy="14.2" r=".9" fill="currentColor" stroke="none"/><circle cx="14.9" cy="15.8" r=".9" fill="currentColor" stroke="none"/></svg></span>
+    在广播页 / 未播放：普通图标（无播放指示）
+  </span>
+  <span class="ri-item">
+    <span class="ri-ic away"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M16.8 3 7.5 8.5"/><circle cx="8.8" cy="14.2" r="3"/><circle cx="14.9" cy="12.6" r=".9" fill="currentColor" stroke="none"/><circle cx="17.3" cy="14.2" r=".9" fill="currentColor" stroke="none"/><circle cx="14.9" cy="15.8" r=".9" fill="currentColor" stroke="none"/></svg><span class="gif-badge" aria-hidden="true"><i></i><i></i><i></i></span></span>
+    后台播放中（人在别的页面）：图标右下角叠正在播放动图
+  </span>
+  <span>落码用项目现成 playing.gif（尺寸 30，贴图标右下角、向内缩 6）</span>
+</div>
+<div class="board">
+
+<!-- ============ 画板 playing · 地方台·四川（播放中，主稿） ============ -->
+<div class="frame show" data-variant="playing">
+<section class="stage" aria-label="画板 playing 地方台四川播放中">
+  <div class="app">
+    <nav class="rail" aria-label="主导航">
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><div class="lb">搜索</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 9v11h14V9"/></svg><div class="lb">推荐</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><div class="lb">分类</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8a5 5 0 1 0-10 0"/><path d="M3 16a9 4 0 0 0 18 0"/></svg><div class="lb">动态</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg><div class="lb">直播</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="13.5" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg><div class="lb">电视直播</div></div>
+      <div class="rail-item f active" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M16.8 3 7.5 8.5"/><circle cx="8.8" cy="14.2" r="3"/><circle cx="14.9" cy="12.6" r=".9" fill="currentColor" stroke="none"/><circle cx="17.3" cy="14.2" r=".9" fill="currentColor" stroke="none"/><circle cx="14.9" cy="15.8" r=".9" fill="currentColor" stroke="none"/></svg><div class="lb">广播</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M10.2 8.8v6.4l5.6-3.2z" fill="currentColor" stroke="none"/></svg><div class="lb">CCTV影视</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.4Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg><div class="lb">红果短剧</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg><div class="lb">我的</div></div>
+      <div class="rail-flex"></div>
+      <div class="rail-bottom">
+        <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg><div class="lb">设置</div></div>
+        <div class="avatar f" tabindex="0" aria-label="账号"></div>
+      </div>
+    </nav>
+    <main class="main">
+      <div class="content">
+        <header class="top-row">
+                      <nav class="tabs-nav" aria-label="电台分类">
+              <button type="button" class="tab f" tabindex="0">中央广播</button>
+              <button type="button" class="tab f active" tabindex="0" aria-current="true">地方台</button>
+              <button type="button" class="tab f" tabindex="0">网络台</button>
+              <button type="button" class="tab f" tabindex="0">分类</button>
+              <button type="button" class="tab f" tabindex="0">我的收藏</button>
+          </nav>
+          <div class="clock">20:30</div>
+        </header>
+        <div class="cols">
+          <div class="list-col">
+          <div class="chips-wrap">
+            <div class="chips" role="tablist" aria-label="省份筛选">
+              <button type="button" class="p-chip f" tabindex="0">国家</button>
+              <button type="button" class="p-chip f" tabindex="0">北京</button>
+              <button type="button" class="p-chip f" tabindex="0">上海</button>
+              <button type="button" class="p-chip f" tabindex="0">江苏</button>
+              <button type="button" class="p-chip f" tabindex="0">浙江</button>
+              <button type="button" class="p-chip f" tabindex="0">安徽</button>
+              <button type="button" class="p-chip f" tabindex="0">福建</button>
+              <button type="button" class="p-chip f" tabindex="0">江西</button>
+              <button type="button" class="p-chip f" tabindex="0">山东</button>
+              <button type="button" class="p-chip f" tabindex="0">河南</button>
+              <button type="button" class="p-chip f" tabindex="0">湖北</button>
+              <button type="button" class="p-chip f" tabindex="0">湖南</button>
+              <button type="button" class="p-chip f" tabindex="0">广东</button>
+              <button type="button" class="p-chip f" tabindex="0">广西</button>
+              <button type="button" class="p-chip f" tabindex="0">海南</button>
+              <button type="button" class="p-chip f" tabindex="0">重庆</button>
+              <button type="button" class="p-chip f on" tabindex="0" aria-current="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>四川</button>
+              <button type="button" class="p-chip f" tabindex="0">贵州</button>
+              <button type="button" class="p-chip f" tabindex="0">云南</button>
+              <button type="button" class="p-chip f" tabindex="0">陕西</button>
+              <button type="button" class="p-chip f" tabindex="0">甘肃</button>
+              <button type="button" class="p-chip f" tabindex="0">新疆</button>
+              <button type="button" class="p-chip f" tabindex="0">内蒙古</button>
+              <button type="button" class="p-chip f" tabindex="0">辽宁</button>
+              <button type="button" class="p-chip f" tabindex="0">吉林</button>
+              <button type="button" class="p-chip f" tabindex="0">黑龙江</button>
+              <button type="button" class="p-chip f" tabindex="0">河北</button>
+              <button type="button" class="p-chip f" tabindex="0">山西</button>
+            </div>
+          </div>
+          <div class="grid">
+            <button type="button" class="card playing f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">四川新闻广播</span><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="sub">新闻 · 云听</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">四川交通广播</span></span><span class="sub">交通 · 云听</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">四川经济广播</span></span><span class="sub">经济 · 云听</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">四川音乐广播</span></span><span class="sub">音乐 · 云听</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">四川文化旅游广播</span></span><span class="sub">文旅 · 云听</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">成都新闻广播</span></span><span class="sub">新闻 · 市级融媒</span></span>
+            </button>
+          </div>
+        </div>
+        <div class="panel-col">
+          <aside class="panel" aria-label="播放面板">
+            <span class="p-logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+            <div class="name-row">
+              <div class="p-name">四川新闻广播</div>
+              <span class="eq-big" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            </div>
+            <div class="p-prog">正在播：四川新闻</div>
+            <button type="button" class="line-chip f" tabindex="0" aria-label="线路 1 共 3 条，云听 HLS，按 OK 换线">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="14" r="2" fill="currentColor" stroke="none"/><path d="M8.8 10.8a4.6 4.6 0 0 1 6.4 0"/><path d="M6.3 8.3a8.1 8.1 0 0 1 11.4 0"/></svg>
+              线路 1/3 · 云听 · HLS
+            </button>
+            <div class="ctrl">
+              <button type="button" class="c-btn fav f" tabindex="0" aria-label="取消收藏"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C7 16.5 3 13.2 3 9.3 3 6.4 5.2 4 8 4c1.6 0 3 .8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.4 5 5.3 0 3.9-4 7.2-9 11.7z"/></svg></button>
+              <button type="button" class="c-btn f" tabindex="0" aria-label="上一台"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5v14"/><path d="M19 6.8v10.4a.8.8 0 0 1-1.26.66L10 12l7.74-5.86A.8.8 0 0 1 19 6.8z"/></svg></button>
+              <button type="button" class="c-btn c-play f focused" tabindex="0" aria-label="暂停"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.5 5.5h2.7v13H8.5zM12.8 5.5h2.7v13h-2.7z"/></svg></button>
+              <button type="button" class="c-btn f" tabindex="0" aria-label="下一台"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 5v14"/><path d="M5 6.8v10.4a.8.8 0 0 0 1.26.66L14 12 6.26 6.14A.8.8 0 0 0 5 6.8z"/></svg></button>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </main>
+  </div>
+</section>
+</div>
+
+<!-- ============ 画板 empty · 中央广播（未选台） ============ -->
+<div class="frame" data-variant="empty">
+<section class="stage" aria-label="画板 empty 中央广播未选台">
+  <div class="app">
+    <nav class="rail" aria-label="主导航">
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><div class="lb">搜索</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 9v11h14V9"/></svg><div class="lb">推荐</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><div class="lb">分类</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8a5 5 0 1 0-10 0"/><path d="M3 16a9 4 0 0 0 18 0"/></svg><div class="lb">动态</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg><div class="lb">直播</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="13.5" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg><div class="lb">电视直播</div></div>
+      <div class="rail-item f active" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M16.8 3 7.5 8.5"/><circle cx="8.8" cy="14.2" r="3"/><circle cx="14.9" cy="12.6" r=".9" fill="currentColor" stroke="none"/><circle cx="17.3" cy="14.2" r=".9" fill="currentColor" stroke="none"/><circle cx="14.9" cy="15.8" r=".9" fill="currentColor" stroke="none"/></svg><div class="lb">广播</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M10.2 8.8v6.4l5.6-3.2z" fill="currentColor" stroke="none"/></svg><div class="lb">CCTV影视</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.4Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg><div class="lb">红果短剧</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg><div class="lb">我的</div></div>
+      <div class="rail-flex"></div>
+      <div class="rail-bottom">
+        <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg><div class="lb">设置</div></div>
+        <div class="avatar f" tabindex="0" aria-label="账号"></div>
+      </div>
+    </nav>
+    <main class="main">
+      <div class="content">
+        <header class="top-row">
+                      <nav class="tabs-nav" aria-label="电台分类">
+              <button type="button" class="tab f active" tabindex="0" aria-current="true">中央广播</button>
+              <button type="button" class="tab f" tabindex="0">地方台</button>
+              <button type="button" class="tab f" tabindex="0">网络台</button>
+              <button type="button" class="tab f" tabindex="0">分类</button>
+              <button type="button" class="tab f" tabindex="0">我的收藏</button>
+          </nav>
+          <div class="clock">20:30</div>
+        </header>
+        <div class="cols">
+          <div class="list-col">
+          <div class="grid">
+            <button type="button" class="card f focused" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">中国之声</span></span><span class="sub">FM 106.1 · 新闻</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">经济之声</span></span><span class="sub">FM 96.6 · 财经</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">音乐之声</span></span><span class="sub">FM 90.0 · 音乐</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">环球资讯广播</span></span><span class="sub">FM 90.5 · 资讯</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">英语资讯广播 CGTN Radio</span></span><span class="sub">英语 · 云听</span></span>
+            </button>
+          </div>
+        </div>
+        <div class="panel-col">
+          <aside class="panel" aria-label="播放面板（空态）">
+            <div class="p-empty">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="9" width="18" height="12" rx="3"/><path d="m16.5 3.5-9 5.5"/><circle cx="8.3" cy="15" r="2.7"/><path d="M14.2 13.4h3.8M14.2 16.6h3.8"/></svg>
+              <div class="t">选择一个电台开始播放</div>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </main>
+  </div>
+</section>
+</div>
+
+<!-- ============ 画板 connecting · 换线重连 ============ -->
+<div class="frame" data-variant="connecting">
+<section class="stage" aria-label="画板 connecting 换线重连">
+  <div class="app">
+    <nav class="rail" aria-label="主导航">
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><div class="lb">搜索</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 9v11h14V9"/></svg><div class="lb">推荐</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><div class="lb">分类</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8a5 5 0 1 0-10 0"/><path d="M3 16a9 4 0 0 0 18 0"/></svg><div class="lb">动态</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg><div class="lb">直播</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="13.5" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg><div class="lb">电视直播</div></div>
+      <div class="rail-item f active" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M16.8 3 7.5 8.5"/><circle cx="8.8" cy="14.2" r="3"/><circle cx="14.9" cy="12.6" r=".9" fill="currentColor" stroke="none"/><circle cx="17.3" cy="14.2" r=".9" fill="currentColor" stroke="none"/><circle cx="14.9" cy="15.8" r=".9" fill="currentColor" stroke="none"/></svg><div class="lb">广播</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M10.2 8.8v6.4l5.6-3.2z" fill="currentColor" stroke="none"/></svg><div class="lb">CCTV影视</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.4Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg><div class="lb">红果短剧</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg><div class="lb">我的</div></div>
+      <div class="rail-flex"></div>
+      <div class="rail-bottom">
+        <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg><div class="lb">设置</div></div>
+        <div class="avatar f" tabindex="0" aria-label="账号"></div>
+      </div>
+    </nav>
+    <main class="main">
+      <div class="content">
+        <header class="top-row">
+                      <nav class="tabs-nav" aria-label="电台分类">
+              <button type="button" class="tab f" tabindex="0">中央广播</button>
+              <button type="button" class="tab f active" tabindex="0" aria-current="true">地方台</button>
+              <button type="button" class="tab f" tabindex="0">网络台</button>
+              <button type="button" class="tab f" tabindex="0">分类</button>
+              <button type="button" class="tab f" tabindex="0">我的收藏</button>
+          </nav>
+          <div class="clock">20:30</div>
+        </header>
+        <div class="cols">
+          <div class="list-col">
+          <div class="chips-wrap">
+            <div class="chips" role="tablist" aria-label="省份筛选">
+              <button type="button" class="p-chip f" tabindex="0">国家</button>
+              <button type="button" class="p-chip f" tabindex="0">北京</button>
+              <button type="button" class="p-chip f" tabindex="0">上海</button>
+              <button type="button" class="p-chip f" tabindex="0">江苏</button>
+              <button type="button" class="p-chip f" tabindex="0">浙江</button>
+              <button type="button" class="p-chip f" tabindex="0">安徽</button>
+              <button type="button" class="p-chip f" tabindex="0">福建</button>
+              <button type="button" class="p-chip f" tabindex="0">江西</button>
+              <button type="button" class="p-chip f" tabindex="0">山东</button>
+              <button type="button" class="p-chip f" tabindex="0">河南</button>
+              <button type="button" class="p-chip f" tabindex="0">湖北</button>
+              <button type="button" class="p-chip f" tabindex="0">湖南</button>
+              <button type="button" class="p-chip f" tabindex="0">广东</button>
+              <button type="button" class="p-chip f" tabindex="0">广西</button>
+              <button type="button" class="p-chip f" tabindex="0">海南</button>
+              <button type="button" class="p-chip f" tabindex="0">重庆</button>
+              <button type="button" class="p-chip f on" tabindex="0" aria-current="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>四川</button>
+              <button type="button" class="p-chip f" tabindex="0">贵州</button>
+              <button type="button" class="p-chip f" tabindex="0">云南</button>
+              <button type="button" class="p-chip f" tabindex="0">陕西</button>
+              <button type="button" class="p-chip f" tabindex="0">甘肃</button>
+              <button type="button" class="p-chip f" tabindex="0">新疆</button>
+              <button type="button" class="p-chip f" tabindex="0">内蒙古</button>
+              <button type="button" class="p-chip f" tabindex="0">辽宁</button>
+              <button type="button" class="p-chip f" tabindex="0">吉林</button>
+              <button type="button" class="p-chip f" tabindex="0">黑龙江</button>
+              <button type="button" class="p-chip f" tabindex="0">河北</button>
+              <button type="button" class="p-chip f" tabindex="0">山西</button>
+            </div>
+          </div>
+          <div class="grid">
+            <button type="button" class="card playing f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">四川新闻广播</span><span class="bars" aria-hidden="true"><i></i><i></i><i></i></span></span><span class="sub">新闻 · 云听</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">四川交通广播</span></span><span class="sub">交通 · 云听</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">四川经济广播</span></span><span class="sub">经济 · 云听</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">四川音乐广播</span></span><span class="sub">音乐 · 云听</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">四川文化旅游广播</span></span><span class="sub">文旅 · 云听</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">成都新闻广播</span></span><span class="sub">新闻 · 市级融媒</span></span>
+            </button>
+          </div>
+        </div>
+        <div class="panel-col">
+          <aside class="panel conn" aria-label="播放面板（连接中）">
+            <span class="p-logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+            <div class="name-row">
+              <div class="p-name">四川新闻广播</div>
+              <span class="eq-big" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            </div>
+            <div class="p-prog">正在连接…</div>
+            <button type="button" class="line-chip f focused" tabindex="0" aria-label="线路 1 共 3 条，云听 HLS，按 OK 换线">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="14" r="2" fill="currentColor" stroke="none"/><path d="M8.8 10.8a4.6 4.6 0 0 1 6.4 0"/><path d="M6.3 8.3a8.1 8.1 0 0 1 11.4 0"/></svg>
+              线路 1/3 · 云听 · HLS
+            </button>
+            <div class="ctrl">
+              <button type="button" class="c-btn fav f" tabindex="0" aria-label="取消收藏"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C7 16.5 3 13.2 3 9.3 3 6.4 5.2 4 8 4c1.6 0 3 .8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.4 5 5.3 0 3.9-4 7.2-9 11.7z"/></svg></button>
+              <button type="button" class="c-btn f" tabindex="0" aria-label="上一台"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5v14"/><path d="M19 6.8v10.4a.8.8 0 0 1-1.26.66L10 12l7.74-5.86A.8.8 0 0 1 19 6.8z"/></svg></button>
+              <button type="button" class="c-btn c-play f" tabindex="0" aria-label="暂停"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.5 5.5h2.7v13H8.5zM12.8 5.5h2.7v13h-2.7z"/></svg></button>
+              <button type="button" class="c-btn f" tabindex="0" aria-label="下一台"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 5v14"/><path d="M5 6.8v10.4a.8.8 0 0 0 1.26.66L14 12 6.26 6.14A.8.8 0 0 0 5 6.8z"/></svg></button>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </main>
+  </div>
+</section>
+</div>
+
+<!-- ============ 画板 paused · 中央广播（暂停，焦点在页签） ============ -->
+<div class="frame" data-variant="paused">
+<section class="stage" aria-label="画板 paused 中央广播暂停">
+  <div class="app">
+    <nav class="rail" aria-label="主导航">
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><div class="lb">搜索</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 9v11h14V9"/></svg><div class="lb">推荐</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><div class="lb">分类</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8a5 5 0 1 0-10 0"/><path d="M3 16a9 4 0 0 0 18 0"/></svg><div class="lb">动态</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg><div class="lb">直播</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="13.5" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg><div class="lb">电视直播</div></div>
+      <div class="rail-item f active" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M16.8 3 7.5 8.5"/><circle cx="8.8" cy="14.2" r="3"/><circle cx="14.9" cy="12.6" r=".9" fill="currentColor" stroke="none"/><circle cx="17.3" cy="14.2" r=".9" fill="currentColor" stroke="none"/><circle cx="14.9" cy="15.8" r=".9" fill="currentColor" stroke="none"/></svg><div class="lb">广播</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M10.2 8.8v6.4l5.6-3.2z" fill="currentColor" stroke="none"/></svg><div class="lb">CCTV影视</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.4Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg><div class="lb">红果短剧</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg><div class="lb">我的</div></div>
+      <div class="rail-flex"></div>
+      <div class="rail-bottom">
+        <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg><div class="lb">设置</div></div>
+        <div class="avatar f" tabindex="0" aria-label="账号"></div>
+      </div>
+    </nav>
+    <main class="main">
+      <div class="content">
+        <header class="top-row">
+                      <nav class="tabs-nav" aria-label="电台分类">
+              <button type="button" class="tab f active focused" tabindex="0" aria-current="true">中央广播</button>
+              <button type="button" class="tab f" tabindex="0">地方台</button>
+              <button type="button" class="tab f" tabindex="0">网络台</button>
+              <button type="button" class="tab f" tabindex="0">分类</button>
+              <button type="button" class="tab f" tabindex="0">我的收藏</button>
+          </nav>
+          <div class="clock">20:30</div>
+        </header>
+        <div class="cols">
+          <div class="list-col">
+          <div class="grid">
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">中国之声</span></span><span class="sub">FM 106.1 · 新闻</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">经济之声</span></span><span class="sub">FM 96.6 · 财经</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">音乐之声</span></span><span class="sub">FM 90.0 · 音乐</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">环球资讯广播</span></span><span class="sub">FM 90.5 · 资讯</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">英语资讯广播 CGTN Radio</span></span><span class="sub">英语 · 云听</span></span>
+            </button>
+          </div>
+        </div>
+        <div class="panel-col">
+          <aside class="panel hold" aria-label="播放面板（暂停）">
+            <span class="p-logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+            <div class="name-row">
+              <div class="p-name">中国之声</div>
+              <span class="eq-big" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            </div>
+            <div class="p-prog">已暂停 · 新闻纵横</div>
+            <button type="button" class="line-chip f" tabindex="0" aria-label="线路 1 共 3 条，云听 HLS，按 OK 换线">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="14" r="2" fill="currentColor" stroke="none"/><path d="M8.8 10.8a4.6 4.6 0 0 1 6.4 0"/><path d="M6.3 8.3a8.1 8.1 0 0 1 11.4 0"/></svg>
+              线路 1/3 · 云听 · HLS
+            </button>
+            <div class="ctrl">
+              <button type="button" class="c-btn f" tabindex="0" aria-label="收藏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21C7 16.5 3 13.2 3 9.3 3 6.4 5.2 4 8 4c1.6 0 3 .8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.4 5 5.3 0 3.9-4 7.2-9 11.7z"/></svg></button>
+              <button type="button" class="c-btn f" tabindex="0" aria-label="上一台"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5v14"/><path d="M19 6.8v10.4a.8.8 0 0 1-1.26.66L10 12l7.74-5.86A.8.8 0 0 1 19 6.8z"/></svg></button>
+              <button type="button" class="c-btn c-play f" tabindex="0" aria-label="播放"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 5.8v12.4a.7.7 0 0 0 1.08.59l9.3-6.2a.7.7 0 0 0 0-1.18l-9.3-6.2A.7.7 0 0 0 9 5.8z"/></svg></button>
+              <button type="button" class="c-btn f" tabindex="0" aria-label="下一台"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 5v14"/><path d="M5 6.8v10.4a.8.8 0 0 0 1.26.66L14 12 6.26 6.14A.8.8 0 0 0 5 6.8z"/></svg></button>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </main>
+  </div>
+</section>
+</div>
+
+<div class="frame" data-variant="category">
+<section class="stage" aria-label="画板 category 分类筛选音乐">
+  <div class="app">
+    <nav class="rail" aria-label="主导航">
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><div class="lb">搜索</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 9v11h14V9"/></svg><div class="lb">推荐</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><div class="lb">分类</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8a5 5 0 1 0-10 0"/><path d="M3 16a9 4 0 0 0 18 0"/></svg><div class="lb">动态</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/></svg><div class="lb">直播</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4.5" width="19" height="13.5" rx="2.5"/><path d="M8 21h8M12 18v3"/></svg><div class="lb">电视直播</div></div>
+      <div class="rail-item f active" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8.5" width="18" height="11.5" rx="3"/><path d="M16.8 3 7.5 8.5"/><circle cx="8.8" cy="14.2" r="3"/><circle cx="14.9" cy="12.6" r=".9" fill="currentColor" stroke="none"/><circle cx="17.3" cy="14.2" r=".9" fill="currentColor" stroke="none"/><circle cx="14.9" cy="15.8" r=".9" fill="currentColor" stroke="none"/></svg><div class="lb">广播</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M10.2 8.8v6.4l5.6-3.2z" fill="currentColor" stroke="none"/></svg><div class="lb">CCTV影视</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.4Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg><div class="lb">红果短剧</div></div>
+      <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg><div class="lb">我的</div></div>
+      <div class="rail-flex"></div>
+      <div class="rail-bottom">
+        <div class="rail-item f" tabindex="0"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg><div class="lb">设置</div></div>
+        <div class="avatar f" tabindex="0" aria-label="账号"></div>
+      </div>
+    </nav>
+    <main class="main">
+      <div class="content">
+        <header class="top-row">
+          <nav class="tabs-nav" aria-label="电台分类">
+            <button type="button" class="tab f" tabindex="0">中央广播</button>
+            <button type="button" class="tab f" tabindex="0">地方台</button>
+            <button type="button" class="tab f" tabindex="0">网络台</button>
+            <button type="button" class="tab f active" tabindex="0" aria-current="true">分类</button>
+            <button type="button" class="tab f" tabindex="0">我的收藏</button>
+          </nav>
+          <div class="clock">20:30</div>
+        </header>
+        <div class="cols">
+          <div class="list-col">
+            <div class="chips-wrap">
+              <div class="chips" role="tablist" aria-label="分类筛选">
+              <button type="button" class="p-chip f" tabindex="0">全部</button>
+              <button type="button" class="p-chip f" tabindex="0">新闻</button>
+              <button type="button" class="p-chip f on focused" tabindex="0" aria-current="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>音乐</button>
+              <button type="button" class="p-chip f" tabindex="0">交通</button>
+              <button type="button" class="p-chip f" tabindex="0">财经</button>
+              <button type="button" class="p-chip f" tabindex="0">故事</button>
+              <button type="button" class="p-chip f" tabindex="0">体育</button>
+              <button type="button" class="p-chip f" tabindex="0">生活</button>
+              <button type="button" class="p-chip f" tabindex="0">曲艺</button>
+              <button type="button" class="p-chip f" tabindex="0">外语</button>
+              </div>
+            </div>
+            <div class="grid">
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">古典音乐台</span></span><span class="sub">音乐 · 蜻蜓</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">流行音乐台</span></span><span class="sub">音乐 · 蜻蜓</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">乡村音乐台</span></span><span class="sub">音乐 · 蜻蜓</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">爵士音乐台</span></span><span class="sub">音乐 · 蜻蜓</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">民谣音乐台</span></span><span class="sub">音乐 · 蜻蜓</span></span>
+            </button>
+            <button type="button" class="card f" tabindex="0">
+              <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+              <span class="txt"><span class="name-row"><span class="name">摇滚音乐台</span></span><span class="sub">音乐 · 蜻蜓</span></span>
+            </button>
+            </div>
+          </div>
+          <div class="panel-col">
+            <aside class="panel" aria-label="播放面板">
+            <span class="p-logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/><path d="M6.8 9A6 6 0 0 0 6.8 15M17.2 9A6 6 0 0 1 17.2 15M3.3 7A10 10 0 0 0 3.3 17M20.7 7A10 10 0 0 1 20.7 17"/></svg></span>
+            <div class="name-row">
+              <div class="p-name">四川新闻广播</div>
+              <span class="eq-big" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            </div>
+            <div class="p-prog">正在播：四川新闻</div>
+            <button type="button" class="line-chip f" tabindex="0" aria-label="线路 1 共 3 条，云听 HLS，按 OK 换线">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="14" r="2" fill="currentColor" stroke="none"/><path d="M8.8 10.8a4.6 4.6 0 0 1 6.4 0"/><path d="M6.3 8.3a8.1 8.1 0 0 1 11.4 0"/></svg>
+              线路 1/3 · 云听 · HLS
+            </button>
+            <div class="ctrl">
+              <button type="button" class="c-btn fav f" tabindex="0" aria-label="取消收藏"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C7 16.5 3 13.2 3 9.3 3 6.4 5.2 4 8 4c1.6 0 3 .8 4 2 1-1.2 2.4-2 4-2 2.8 0 5 2.4 5 5.3 0 3.9-4 7.2-9 11.7z"/></svg></button>
+              <button type="button" class="c-btn f" tabindex="0" aria-label="上一台"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 5v14"/><path d="M19 6.8v10.4a.8.8 0 0 1-1.26.66L10 12l7.74-5.86A.8.8 0 0 1 19 6.8z"/></svg></button>
+              <button type="button" class="c-btn c-play f" tabindex="0" aria-label="暂停"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8.5 5.5h2.7v13H8.5zM12.8 5.5h2.7v13h-2.7z"/></svg></button>
+              <button type="button" class="c-btn f" tabindex="0" aria-label="下一台"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 5v14"/><path d="M5 6.8v10.4a.8.8 0 0 0 1.26.66L14 12 6.26 6.14A.8.8 0 0 0 5 6.8z"/></svg></button>
+            </div>
+          </aside>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</section>
+</div>
+
+</div>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var frames = Array.prototype.slice.call(document.querySelectorAll('.frame'));
+  var VARIANTS = ['playing', 'empty', 'connecting', 'paused', 'category'];
+  var single = false;
+
+  /* ---- hash 定位：#playing 等只显示该画板并按 1920×1080 原尺寸展示 ---- */
+  function applyHash() {
+    var h = location.hash.replace('#', '');
+    single = VARIANTS.indexOf(h) !== -1;
+    document.body.classList.toggle('single', single);
+    frames.forEach(function (f) {
+      f.classList.toggle('show', !single || f.getAttribute('data-variant') === h);
+    });
+  }
+
+  /* ---- 画板缩放（总览按帧宽缩放，单画板原尺寸） ---- */
+  function fit() {
+    frames.forEach(function (f) {
+      if (!f.classList.contains('show')) return;
+      var stage = f.querySelector('.stage');
+      if (single) {
+        stage.style.transform = 'none';
+        f.style.height = '1080px';
+      } else {
+        var s = f.clientWidth / 1920;
+        stage.style.transform = 'scale(' + s + ')';
+        f.style.height = (1080 * s) + 'px';
+      }
+    });
+  }
+
+  /* ---- 省份 chips 预滚动到选中项（四川可见） ---- */
+  function scrollChips() {
+    document.querySelectorAll('.frame.show .chips').forEach(function (row) {
+      var sel = row.querySelector('.p-chip.on');
+      if (!sel) return;
+      row.classList.toggle('maskable', row.scrollWidth > row.clientWidth + 4);
+      var inView = sel.offsetLeft - 12 >= 0 &&
+                   sel.offsetLeft + sel.offsetWidth + 12 <= row.clientWidth;
+      if (inView) { row.scrollLeft = 0; return; }
+      row.scrollLeft = Math.max(0, sel.offsetLeft - 160);
+    });
+  }
+
+  if (new URLSearchParams(location.search).get('theme') === 'light') root.classList.add('light');
+  var themeBtn = document.getElementById('theme-toggle');
+  themeBtn.addEventListener('click', function () {
+    root.classList.toggle('light');
+    themeBtn.textContent = root.classList.contains('light') ? '切换深色主题' : '切换浅色主题';
+  });
+
+  /* ---- 方向键焦点导航（当前画板内按几何位置就近移动，模拟 D-pad） ---- */
+  var GAP = 14;
+  var FOCI = '.frame.show .f, .frame.show [tabindex="0"]';
+  function moveFocus(dir) {
+    var cur = document.activeElement;
+    if (!cur) return;
+    var a = cur.getBoundingClientRect();
+    var cx = a.left + a.width / 2, cy = a.top + a.height / 2;
+    var best = null, bestScore = Infinity;
+    Array.from(new Set(Array.from(document.querySelectorAll(FOCI)))).forEach(function (el) {
+      if (el === cur) return;
+      var b = el.getBoundingClientRect();
+      var bx = b.left + b.width / 2, by = b.top + b.height / 2;
+      var dx = bx - cx, dy = by - cy;
+      var primary, cross;
+      if (dir === 'left')      { if (dx >= -GAP) return; primary = -dx; cross = Math.abs(dy); }
+      else if (dir === 'right'){ if (dx <=  GAP) return; primary =  dx; cross = Math.abs(dy); }
+      else if (dir === 'up')   { if (dy >= -GAP) return; primary = -dy; cross = Math.abs(dx); }
+      else                     { if (dy <=  GAP) return; primary =  dy; cross = Math.abs(dx); }
+      var overlap = dir === 'left' || dir === 'right'
+        ? Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
+        : Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+      var score = primary - Math.min(overlap, 200) * .5 + cross * .9;
+      if (score < bestScore) { bestScore = score; best = el; }
+    });
+    if (best) best.focus();
+  }
+  document.addEventListener('keydown', function (e) {
+    var map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+    if (!map[e.key] && e.key !== 'Enter') return;
+    var cur = document.activeElement;
+    if (!cur || !document.body.contains(cur) || !(cur.classList.contains('f') || cur.hasAttribute('tabindex'))) {
+      cur = document.querySelector('.frame.show .f');
+      if (!cur) return;
+      cur.focus();
+    }
+    if (map[e.key]) { e.preventDefault(); moveFocus(map[e.key]); }
+    if (e.key === 'Enter') {
+      cur.classList.add('pressed');
+      var off = function () { cur.classList.remove('pressed'); };
+      cur.addEventListener('keyup', off, { once: true });
+      setTimeout(off, 220);
+    }
+  });
+
+  window.addEventListener('resize', fit);
+  window.addEventListener('hashchange', function () { applyHash(); fit(); scrollChips(); });
+  applyHash();
+  fit();
+  scrollChips();
+})();
+</script>
+</body>
+</html>

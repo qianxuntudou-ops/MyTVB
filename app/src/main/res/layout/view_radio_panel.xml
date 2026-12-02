@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_radio_panel"
+    android:clipToOutline="true"
+    android:paddingStart="@dimen/px28"
+    android:paddingTop="@dimen/px48"
+    android:paddingEnd="@dimen/px28"
+    android:paddingBottom="@dimen/px48">
+
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/iv_panel_logo"
+        android:layout_width="@dimen/px200"
+        android:layout_height="@dimen/px200"
+        android:background="@drawable/bg_radio_panel_logo"
+        android:clickable="false"
+        android:clipToOutline="true"
+        android:contentDescription="@null"
+        android:focusable="false"
+        android:scaleType="centerCrop"
+        app:layout_constraintBottom_toTopOf="@id/tv_panel_name"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintVertical_bias="0.5"
+        app:layout_constraintVertical_chainStyle="packed" />
+
+    <TextView
+        android:id="@+id/tv_panel_name"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/px40"
+        android:ellipsize="end"
+        android:singleLine="true"
+        android:textColor="?android:attr/textColorPrimary"
+        android:textSize="@dimen/px40"
+        android:textStyle="bold"
+        app:layout_constrainedWidth="true"
+        app:layout_constraintBottom_toTopOf="@id/tv_panel_program"
+        app:layout_constraintEnd_toStartOf="@id/eq_panel"
+        app:layout_constraintHorizontal_chainStyle="packed"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/iv_panel_logo" />
+
+    <com.mytvb.feature.radio.ui.RadioEqualizerView
+        android:id="@+id/eq_panel"
+        android:layout_width="@dimen/px64"
+        android:layout_height="@dimen/px44"
+        android:layout_marginStart="@dimen/px12"
+        app:layout_constraintBottom_toBottomOf="@id/tv_panel_name"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@id/tv_panel_name" />
+
+    <TextView
+        android:id="@+id/tv_panel_program"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/px12"
+        android:ellipsize="end"
+        android:singleLine="true"
+        android:textColor="?android:attr/textColorSecondary"
+        android:textSize="@dimen/px24"
+        app:layout_constrainedWidth="true"
+        app:layout_constraintBottom_toTopOf="@id/chip_panel_line"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/tv_panel_name" />
+
+    <TextView
+        android:id="@+id/chip_panel_line"
+        android:layout_width="wrap_content"
+        android:layout_height="@dimen/px52"
+        android:layout_marginTop="@dimen/px32"
+        android:background="@drawable/bg_radio_province_chip"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:paddingStart="@dimen/px26"
+        android:paddingEnd="@dimen/px26"
+        android:singleLine="true"
+        android:textColor="?android:attr/textColorPrimary"
+        android:textSize="@dimen/px22"
+        app:layout_constraintBottom_toTopOf="@id/panel_controls"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/tv_panel_program"
+        app:layout_goneMarginTop="@dimen/px32" />
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/panel_controls"
+        android:layout_width="wrap_content"
+        android:layout_height="@dimen/px120"
+        android:layout_marginTop="@dimen/px40"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/chip_panel_line"
+        app:layout_goneMarginTop="@dimen/px40">
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/btn_panel_favorite"
+            android:layout_width="@dimen/px96"
+            android:layout_height="@dimen/px96"
+            android:background="@drawable/bg_radio_circle_button"
+            android:clickable="true"
+            android:contentDescription="@string/radio_favorite"
+            android:focusable="true"
+            android:padding="@dimen/px27"
+            android:scaleType="fitCenter"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/btn_panel_prev"
+            app:layout_constraintHorizontal_chainStyle="packed"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent"
+            app:srcCompat="@drawable/ic_radio_favorite"
+            app:tint="?android:attr/textColorPrimary" />
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/btn_panel_prev"
+            android:layout_width="@dimen/px96"
+            android:layout_height="@dimen/px96"
+            android:layout_marginStart="@dimen/px18"
+            android:background="@drawable/bg_radio_circle_button"
+            android:clickable="true"
+            android:contentDescription="@string/radio_prev"
+            android:focusable="true"
+            android:padding="@dimen/px27"
+            android:scaleType="fitCenter"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/btn_panel_play"
+            app:layout_constraintStart_toEndOf="@id/btn_panel_favorite"
+            app:layout_constraintTop_toTopOf="parent"
+            app:srcCompat="@drawable/ic_radio_prev"
+            app:tint="?android:attr/textColorPrimary" />
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/btn_panel_play"
+            android:layout_width="@dimen/px120"
+            android:layout_height="@dimen/px120"
+            android:layout_marginStart="@dimen/px18"
+            android:background="@drawable/bg_radio_play_button"
+            android:clickable="true"
+            android:contentDescription="@string/radio_play"
+            android:focusable="true"
+            android:padding="@dimen/px36"
+            android:scaleType="fitCenter"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/btn_panel_next"
+            app:layout_constraintStart_toEndOf="@id/btn_panel_prev"
+            app:layout_constraintTop_toTopOf="parent"
+            app:srcCompat="@drawable/ic_radio_play"
+            app:tint="?attr/colorOnPrimary" />
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/btn_panel_next"
+            android:layout_width="@dimen/px96"
+            android:layout_height="@dimen/px96"
+            android:layout_marginStart="@dimen/px18"
+            android:background="@drawable/bg_radio_circle_button"
+            android:clickable="true"
+            android:contentDescription="@string/radio_next"
+            android:focusable="true"
+            android:padding="@dimen/px27"
+            android:scaleType="fitCenter"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toEndOf="@id/btn_panel_play"
+            app:layout_constraintTop_toTopOf="parent"
+            app:srcCompat="@drawable/ic_radio_next"
+            app:tint="?android:attr/textColorPrimary" />
+
+    </androidx.constraintlayout.widget.ConstraintLayout>
+
+</androidx.constraintlayout.widget.ConstraintLayout>
