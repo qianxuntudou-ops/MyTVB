@@ -1,14 +1,16 @@
 package com.mytvb.core.ui.view
 
-import android.animation.ValueAnimator
 import android.content.Context
+import android.os.SystemClock
 import android.util.AttributeSet
+import android.view.View
 import androidx.appcompat.widget.AppCompatTextView
 
 /**
- * 双行标题 + 焦点滚动（issue#140）：常态两行截断，获焦/选中且内容超两行时
- * 逐行上滚循环（停 1.8s → 滚一行 → 到底停 1.8s → 回顶），对齐主页视频卡片
- * 「双行显示 + 标题滚动」的阅读体验。原生 marquee 只支持单行，故自管 scrollY。
+ * 双行标题 + 焦点平滑匀速滚动（issue#140 / issue#172）：常态两行截断，获焦/选中且内容超两行时
+ * 与首页视频卡片（VideoCardTextLayerView.tickTitleScroll）保持同款平滑匀速上滚循环
+ * （停 800ms → 匀速平滑上滚 1/14 px/ms，最短 400ms → 到底停 1600ms → 回顶循环）。
+ * 原生 marquee 只支持单行，故采用 postOnAnimation 帧驱动自管 scrollY。
  * 字号由布局决定（选集列表保持 px30 不缩，避免一屏条数变少）。
  *
  * XML 使用注意（issue#159）：不得带 android:ellipsize——ellipsize 会把 layout
@@ -21,12 +23,29 @@ class TwoLineScrollTextView @JvmOverloads constructor(
     defStyleAttr: Int = android.R.attr.textViewStyle
 ) : AppCompatTextView(context, attrs, defStyleAttr) {
 
-    private var scrollAnimator: ValueAnimator? = null
     private var autoScrollWanted = false
+    private var scrollRunning = false
+    private var cycleStartElapsedMs = 0L
+
+    private val scrollRunnable = Runnable { tickScroll() }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        applyScroll()
+    }
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        cancelScroll()
+        stopScroll()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != View.VISIBLE) {
+            stopScroll()
+        } else {
+            applyScroll()
+        }
     }
 
     override fun setSelected(selected: Boolean) {
@@ -48,81 +67,86 @@ class TwoLineScrollTextView @JvmOverloads constructor(
         lengthAfter: Int
     ) {
         super.onTextChanged(text, start, lengthBefore, lengthAfter)
+        stopScroll()
         applyScroll()
     }
 
     private fun applyScroll() {
-        if (!autoScrollWanted || !isLaidOut || lineCount <= 0) {
-            cancelScroll()
+        if (!autoScrollWanted || !isAttachedToWindow || windowVisibility != View.VISIBLE || !isLaidOut || lineCount <= 0) {
+            stopScroll()
             return
         }
-        if (lineCount <= maxLines) {
-            cancelScroll()
+        if (lineCount <= maxLines || computeMaxScrollPx() <= 0) {
+            stopScroll()
             return
         }
         startScroll()
     }
 
+    private fun computeMaxScrollPx(): Int {
+        val textLayout = layout
+        val visibleHeight = (height - compoundPaddingTop - compoundPaddingBottom).coerceAtLeast(0)
+        if (textLayout != null && visibleHeight > 0) {
+            return (textLayout.height - visibleHeight).coerceAtLeast(0)
+        }
+        return (lineCount - maxLines).coerceAtLeast(0) * lineHeight
+    }
+
     private fun startScroll() {
-        if (scrollAnimator?.isRunning == true) return
-        val lineH = lineHeight
-        val maxScroll = (lineCount - maxLines) * lineH
-        if (maxScroll <= 0) return
-        val holdMs = HOLD_MS
-        val stepMs = STEP_MS
-        // 阶梯时间轴：停-滚-停-滚-…-到底停-复位，整体作为一个周期循环
-        val steps = maxScroll / lineH
-        val totalDuration = (steps + 2) * holdMs + steps * stepMs
-        val animator = ValueAnimator.ofInt(0, maxScroll).apply {
-            duration = totalDuration
-            repeatCount = ValueAnimator.INFINITE
-            // 阶梯时间轴在 evaluator 里自带节奏，插值必须线性，否则停留段被扭曲
-            interpolator = android.view.animation.LinearInterpolator()
-            setEvaluator(android.animation.TypeEvaluator { fraction: Float, start: Int, end: Int ->
-                evaluateStaircase(fraction, start, end)
-            })
-            addUpdateListener { animation ->
-                scrollTo(0, animation.animatedValue as Int)
-            }
-        }
-        scrollAnimator = animator
-        animator.start()
-    }
-
-    /** 分段插值：第 k 段为「停留 holdMs → 滚动 stepMs」交替，尾部停留后回顶 */
-    private fun evaluateStaircase(fraction: Float, start: Int, end: Int): Int {
-        val lineH = lineHeight.coerceAtLeast(1)
-        val steps = (end - start + lineH - 1) / lineH
-        if (steps <= 0) return start
-        val holdMs = HOLD_MS
-        val stepMs = STEP_MS
-        val perStep = (holdMs + stepMs).toFloat()
-        val cycle = (steps + 2) * holdMs + steps * stepMs
-        var elapsed = fraction * cycle
-        // 尾部到底停留
-        val tailHoldStart = steps * perStep + holdMs
-        if (elapsed >= tailHoldStart) return end
-        var scrollLines = 0
-        while (elapsed >= perStep) {
-            elapsed -= perStep
-            scrollLines++
-        }
-        return if (elapsed <= holdMs) {
-            (scrollLines.coerceAtMost(steps)) * lineH
-        } else {
-            val lineFraction = (elapsed - holdMs) / stepMs
-            ((scrollLines + lineFraction).coerceAtMost(steps.toFloat())).toInt() * lineH
-        }
-    }
-
-    private fun cancelScroll() {
-        scrollAnimator?.cancel()
-        scrollAnimator = null
+        if (scrollRunning) return
+        if (computeMaxScrollPx() <= 0) return
+        scrollRunning = true
+        cycleStartElapsedMs = SystemClock.elapsedRealtime()
         scrollTo(0, 0)
+        postOnAnimation(scrollRunnable)
+    }
+
+    private fun tickScroll() {
+        if (!scrollRunning || !isAttachedToWindow || windowVisibility != View.VISIBLE) {
+            stopScroll()
+            return
+        }
+        val maxScrollPx = computeMaxScrollPx()
+        if (maxScrollPx <= 0) {
+            stopScroll()
+            return
+        }
+        val scrollDurationMs = (maxScrollPx / SPEED_PX_PER_MS).toLong()
+            .coerceAtLeast(MIN_SCROLL_DURATION_MS)
+        val cycleMs = START_HOLD_MS + scrollDurationMs + END_HOLD_MS
+        var elapsed = SystemClock.elapsedRealtime() - cycleStartElapsedMs
+        while (elapsed >= cycleMs) {
+            elapsed -= cycleMs
+            cycleStartElapsedMs += cycleMs
+        }
+        val targetY = when {
+            elapsed < START_HOLD_MS -> 0
+            elapsed < START_HOLD_MS + scrollDurationMs -> {
+                val progress = (elapsed - START_HOLD_MS).toFloat() / scrollDurationMs.toFloat()
+                (progress * maxScrollPx).toInt().coerceIn(0, maxScrollPx)
+            }
+            else -> maxScrollPx
+        }
+        if (scrollY != targetY) {
+            scrollTo(0, targetY)
+        }
+        postOnAnimation(scrollRunnable)
+    }
+
+    private fun stopScroll() {
+        if (scrollRunning) {
+            scrollRunning = false
+            removeCallbacks(scrollRunnable)
+        }
+        if (scrollY != 0) {
+            scrollTo(0, 0)
+        }
     }
 
     companion object {
-        private const val HOLD_MS = 1800L
-        private const val STEP_MS = 400L
+        private const val START_HOLD_MS = 800L
+        private const val END_HOLD_MS = 1600L
+        private const val SPEED_PX_PER_MS = 1f / 14f
+        private const val MIN_SCROLL_DURATION_MS = 400L
     }
 }
