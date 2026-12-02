@@ -22,6 +22,8 @@ import com.mytvb.core.ui.focus.tv.TvFocusStrategy
 import com.mytvb.core.ui.focus.isDescendantOf
 import com.mytvb.core.ui.focus.tv.TvFocusableAdapter
 import com.mytvb.core.ui.focus.tv.TvListFocusController
+import com.google.android.material.tabs.TabLayout
+import com.mytvb.core.ui.navigation.TabBarView
 import com.mytvb.core.ui.refresh.SwipeRefreshHelper
 
 abstract class BaseListFragment<MODEL> : BaseFragment<FragmentBaseListBinding>() {
@@ -208,6 +210,9 @@ abstract class BaseListFragment<MODEL> : BaseFragment<FragmentBaseListBinding>()
     override fun onResume() {
         super.onResume()
         val controller = tvFocusController ?: return
+        // 焦点位于顶部 TabLayout 或左侧 TabBarView 内时，说明用户正在导航栏切页（含焦点自动切换），
+        // 绝不把焦点强拉回列表卡片；从播放器返回等非导航栏场景仍正常走恢复逻辑。
+        if (isFocusInsideNavigationBar()) return
         // 从播放器等外部页面返回：用 restoreFocusAfterReturn 强制拉回捕获锚点，
         // 并以 hasFocusInList 轮询确认真实焦点落点（覆盖转场动画窗口），避免焦点停在
         // 返回按钮或彻底丢失。无锚点/重试耗尽时退回 ensureValidFocus 既有逻辑。
@@ -219,6 +224,17 @@ abstract class BaseListFragment<MODEL> : BaseFragment<FragmentBaseListBinding>()
                 tvFocusController?.ensureValidFocus("resume", allowWhenFocusOutside = false)
             }
         )
+    }
+
+    private fun isFocusInsideNavigationBar(): Boolean {
+        val focused = activity?.currentFocus ?: return false
+        if (!focused.isShown) return false
+        var current: Any? = focused
+        while (current is View) {
+            if (current is TabLayout || current is TabBarView) return true
+            current = current.parent
+        }
+        return false
     }
 
     private fun setupSwipeRefresh() {

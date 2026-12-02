@@ -370,7 +370,8 @@ class SearchNewFragment :
             // tab 上方是结果搜索框；不传会走框架默认，焦点越层逃去主页侧栏
             onNavigateUp = { focusResultHeader() },
             // 首个 tab 左键：tab 栏已被扩展恒消费（不传回调=焦点原地不动），显式指到主边栏
-            onNavigateLeft = ::focusSidebarCurrentTabFromTab
+            onNavigateLeft = ::focusSidebarCurrentTabFromTab,
+            autoSwitchOnFocus = true
         )
         PagePerfLogger.mark("Search", "result_setup_end", setupStartMs)
         return adapter
@@ -589,10 +590,21 @@ class SearchNewFragment :
         handleInputChanged(binding.editText.text?.toString().orEmpty(), requestSuggest = true)
         syncCenterColumn()
         binding.viewKeyboard.postDelayed({
-            if (isAdded && binding.viewKeyboard.isVisible) {
+            if (isAdded && binding.viewKeyboard.isVisible && !isFocusInsideTabBar()) {
                 restoreSearchPanelFocus()
             }
         }, SEARCH_PANEL_FOCUS_DELAY_MS)
+    }
+
+    private fun isFocusInsideTabBar(): Boolean {
+        val focused = activity?.currentFocus ?: return false
+        if (!focused.isShown) return false
+        var current: Any? = focused
+        while (current is View) {
+            if (current is com.mytvb.core.ui.navigation.TabBarView) return true
+            current = current.parent
+        }
+        return false
     }
 
     // 结果面板顶部搜索框选中（点击/OK）：收面板回编辑态，原词已带在输入框，焦点即弹系统输入法
@@ -789,7 +801,8 @@ class SearchNewFragment :
             // tab 上方是结果搜索框；不传会走框架默认，焦点越层逃去主页侧栏
             onNavigateUp = { focusResultHeader() },
             // 首个 tab 左键：tab 栏已被扩展恒消费（不传回调=焦点原地不动），显式指到主边栏
-            onNavigateLeft = ::focusSidebarCurrentTabFromTab
+            onNavigateLeft = ::focusSidebarCurrentTabFromTab,
+            autoSwitchOnFocus = true
         )
         viewModel.searchPageStates.value.forEach { (type, state) ->
             adapter.submitState(type, state.items, state.loading, state.hasMore)

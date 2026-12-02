@@ -306,7 +306,7 @@
     <string name="home_tabs_summary">%1$d of %2$d shown</string>
     <string name="edge_tab_switch">Switch tabs at card edge</string>
     <string name="focus_auto_switch">Auto-switch on focus</string>
-    <string name="focus_auto_switch_desc">When enabled, resting focus on a sidebar button, home tab or settings category switches to it automatically without pressing OK; CCTV Live and Me still require OK</string>
+    <string name="focus_auto_switch_desc">When enabled, resting focus on a sidebar button, page tab or left menu switches to it automatically without pressing OK; CCTV Live, Avatar and Settings still require OK</string>
     <string name="exit_double_confirm">Press back twice to exit</string>
     <string name="cctv_live">CCTV Live</string>
     <string name="cctv_native_live">Live turbo mode</string>

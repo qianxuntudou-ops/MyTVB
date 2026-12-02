@@ -75,7 +75,8 @@ class CategoryFragment : BaseFragment<FragmentCategoryBinding>(), MainTabFocusTa
                 // 重选当前分区 tab = 刷新（对齐首页 v2.0.9 行为/blbl refreshCurrentPageFromTabReselect）；
                 // 切 tab 不刷新（相邻页保活 + 远距离页回放缓存），刷新入口=重选 tab / MENU 键
                 adapter.getCurrentFragment(viewPager.currentItem)?.refresh()
-            }
+            },
+            autoSwitchOnFocus = true
         )
         tabSelectedListener = object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab) = Unit

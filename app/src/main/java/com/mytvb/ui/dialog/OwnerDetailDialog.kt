@@ -409,7 +409,8 @@ class OwnerDetailDialog(
             onEdgeRight = {
                 // 最右 tab 右键：聚焦同行右端的排序按钮
                 if (binding.buttonOrder.isVisible) binding.buttonOrder.requestFocus() else false
-            }
+            },
+            autoSwitchOnFocus = true
         )
         AppLog.i(TAG, "tab added: ${state.kind} ${state.title} seriesId=${state.seriesId} seasonId=${state.seasonId}")
         return state
@@ -976,7 +977,8 @@ class OwnerDetailDialog(
             onEdgeRight = {
                 // 最右 tab 右键：聚焦头部行（关注按钮左侧）的排序按钮
                 binding.buttonOrder.requestFocus()
-            }
+            },
+            autoSwitchOnFocus = true
         )
         tabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab) {

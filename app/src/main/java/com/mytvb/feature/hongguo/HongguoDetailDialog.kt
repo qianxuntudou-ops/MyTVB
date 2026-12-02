@@ -15,6 +15,7 @@ import com.mytvb.R
 import com.mytvb.core.ui.base.AppToast
 import com.mytvb.core.ui.base.DialogWindowFit
 import com.mytvb.core.ui.decoration.GridSpacingItemDecoration
+import com.mytvb.core.ui.focus.FocusAutoSwitch
 import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.databinding.DialogHongguoDetailBinding
 import com.mytvb.feature.hongguo.net.HongguoWeb
@@ -56,6 +57,8 @@ class HongguoDetailDialog(
     /** 有本地观看记录：按钮文案「继续播放」/「开始观看」分流（没看过不该说"继续"）。 */
     private var hasWatched = false
     private var pageStart = 0   // 当前页首集序（0-based）
+    /** 「焦点自动切换」分页 chip 防抖 token：新获焦/失焦/点击/弹窗关闭时递增作废挂起。 */
+    private var pageChipAutoSwitchToken = 0
     private val episodeAdapter = EpisodeAdapter()
     private val pageChipAdapter = PageChipAdapter()
 
@@ -102,8 +105,9 @@ class HongguoDetailDialog(
         binding.recyclerPageChips.itemAnimator = null
         binding.buttonPlay.setOnClickListener { playEpisode(lastEpisodeIndex) }
         binding.buttonFavorite.setOnClickListener { toggleFavorite() }
-        // 弹窗关闭：取消协程（原实现 scope 不 cancel 会泄漏）
+        // 弹窗关闭：取消协程并作废挂起的自动切页任务（原实现 scope 不 cancel 会泄漏）
         setOnDismissListener {
+            pageChipAutoSwitchToken++
             scope.cancel()
         }
         // 播放期间弹窗保持打开（对齐红果官方详情页语义：退出播放回详情），
@@ -413,13 +417,13 @@ class HongguoDetailDialog(
     private fun showPage(newStart: Int) {
         val oldStart = pageStart
         pageStart = newStart
-        // 只重绑换页涉及的两个 chip：notifyDataSetChanged 会把 chip 的 ViewHolder 整体重建，
-        // 点完分页 tab 焦点跟着被回收（表现为"焦点消失"）
+        // 仅用 payload 局部刷新换页涉及的两个 chip 的 isSelected 态：配合 itemAnimator=null
+        // 不重建 ViewHolder、不触发重排重绑，点选/焦点自动切页时当前 chip 焦点不丢
         val oldIdx = pageChipAdapter.indexOfPage(oldStart)
         val newIdx = pageChipAdapter.indexOfPage(newStart)
         if (oldIdx >= 0 && newIdx >= 0) {
-            if (oldIdx != newIdx) pageChipAdapter.notifyItemChanged(oldIdx)
-            pageChipAdapter.notifyItemChanged(newIdx)
+            if (oldIdx != newIdx) pageChipAdapter.notifyItemChanged(oldIdx, PAYLOAD_SELECTION)
+            pageChipAdapter.notifyItemChanged(newIdx, PAYLOAD_SELECTION)
         } else {
             pageChipAdapter.notifyDataSetChanged()
         }
@@ -525,6 +529,19 @@ class HongguoDetailDialog(
             return PageChipHolder(view)
         }
 
+        override fun onBindViewHolder(
+            holder: PageChipHolder,
+            position: Int,
+            payloads: MutableList<Any>
+        ) {
+            if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_SELECTION }) {
+                val range = ranges.getOrNull(position) ?: return
+                holder.chip.isSelected = pageStart == range.first
+                return
+            }
+            super.onBindViewHolder(holder, position, payloads)
+        }
+
         override fun onBindViewHolder(holder: PageChipHolder, position: Int) {
             val range = ranges.getOrNull(position) ?: return
             val current = pageStart == range.first
@@ -532,7 +549,34 @@ class HongguoDetailDialog(
             holder.chip.isSelected = current
             // 文字色走 cell_hongguo_page_chip 的按态 CSL（常态主题字色/聚焦选中白字），
             // 硬编码白字在白主题浅灰底上不可读（2026-11-28 用户反馈）
-            holder.chip.setOnClickListener { showPage(range.first) }
+            holder.chip.setOnClickListener {
+                pageChipAutoSwitchToken++
+                showPage(range.first)
+            }
+            // 「焦点自动切换」（issue#172）：焦点停留在分页 chip 满 DWELL_DELAY_MS 自动切页；
+            // 失焦/快速划过时递增 token 取消挂起，触发前二次校验 hasFocus + isAttachedToWindow
+            holder.chip.setOnFocusChangeListener { v, hasFocus ->
+                if (!hasFocus) {
+                    pageChipAutoSwitchToken++
+                    return@setOnFocusChangeListener
+                }
+                if (!FocusAutoSwitch.enabled()) return@setOnFocusChangeListener
+                val targetStart = range.first
+                if (targetStart == pageStart) {
+                    pageChipAutoSwitchToken++
+                    return@setOnFocusChangeListener
+                }
+                val token = ++pageChipAutoSwitchToken
+                v.postDelayed({
+                    if (token != pageChipAutoSwitchToken) return@postDelayed
+                    if (!isShowing || !v.isAttachedToWindow || !v.hasFocus()) return@postDelayed
+                    val boundPos = holder.bindingAdapterPosition
+                    if (ranges.getOrNull(boundPos)?.first != targetStart) return@postDelayed
+                    if (targetStart != pageStart) {
+                        showPage(targetStart)
+                    }
+                }, FocusAutoSwitch.DWELL_DELAY_MS)
+            }
             // 顶行 ↑ 回按钮行
             holder.chip.setOnKeyListener { _, keyCode, event ->
                 keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP &&
@@ -547,6 +591,7 @@ class HongguoDetailDialog(
     companion object {
         private const val EPISODE_COLUMNS = 8
         private const val PAGE_SIZE = 20
+        private const val PAYLOAD_SELECTION = "selection"
 
         /** 初始聚焦按帧重试上限（约 0.3s），覆盖窗口 attach 前的失败窗口。 */
         private const val INITIAL_FOCUS_RETRIES = 20

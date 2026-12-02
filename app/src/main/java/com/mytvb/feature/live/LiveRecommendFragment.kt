@@ -20,6 +20,8 @@ import com.mytvb.ui.fragment.main.MainNavigationViewModel
 import com.mytvb.core.common.content.ContentFilter
 import com.mytvb.core.ui.focus.SpatialFocusNavigator
 import com.mytvb.core.ui.focus.TabContentFocusHelper
+import com.google.android.material.tabs.TabLayout
+import com.mytvb.core.ui.navigation.TabBarView
 import com.mytvb.core.ui.refresh.SwipeRefreshHelper
 import com.mytvb.core.common.ext.toast
 import com.mytvb.core.common.log.AppLog
@@ -338,6 +340,7 @@ class LiveRecommendFragment : BaseFragment<FragmentLiveBaseListBinding>(), LiveT
     }
 
     private fun restoreFocus() {
+        if (isFocusInsideNavigationBar()) return
         val roomId = capturedRoomId ?: return
         capturedRoomId = null
         if (!isAdded || view == null) return
@@ -347,11 +350,23 @@ class LiveRecommendFragment : BaseFragment<FragmentLiveBaseListBinding>(), LiveT
             val roomIndex = section.rooms.indexOfFirst { it.roomId == roomId }
             if (roomIndex >= 0) {
                 binding.recyclerView.post {
+                    if (isFocusInsideNavigationBar()) return@post
                     scrollToSectionAndFocusRoom(sectionIndex, roomIndex)
                 }
                 return
             }
         }
+    }
+
+    private fun isFocusInsideNavigationBar(): Boolean {
+        val focused = activity?.currentFocus ?: return false
+        if (!focused.isShown) return false
+        var current: Any? = focused
+        while (current is View) {
+            if (current is TabLayout || current is TabBarView) return true
+            current = current.parent
+        }
+        return false
     }
 
     private fun scrollToSectionAndFocusRoom(sectionIndex: Int, roomIndex: Int) {

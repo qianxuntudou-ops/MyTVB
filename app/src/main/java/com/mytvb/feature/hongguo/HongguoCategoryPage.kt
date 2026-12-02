@@ -63,7 +63,8 @@ class HongguoCategoryPage : Fragment(), HongguoPageFocus {
             onNavigateDown = { focusFirstCard() },
             onNavigateLeft = { (activity as? MainActivity)?.focusSidebarCurrentTab() == true },
             // 右边缘无去处，吞键停住（放行会被 FocusFinder 几何搜索送到不可预期位置）
-            onNavigateRight = { true }
+            onNavigateRight = { true },
+            autoSwitchOnFocus = true
         )
         binding.viewPager.isUserInputEnabled = false
     }

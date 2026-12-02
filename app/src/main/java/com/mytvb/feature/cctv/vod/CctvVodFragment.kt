@@ -255,7 +255,8 @@ class CctvVodFragment : BaseFragment<FragmentCctvVodBinding>(),
             onNavigateUp = { focusFilterRow() },
             // 只有两个 tab，左右越界一律消费，避免焦点被几何搜索送去别处
             onEdgeLeft = { true },
-            onEdgeRight = { true }
+            onEdgeRight = { true },
+            autoSwitchOnFocus = true
         )
     }
 

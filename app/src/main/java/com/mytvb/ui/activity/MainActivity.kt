@@ -715,7 +715,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         return true
     }
 
-    override fun onSearchClick() {
+    override fun onSearchClick(focusSearchInput: Boolean) {
         val anchorView = currentFocus ?: binding.myTabView
         if (supportFragmentManager.backStackEntryCount > 0) {
             focusRestoreAnchors.clear()
@@ -724,8 +724,10 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         showFragment(SEARCH_TAB_INDEX)
         if (currentFragmentIndex == SEARCH_TAB_INDEX) {
             postTabSelectedEvent(SEARCH_TAB_INDEX)
-            binding.root.post {
-                focusCurrentMainContent(anchorView = anchorView, preferSpatialEntry = false)
+            if (focusSearchInput) {
+                binding.root.post {
+                    focusCurrentMainContent(anchorView = anchorView, preferSpatialEntry = false)
+                }
             }
         }
     }

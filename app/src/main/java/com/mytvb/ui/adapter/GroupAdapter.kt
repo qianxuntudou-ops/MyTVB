@@ -9,7 +9,9 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.mytvb.R
+import com.mytvb.core.ui.focus.FocusAutoSwitch
 import com.mytvb.feature.marmot.domain.MarmotModels.Live
+import java.lang.ref.WeakReference
 
 /**
  * 分组列表适配器（双排左侧，严格对标参考 GroupDualAdapter）。
@@ -22,18 +24,24 @@ import com.mytvb.feature.marmot.domain.MarmotModels.Live
  * - 其他 → return false（交给系统，正常上下移动）
  */
 class GroupAdapter(
-    private val onGroupClick: (Int, Live) -> Unit
+    private val onGroupClick: (Int, Live) -> Unit,
+    private val onGroupAutoSelect: ((Int, Live) -> Unit)? = null
 ) : ListAdapter<Live, GroupAdapter.VH>(DIFF) {
 
     var currentSelected: Int = 0
         set(value) {
             if (field == value) return
-            // 只刷新新旧两项的高亮，不 notifyDataSetChanged（否则重建 View 导致焦点丢失）
+            // 只用 payload 局部刷新新旧两项的选中态，不触发全量重绑与默认变化动画
             val old = field
             field = value
-            notifyItemChanged(old)
-            notifyItemChanged(value)
+            notifyItemChanged(old, PAYLOAD_SELECTION)
+            notifyItemChanged(value, PAYLOAD_SELECTION)
         }
+
+    /** 当前右侧频道列表已展开的分组位置，用于跳过重复自动切换。 */
+    var activeGroupPosition: Int = 0
+    private var autoSwitchToken: Int = 0
+    private var pendingAutoSwitchHolder: WeakReference<VH>? = null
 
     var channelRecyclerView: RecyclerView? = null
 
@@ -46,18 +54,57 @@ class GroupAdapter(
         return VH(v)
     }
 
+    override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
+        if (payloads.contains(PAYLOAD_SELECTION)) {
+            holder.itemView.isSelected = (position == currentSelected)
+            return
+        }
+        super.onBindViewHolder(holder, position, payloads)
+    }
+
     override fun onBindViewHolder(holder: VH, position: Int) {
         val item = getItem(position)
         holder.name.text = item.name
         holder.itemView.isSelected = (position == currentSelected)
 
-        holder.itemView.setOnFocusChangeListener { _, hasFocus ->
-            if (hasFocus) currentSelected = holder.bindingAdapterPosition
+        holder.itemView.setOnFocusChangeListener { v, hasFocus ->
+            if (hasFocus) {
+                val pos = holder.bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    currentSelected = pos
+                    if (FocusAutoSwitch.enabled() && pos != activeGroupPosition) {
+                        val token = ++autoSwitchToken
+                        pendingAutoSwitchHolder = WeakReference(holder)
+                        v.postDelayed({
+                            if (token != autoSwitchToken) return@postDelayed
+                            pendingAutoSwitchHolder = null
+                            if (!v.isAttachedToWindow || !v.hasFocus()) return@postDelayed
+                            val livePos = holder.bindingAdapterPosition
+                            if (livePos == RecyclerView.NO_POSITION || livePos == activeGroupPosition) {
+                                return@postDelayed
+                            }
+                            activeGroupPosition = livePos
+                            val live = getItem(livePos)
+                            (onGroupAutoSelect ?: onGroupClick).invoke(livePos, live)
+                        }, FocusAutoSwitch.DWELL_DELAY_MS)
+                    }
+                }
+            } else {
+                if (pendingAutoSwitchHolder?.get() === holder) {
+                    pendingAutoSwitchHolder = null
+                    autoSwitchToken++
+                }
+            }
         }
 
         holder.itemView.setOnClickListener {
+            pendingAutoSwitchHolder = null
+            autoSwitchToken++
             val pos = holder.bindingAdapterPosition
-            if (pos != RecyclerView.NO_POSITION) onGroupClick(pos, getItem(pos))
+            if (pos != RecyclerView.NO_POSITION) {
+                activeGroupPosition = pos
+                onGroupClick(pos, getItem(pos))
+            }
         }
 
         holder.itemView.setOnKeyListener { v, keyCode, event ->
@@ -94,6 +141,20 @@ class GroupAdapter(
         }
     }
 
+    override fun onViewRecycled(holder: VH) {
+        super.onViewRecycled(holder)
+        if (pendingAutoSwitchHolder?.get() === holder) {
+            pendingAutoSwitchHolder = null
+            autoSwitchToken++
+        }
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        super.onDetachedFromRecyclerView(recyclerView)
+        pendingAutoSwitchHolder = null
+        autoSwitchToken++
+    }
+
     private fun scrollToPositionAndFocus(itemView: View, pos: Int) {
         val rv = itemView.parent as? RecyclerView ?: return
         // 与 ChannelAdapter 同款（issue#165）：smoothScrollToPosition 异步长滚动会让 post 时
@@ -103,6 +164,7 @@ class GroupAdapter(
     }
 
     companion object {
+        private const val PAYLOAD_SELECTION = "payload_selection"
         private val DIFF = object : DiffUtil.ItemCallback<Live>() {
             override fun areItemsTheSame(o: Live, n: Live) = o.tag == n.tag
             override fun areContentsTheSame(o: Live, n: Live) = o.name == n.name && o.tag == n.tag

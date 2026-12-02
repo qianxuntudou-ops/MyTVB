@@ -92,7 +92,8 @@ class MeFragment : BaseFragment<FragmentMeBinding>(), MainTabFocusTarget, OnBack
                 // FavoriteFragment=回顶+重拉收藏夹，原回顶语义都在刷新内保留。
                 // 未登录时 tab 栏不可见不会触发，无需登录判断。
                 getCurrentTabPage()?.onTabReselected()
-            }
+            },
+            autoSwitchOnFocus = true
         )
         tabSelectedListener = object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab) = Unit

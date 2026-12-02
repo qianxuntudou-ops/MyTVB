@@ -134,7 +134,8 @@ class HongguoRankPage : Fragment(), HongguoPageFocus {
             onNavigateDown = { focusFirstCard() },
             onNavigateUp = ::focusTopTab,
             onEdgeLeft = { (activity as? MainActivity)?.focusSidebarCurrentTab() == true },
-            onEdgeRight = { true }
+            onEdgeRight = { true },
+            autoSwitchOnFocus = true
         )
         // 触摸下拉刷新（转圈色与本页中央圈同款统一粉）
         swipeRefreshLayout = SwipeRefreshHelper.wrapRecyclerView(

@@ -130,8 +130,8 @@ class TabBarView @JvmOverloads constructor(
                     lastFocusedAutoSwitchButton = index
                     if (previousFocused == null) return@setOnFocusChangeListener
                     if (!FocusAutoSwitch.enabled()) return@setOnFocusChangeListener
-                    // 全屏/弹层类入口路过不自动触发（issue#161：容易误开，保留按确认键）
-                    if (button === buttonCctvLive || button === buttonMe) return@setOnFocusChangeListener
+                    // 全屏直播入口路过不自动触发（issue#161：容易误开，保留按确认键）
+                    if (button === buttonCctvLive) return@setOnFocusChangeListener
                     if (index == currentSelectedIndex) return@setOnFocusChangeListener
                     scheduleAutoSwitch(index)
                 } else {
@@ -201,14 +201,14 @@ class TabBarView @JvmOverloads constructor(
                 "FocusTrace",
                 "autoSwitch trigger index=$index"
             )
-            selectTab(index)
+            selectTab(index, fromAutoSwitch = true)
         }, FocusAutoSwitch.DWELL_DELAY_MS)
     }
 
-    fun selectTab(index: Int) {
+    fun selectTab(index: Int, fromAutoSwitch: Boolean = false) {
         com.mytvb.core.common.log.AppLog.d(
             "FocusTrace",
-            "selectTab index=$index currentSelectedIndex=$currentSelectedIndex"
+            "selectTab index=$index currentSelectedIndex=$currentSelectedIndex fromAutoSwitch=$fromAutoSwitch"
         )
         if (index < 0 || index >= tabButtons.size) return
         if (index == 1 && buttonCategory.visibility == GONE) return
@@ -219,7 +219,7 @@ class TabBarView @JvmOverloads constructor(
         if (index == 7 && buttonMe.visibility == GONE) return
         if (currentSelectedIndex == index) {
             if (index == searchIndex) {
-                onTabClickListener?.onSearchClick()
+                onTabClickListener?.onSearchClick(focusSearchInput = !fromAutoSwitch)
             } else {
                 onTabClickListener?.onTabReselected(index)
             }
@@ -231,7 +231,7 @@ class TabBarView @JvmOverloads constructor(
         applyTabColor(tabButtons[currentSelectedIndex], true)
 
         if (index == searchIndex) {
-            onTabClickListener?.onSearchClick()
+            onTabClickListener?.onSearchClick(focusSearchInput = !fromAutoSwitch)
         } else {
             onTabClickListener?.onTabSelected(index)
         }
@@ -376,7 +376,7 @@ class TabBarView @JvmOverloads constructor(
         fun onTabReselected(index: Int)
         fun onTabNavigateRight(index: Int): Boolean
         fun onSideButtonNavigateRight(): Boolean
-        fun onSearchClick()
+        fun onSearchClick(focusSearchInput: Boolean = true)
         fun onSettingClick()
         fun onAvatarClick()
     }

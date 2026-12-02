@@ -563,6 +563,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         val focusInChannels = binding.channelList.hasFocus() || binding.channelList.findFocus() != null
         currentProvinceIndex = currentProvinceIndex.coerceIn(0, groups.lastIndex)
         groupAdapter.currentSelected = currentProvinceIndex
+        groupAdapter.activeGroupPosition = currentProvinceIndex
         groupAdapter.submitList(groups) {
             val live = groups.getOrNull(currentProvinceIndex) ?: return@submitList
             channelAdapter.currentPlayingUrl = currentVod?.url
@@ -1556,11 +1557,20 @@ $scriptTags
             hideChannelMenu()
         }
     }
-    /** 分组列表适配器（左排）。点击/确认展开右排，焦点留在左排。 */
-    private val groupAdapter = com.mytvb.ui.adapter.GroupAdapter { index, live ->
+    /** 分组列表适配器（左排）。点击/确认或焦点自动切换展开右排，焦点留在左排。 */
+    private val groupAdapter = com.mytvb.ui.adapter.GroupAdapter(
+        onGroupClick = { index, live ->
+            selectChannelGroup(index, live, showEmptyFavoriteToast = true)
+        },
+        onGroupAutoSelect = { index, live ->
+            selectChannelGroup(index, live, showEmptyFavoriteToast = false)
+        }
+    )
+
+    private fun selectChannelGroup(index: Int, live: Live, showEmptyFavoriteToast: Boolean) {
         currentProvinceIndex = index
         // 展开右排频道列表（不切焦点，焦点留在左排当前分组）
-        if (live.tag == "favorite" && live.vods.isEmpty()) {
+        if (showEmptyFavoriteToast && live.tag == "favorite" && live.vods.isEmpty()) {
             AppToast.show(this, R.string.marmot_favorite_empty)
         }
         channelAdapter.currentPlayingUrl = currentVod?.url
@@ -1570,6 +1580,7 @@ $scriptTags
     /** 初始化频道列表控件（双排：groupList + channelList）。 */
     private fun setupChannelMenu() {
         binding.groupList.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+        binding.groupList.itemAnimator = null
         binding.groupList.adapter = groupAdapter
         binding.channelList.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
         binding.channelList.adapter = channelAdapter
@@ -1655,6 +1666,7 @@ $scriptTags
         currentVod?.let { currentProvinceIndex = it.tagIndex + 1 }
         // 初始化左排分组列表（滚动定位当前分组，不抢焦点）
         groupAdapter.currentSelected = currentProvinceIndex
+        groupAdapter.activeGroupPosition = currentProvinceIndex
         groupAdapter.submitList(displayGroups) {
             binding.groupList.scrollToPosition(currentProvinceIndex)
         }

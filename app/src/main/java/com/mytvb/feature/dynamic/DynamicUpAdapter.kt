@@ -8,9 +8,11 @@ import androidx.recyclerview.widget.RecyclerView
 import com.mytvb.R
 import com.mytvb.databinding.CellFollowingBinding
 import com.mytvb.model.user.FollowingModel
+import com.mytvb.core.ui.focus.FocusAutoSwitch
 import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.core.ui.user.UserBadgeText
 import com.mytvb.core.ui.user.UserBadgesStore
+import java.lang.ref.WeakReference
 
 class DynamicUpAdapter(
     private val onItemClick: (FollowingModel) -> Unit,
@@ -24,6 +26,8 @@ class DynamicUpAdapter(
     private val items = ArrayList<FollowingModel>()
     private var selectedPosition = 0
     private var avatarLoadsEnabled = false
+    private var autoSwitchToken = 0
+    private var pendingAutoSwitchHolder: WeakReference<ViewHolder>? = null
 
     init {
         setHasStableIds(true)
@@ -83,12 +87,28 @@ class DynamicUpAdapter(
         holder.bind(items[position], position == selectedPosition)
     }
 
+    override fun onViewRecycled(holder: ViewHolder) {
+        super.onViewRecycled(holder)
+        if (pendingAutoSwitchHolder?.get() === holder) {
+            pendingAutoSwitchHolder = null
+            autoSwitchToken++
+        }
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        super.onDetachedFromRecyclerView(recyclerView)
+        pendingAutoSwitchHolder = null
+        autoSwitchToken++
+    }
+
     inner class ViewHolder(
         private val binding: CellFollowingBinding
     ) : RecyclerView.ViewHolder(binding.root) {
 
         init {
             binding.root.setOnClickListener {
+                pendingAutoSwitchHolder = null
+                autoSwitchToken++
                 val position = bindingAdapterPosition
                 if (position != RecyclerView.NO_POSITION) {
                     items.getOrNull(position)?.let(onItemClick)
@@ -106,10 +126,32 @@ class DynamicUpAdapter(
                     false
                 }
             }
-            binding.root.setOnFocusChangeListener { _, hasFocus ->
+            binding.root.setOnFocusChangeListener { v, hasFocus ->
                 binding.textName.isSelected = hasFocus
                 if (hasFocus) {
                     onItemFocused?.invoke()
+                    if (FocusAutoSwitch.enabled()) {
+                        val pos = bindingAdapterPosition
+                        if (pos != RecyclerView.NO_POSITION && pos != selectedPosition) {
+                            val token = ++autoSwitchToken
+                            pendingAutoSwitchHolder = WeakReference(this)
+                            v.postDelayed({
+                                if (token != autoSwitchToken) return@postDelayed
+                                pendingAutoSwitchHolder = null
+                                if (!v.isAttachedToWindow || !v.hasFocus()) return@postDelayed
+                                val livePos = bindingAdapterPosition
+                                if (livePos == RecyclerView.NO_POSITION || livePos == selectedPosition) {
+                                    return@postDelayed
+                                }
+                                items.getOrNull(livePos)?.let(onItemClick)
+                            }, FocusAutoSwitch.DWELL_DELAY_MS)
+                        }
+                    }
+                } else {
+                    if (pendingAutoSwitchHolder?.get() === this) {
+                        pendingAutoSwitchHolder = null
+                        autoSwitchToken++
+                    }
                 }
             }
             binding.root.setOnKeyListener { _, keyCode, event ->

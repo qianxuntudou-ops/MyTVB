@@ -389,7 +389,8 @@ class UserSpaceHeaderAdapter(
                         } else {
                             focusHeaderStatRow()
                         }
-                    }
+                    },
+                    autoSwitchOnFocus = true
                 )
                 boundTabTitles = state.tabTitles
                 isBindingTabs = false

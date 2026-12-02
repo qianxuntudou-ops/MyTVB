@@ -22,6 +22,7 @@ import com.mytvb.R
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.ui.base.DialogWindowFit
 import com.mytvb.core.ui.base.ScaledTextView
+import com.mytvb.core.ui.focus.FocusAutoSwitch
 import com.mytvb.feature.player.VideoPlayerViewModel.PlayableEpisode
 
 /** 合集面板分组大小：全集按此数分 tab 展示。 */
@@ -158,19 +159,34 @@ fun showSeasonEpisodePanelDialog(
         )
     }
 
+    var autoSwitchToken = 0
     groups.forEachIndexed { index, group ->
         val start = index * SEASON_GROUP_SIZE + 1
         val end = index * SEASON_GROUP_SIZE + group.size
         val tab = buildSeasonTab(activity, "$start-$end")
-        tab.setOnFocusChangeListener { _, hasFocus ->
+        tab.setOnFocusChangeListener { v, hasFocus ->
             // 聚焦块=粉色（cell_background focused=colorControlHighlight），块上文字恒主文字色
             tab.setTextColor(
                 resolveThemedTextColor(activity, android.R.attr.textColorPrimary, 0xFFEEEEEE.toInt())
             )
-            // 焦点在 tab 间移动即联动切换对应分组列表
-            if (hasFocus) selectSeasonGroup(index)
+            if (hasFocus) {
+                if (FocusAutoSwitch.enabled() && activeGroup != index) {
+                    val token = ++autoSwitchToken
+                    v.postDelayed({
+                        if (token != autoSwitchToken) return@postDelayed
+                        if (!v.isAttachedToWindow || !v.hasFocus()) return@postDelayed
+                        if (activeGroup != index) selectSeasonGroup(index)
+                    }, FocusAutoSwitch.DWELL_DELAY_MS)
+                }
+            } else {
+                autoSwitchToken++
+            }
         }
-        tab.setOnClickListener { tab.requestFocus() }
+        tab.setOnClickListener {
+            autoSwitchToken++
+            selectSeasonGroup(index)
+            tab.requestFocus()
+        }
         // 边缘处的左右键直接消费，焦点停在边界 tab 上
         tab.setOnKeyListener { _, keyCode, event ->
             if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false

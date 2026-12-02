@@ -79,7 +79,8 @@ class LiveFragment : BaseFragment<FragmentLiveBinding>(), MainTabFocusTarget, On
             onNavigateDown = ::focusCurrentPagePrimaryContent,
             onTabReselected = {
                 adapter.getCurrentFragment(viewPager.currentItem)?.onExplicitRefresh()
-            }
+            },
+            autoSwitchOnFocus = true
         )
         tabSelectedListener = object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab) = Unit
@@ -126,7 +127,8 @@ class LiveFragment : BaseFragment<FragmentLiveBinding>(), MainTabFocusTarget, On
                             onNavigateDown = ::focusCurrentPagePrimaryContent,
                             onTabReselected = {
                                 adapter.getCurrentFragment(viewPager.currentItem)?.onExplicitRefresh()
-                            }
+                            },
+                            autoSwitchOnFocus = true
                         )
                         viewPager.currentItem = previousItem.coerceIn(0, categories.lastIndex)
                     }

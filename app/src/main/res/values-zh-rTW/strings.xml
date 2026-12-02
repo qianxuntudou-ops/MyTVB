@@ -306,7 +306,7 @@
     <string name="home_tabs_summary">顯示 %1$d/%2$d</string>
     <string name="edge_tab_switch">卡片邊緣切換分頁</string>
     <string name="focus_auto_switch">焦點自動切換</string>
-    <string name="focus_auto_switch_desc">開啟後焦點移到側欄按鈕、首頁分頁或設定分類上稍作停留即切換到對應內容，無需按確認鍵；CCTV直播與我的仍按確認鍵進入</string>
+    <string name="focus_auto_switch_desc">開啟後焦點移到側欄按鈕、各分頁或左側選單上稍作停留即切換到對應內容，無需按確認鍵；CCTV直播、頭像與設定仍按確認鍵進入</string>
     <string name="exit_double_confirm">退出二次確認</string>
     <string name="cctv_live">CCTV直播</string>
     <string name="cctv_native_live">直播極速模式</string>

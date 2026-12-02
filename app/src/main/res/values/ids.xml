@@ -13,4 +13,5 @@
     <item type="id" name="tag_first_screen_append_runnable" />
     <item type="id" name="tag_emote_text_key" />
     <item type="id" name="tag_tab_selected_relabel_bound" />
+    <item type="id" name="tag_tab_auto_switch_state" />
 </resources>

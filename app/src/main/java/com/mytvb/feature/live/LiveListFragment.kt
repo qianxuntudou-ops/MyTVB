@@ -29,6 +29,8 @@ import com.mytvb.core.ui.focus.tv.TvDataChangeReason
 import com.mytvb.core.ui.focus.tv.TvListFocusController
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.common.log.PagePerfLogger
+import com.google.android.material.tabs.TabLayout
+import com.mytvb.core.ui.navigation.TabBarView
 import com.mytvb.core.ui.navigation.navigateBackFromUi
 import com.mytvb.ui.fragment.main.MainNavigationViewModel
 import com.mytvb.core.ui.refresh.SwipeRefreshHelper
@@ -332,6 +334,7 @@ class LiveListFragment : BaseFragment<FragmentLiveListBinding>(), LiveTabPage {
     override fun onResume() {
         super.onResume()
         val controller = tvFocusController ?: return
+        if (isFocusInsideNavigationBar()) return
         // 从直播播放器返回：强制拉回捕获锚点 + 轮询确认真实焦点落点，避免焦点停在返回按钮
         // 或彻底丢失（restoreCapturedAnchor 会因焦点落在列表外部 View 而跳过，且无兜底）。
         controller.restoreFocusAfterReturn(
@@ -344,11 +347,23 @@ class LiveListFragment : BaseFragment<FragmentLiveListBinding>(), LiveTabPage {
         super.onHiddenChanged(hidden)
         if (!hidden) {
             val controller = tvFocusController ?: return
+            if (isFocusInsideNavigationBar()) return
             controller.restoreFocusAfterReturn(
                 onRestored = {},
                 onFailed = { tvFocusController?.ensureValidFocus("shown") }
             )
         }
+    }
+
+    private fun isFocusInsideNavigationBar(): Boolean {
+        val focused = activity?.currentFocus ?: return false
+        if (!focused.isShown) return false
+        var current: Any? = focused
+        while (current is View) {
+            if (current is TabLayout || current is TabBarView) return true
+            current = current.parent
+        }
+        return false
     }
 
     override fun onDestroyView() {

@@ -17,6 +17,7 @@ import com.google.android.flexbox.FlexboxLayout
 import com.mytvb.R
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.ui.base.VideoRecyclerViewTuning
+import com.mytvb.core.ui.focus.FocusAutoSwitch
 import com.mytvb.core.ui.focus.tv.LinearTvFocusStrategy
 import com.mytvb.core.ui.focus.tv.TvDataChangeReason
 import com.mytvb.core.ui.focus.tv.TvListFocusController
@@ -1043,16 +1044,47 @@ internal class VideoDetailContentAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
 
         private var commentTabSelected = false
+        private var autoSwitchToken = 0
 
         /** 上一次绑定的选中态：null=首次绑定（横条直接定位），翻转=切换（滑动动画）。 */
         private var lastSelected: Boolean? = null
 
         init {
-            binding.tabContent.setOnClickListener { onTabSelected(false) }
-            binding.tabComment.setOnClickListener { onTabSelected(true) }
-            val focusTextRefresher = View.OnFocusChangeListener { _, _ -> applyTextColors() }
-            binding.tabContent.onFocusChangeListener = focusTextRefresher
-            binding.tabComment.onFocusChangeListener = focusTextRefresher
+            binding.tabContent.setOnClickListener {
+                autoSwitchToken++
+                onTabSelected(false)
+            }
+            binding.tabComment.setOnClickListener {
+                autoSwitchToken++
+                onTabSelected(true)
+            }
+            fun bindTabFocus(tabView: View, targetCommentTab: Boolean) {
+                tabView.setOnFocusChangeListener { v, hasFocus ->
+                    applyTextColors()
+                    if (hasFocus) {
+                        if (FocusAutoSwitch.enabled() && commentTabSelected != targetCommentTab) {
+                            val token = ++autoSwitchToken
+                            v.postDelayed({
+                                if (token != autoSwitchToken) return@postDelayed
+                                if (!v.isAttachedToWindow || !v.hasFocus()) return@postDelayed
+                                if (commentTabSelected != targetCommentTab) {
+                                    onTabSelected(targetCommentTab)
+                                }
+                            }, FocusAutoSwitch.DWELL_DELAY_MS)
+                        }
+                    } else {
+                        autoSwitchToken++
+                    }
+                }
+            }
+            bindTabFocus(binding.tabContent, targetCommentTab = false)
+            bindTabFocus(binding.tabComment, targetCommentTab = true)
+            binding.root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = Unit
+                override fun onViewDetachedFromWindow(v: View) {
+                    autoSwitchToken++
+                }
+            })
             val downNavigation = View.OnKeyListener { _, keyCode, event ->
                 if (keyCode != android.view.KeyEvent.KEYCODE_DPAD_DOWN ||
                     event.action != android.view.KeyEvent.ACTION_DOWN

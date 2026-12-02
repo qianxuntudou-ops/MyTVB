@@ -126,7 +126,8 @@ class HongguoFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
                 // 重选当前一级 tab = 刷新（B 站首页 v2.0.9 同语义，OK/触摸点已选 tab 均触发）
                 com.mytvb.core.common.log.AppLog.d("Hongguo", "tab reselect refresh -> page $index")
                 (childFragmentManager.findFragmentByTag("f$index") as? HongguoPageFocus)?.refresh()
-            }
+            },
+            autoSwitchOnFocus = true
         )
         // enableTouchNavigation 内部强制开启触摸滑动，恢复 TV 页面禁滑动的原设计
         binding.viewPager.isUserInputEnabled = false
