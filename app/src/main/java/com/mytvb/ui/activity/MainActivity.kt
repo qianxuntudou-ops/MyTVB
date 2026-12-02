@@ -32,6 +32,7 @@ import com.mytvb.network.session.NetworkSessionGateway
 import com.mytvb.repository.UserRepository
 import com.mytvb.core.ui.base.AppToast
 import com.mytvb.core.ui.base.BaseActivity
+import com.mytvb.core.ui.base.BaseListFragment
 import com.mytvb.core.ui.base.OnBackPressedHandler
 import com.mytvb.core.ui.base.UiScale
 import com.mytvb.model.user.UserDetailInfoModel
@@ -320,6 +321,10 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
                 .onFailure { AppLog.w(STARTUP_TAG, "NVA cast shutdown failed", it) }
         }
         super.onDestroy()
+        // MainActivity 销毁（含切换主题/字号/缩放触发 recreate）时，子 Fragment 已在
+        // super.onDestroy() 中把旧主题/旧 Context 的 ViewHolder 回流进全局共享池。
+        // 必须在此清空，避免新 Activity 复用旧主题卡片（串色）及旧 Activity Context 导致封面无法加载。
+        BaseListFragment.clearSharedVideoPool()
     }
 
     override fun initView() {
