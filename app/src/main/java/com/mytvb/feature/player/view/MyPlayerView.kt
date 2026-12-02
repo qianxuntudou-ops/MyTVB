@@ -3016,6 +3016,8 @@ class MyPlayerView @JvmOverloads constructor(
     }
 
     private fun restoreResumeHintStructureAndHide() {
+        // 收起前先清掉自身引用，否则 hideResumeHint() 的画质提示守卫会把这次收起拦掉（与 cancelQualitySwitchingHint 同款）
+        qualitySwitchingHideRunnable = null
         val pendingResumeText = activeResumeHintText
         if (pendingResumeText != null) {
             // 续播提示在画质切换展示期间被覆盖（文案/动作区被换）：其 3s 窗口由
