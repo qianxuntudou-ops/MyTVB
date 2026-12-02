@@ -1515,21 +1515,26 @@ class MyPlayerView @JvmOverloads constructor(
     /** 样式对齐控制栏顶栏时钟（text_clock：px50 粗体白字+胶囊底板），位置同右上角，格式走系统默认。 */
     private fun createAlwaysOnClock(): TextClock {
         val clock = TextClock(context).apply {
-            textSize = resources.getDimension(R.dimen.px50)
+            setTextSize(
+                android.util.TypedValue.COMPLEX_UNIT_PX,
+                resources.getDimension(R.dimen.px50)
+            )
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             // 胶囊底板（clock_pill_on_video）+ 内边距，与布局里各时钟同款；底板已给对比度不再加文字阴影
             setBackgroundResource(R.drawable.clock_pill_on_video)
-            val padH = dp(28)
-            setPadding(padH, dp(8), padH, dp(8))
+            val padH = resources.getDimensionPixelSize(R.dimen.px28)
+            val padV = resources.getDimensionPixelSize(R.dimen.px8)
+            setPadding(padH, padV, padH, padV)
             visibility = GONE
         }
         addView(
             clock,
             LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.TOP or Gravity.END
-                topMargin = dp(10)
-                marginEnd = dp(25)
+                // 对齐 my_player_control_view.xml 顶栏时钟：top = px10 + px8 = px18，end = px30 + px20 = px50
+                topMargin = resources.getDimensionPixelSize(R.dimen.px18)
+                marginEnd = resources.getDimensionPixelSize(R.dimen.px50)
             }
         )
         restoreOverlayZOrder()
