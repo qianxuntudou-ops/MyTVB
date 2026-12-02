@@ -61,7 +61,7 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
         super.onViewCreated(view, savedInstanceState)
         binding.buttonLogin.setOnClickListener { showLoginDialog() }
         binding.buttonLogout.setOnClickListener {
-            repository.account.logout()
+            repository.logout()
             refreshLoginState()
             AppToast.show(requireContext(), getString(R.string.hongguo_logged_out))
         }
@@ -132,20 +132,30 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
 
     private fun setupLanes() {
         lanes.clear()
-        fun newAdapter() = HongguoDramaAdapter(
+        fun newAdapter(isHistory: Boolean = false) = HongguoDramaAdapter(
             onItemClick = { item, _ ->
                 // 预约 lane 传 hint：未开播剧详情 404 时保留剧名/封面+「即将上线」
                 HongguoDetailDialog.show(requireContext(), repository, item.seriesId, item.score, item)
             },
-            onItemLongPress = { item, _ ->
-                HongguoCardMenuDialog.show(requireContext(), repository, item)
+            onItemLongPress = { item, position ->
+                HongguoCardMenuDialog.show(
+                    context = requireContext(),
+                    repository = repository,
+                    item = item,
+                    showDeleteHistory = isHistory,
+                    onHistoryDeleted = if (isHistory) {
+                        { onHistoryLaneItemDeleted(item.seriesId, position) }
+                    } else {
+                        null
+                    }
+                )
             },
             // 横向单行卡根默认 MATCH_PARENT 会撑满整屏宽，必须给定实际像素（Fragment 属性初始化无 resources，走方法内）
             itemWidthPx = standardCardWidthPx()
         )
         lanes += Lane(binding.laneSubscribe, newAdapter(), HongguoShelfPage.Source.SUBSCRIBE, true)
         lanes += Lane(binding.laneFavorite, newAdapter(), HongguoShelfPage.Source.FAVORITE, true)
-        lanes += Lane(binding.laneHistory, newAdapter(), HongguoShelfPage.Source.HISTORY, false)
+        lanes += Lane(binding.laneHistory, newAdapter(isHistory = true), HongguoShelfPage.Source.HISTORY, false)
         lanes[0].cell.textLaneTitle.setText(R.string.hongguo_my_subscribe)
         lanes[1].cell.textLaneTitle.setText(R.string.hongguo_tab_favorite)
         lanes[2].cell.textLaneTitle.setText(R.string.history)
@@ -255,6 +265,52 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
             items.size
         )
         lane.adapter.addData(items)
+    }
+
+    /** 历史 lane 长按删除记录后立刻移除该条目，更新数量/空态与顶部统计并保持焦点不丢失。 */
+    private fun onHistoryLaneItemDeleted(seriesId: String, deletedPosition: Int) {
+        val b = _binding ?: return
+        if (!isAdded) return
+        val lane = lanes.firstOrNull { it.source == HongguoShelfPage.Source.HISTORY } ?: return
+        val remaining = lane.adapter.getItemsSnapshot().filterNot { it.seriesId == seriesId }
+        if (remaining.size == lane.adapter.contentCount()) return
+        if (loggedIn) {
+            val stats = getString(
+                R.string.hongguo_mine_stats,
+                repository.favorites().size,
+                repository.history().size
+            )
+            b.textStats.text = getString(R.string.hongguo_cloud_sync_on) + " · " + stats
+        }
+        lane.adapter.setDataDeduplicated(remaining) {
+            if (_binding == null || !isAdded) return@setDataDeduplicated
+            val count = lane.adapter.contentCount()
+            val empty = count == 0
+            lane.cell.textLaneCount.isVisible = !empty
+            lane.cell.textLaneEmpty.isVisible = empty
+            lane.cell.rvLane.isVisible = !empty
+            if (!empty) {
+                lane.cell.textLaneCount.text = getString(
+                    if (lane.countInSeries) R.string.hongguo_lane_count_series else R.string.hongguo_shelf_count,
+                    count
+                )
+            }
+            if (!lane.cell.rvLane.isInTouchMode) {
+                if (empty) {
+                    lane.cell.buttonLaneMore.requestFocus()
+                } else {
+                    val targetPos = (if (deletedPosition >= 0) deletedPosition else 0)
+                        .coerceIn(0, count - 1)
+                    lane.cell.rvLane.post {
+                        if (_binding == null || !isAdded) return@post
+                        val holder = lane.cell.rvLane.findViewHolderForAdapterPosition(targetPos)
+                        if (holder?.itemView?.requestFocus() != true) {
+                            lane.cell.buttonLaneMore.requestFocus()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /** 我的预约 lane（登录态，云端异步拉取；只刷新本 lane，避免整场刷新闪动 lane 卡焦点）。 */

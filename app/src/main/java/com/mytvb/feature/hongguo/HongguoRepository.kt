@@ -897,6 +897,14 @@ class HongguoRepository private constructor(context: Context) {
 
     private val localPrefs by lazy { appContext.getSharedPreferences("hongguo_local", Context.MODE_PRIVATE) }
 
+    /**
+     * 进程内历史删除墓碑（线程安全）：removeHistory 触发的云端软删除走异步，
+     * 云端尚未落库前若立即手动刷新/切页，mergedHistory/syncAfterLogin/refreshProgressFromCloud
+     * 均过滤本集合，防止刚删条目被旧云端数据拉回；用户重新真实观看该剧（saveProgress pushCloud=true）时移除。
+     */
+    private val deletedHistoryIds: MutableSet<String> =
+        java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     // ---- 账号云同步（登录态才发；本地为准、云端尽力，失败静默不影响主流程） ----
 
     val sync: HongguoSync by lazy { HongguoSync(session, client) }
@@ -939,21 +947,25 @@ class HongguoRepository private constructor(context: Context) {
      * 同剧集新者胜（updatedAt），title/cover/集数/时长缺失时用另一侧互补；云端失败回落本地。
      */
     suspend fun mergedHistory(): List<WatchRecord> {
-        val local = history()
+        val local = history().filterNot { it.seriesId in deletedHistoryIds }
         if (!session.loggedIn) return local
         return try {
-            val cloud = withContext(Dispatchers.IO) { sync.cloudHistory() }.map { c ->
-                WatchRecord(
-                    seriesId = c.seriesId, title = c.title, cover = c.cover,
-                    episodeIndex = (c.episodeIndex1 - 1).coerceAtLeast(0), episodeCount = c.episodeCount,
-                    positionMs = c.positionMs, durationMs = c.durationMs, updatedAt = c.lastPlayedAtMs,
-                    contentType = c.contentType
-                )
-            }
-            mergeByIdNewerWins(local, cloud).also {
-                AppLog.d("Hongguo", "merged history local=${local.size} cloud=${cloud.size} " +
-                    "out=${it.size} top3=${it.take(3).joinToString { r -> r.seriesId }}")
-            }
+            val cloud = withContext(Dispatchers.IO) { sync.cloudHistory() }
+                .filterNot { it.seriesId in deletedHistoryIds }
+                .map { c ->
+                    WatchRecord(
+                        seriesId = c.seriesId, title = c.title, cover = c.cover,
+                        episodeIndex = (c.episodeIndex1 - 1).coerceAtLeast(0), episodeCount = c.episodeCount,
+                        positionMs = c.positionMs, durationMs = c.durationMs, updatedAt = c.lastPlayedAtMs,
+                        contentType = c.contentType
+                    )
+                }
+            mergeByIdNewerWins(local, cloud)
+                .filterNot { it.seriesId in deletedHistoryIds }
+                .also {
+                    AppLog.d("Hongguo", "merged history local=${local.size} cloud=${cloud.size} " +
+                        "out=${it.size} top3=${it.take(3).joinToString { r -> r.seriesId }}")
+                }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1060,17 +1072,20 @@ class HongguoRepository private constructor(context: Context) {
         cloudScope.launch {
             runCatching {
                 sync.bootVerify()
-                // 云历史 → 本地（同 mergedHistory 语义，新者胜）
-                val cloudHistory = sync.cloudHistory().map { c ->
-                    WatchRecord(
-                        seriesId = c.seriesId, title = c.title, cover = c.cover,
-                        episodeIndex = (c.episodeIndex1 - 1).coerceAtLeast(0),
-                        episodeCount = c.episodeCount,
-                        positionMs = c.positionMs, durationMs = c.durationMs,
-                        updatedAt = c.lastPlayedAtMs
-                    )
-                }
+                // 云历史 → 本地（同 mergedHistory 语义，新者胜；过滤进程内已删墓碑）
+                val cloudHistory = sync.cloudHistory()
+                    .filterNot { it.seriesId in deletedHistoryIds }
+                    .map { c ->
+                        WatchRecord(
+                            seriesId = c.seriesId, title = c.title, cover = c.cover,
+                            episodeIndex = (c.episodeIndex1 - 1).coerceAtLeast(0),
+                            episodeCount = c.episodeCount,
+                            positionMs = c.positionMs, durationMs = c.durationMs,
+                            updatedAt = c.lastPlayedAtMs
+                        )
+                    }
                 val mergedHistory = mergeByIdNewerWins(history(), cloudHistory)
+                    .filterNot { it.seriesId in deletedHistoryIds }
                 writeRecords("history", mergedHistory.take(200))
                 // 云收藏 → 本地：只同步本地已有条目的时间戳（云端新条目不落库——书架
                 // 接口无剧卡，完整列表由 mergedFavorites 动态补卡，本地库保持纯本机操作记录）
@@ -1118,17 +1133,30 @@ class HongguoRepository private constructor(context: Context) {
 
     fun history(): List<WatchRecord> = readRecords("history")
 
+    /** 退出红果账号：清账号票据并清空进程内历史删除墓碑，避免切号串墓碑。 */
+    fun logout() {
+        account.logout()
+        deletedHistoryIds.clear()
+    }
+
     /**
      * 删除一条观看历史（历史货架长按菜单）：移除本地 history 记录；登录态后台发
      * 云端软删除（官方 update/v 同款），失败不回滚本地——本地为准，云端尽力。
      * 只动 history 列表，收藏不受影响；续播进度随记录一并清除（再播从头开始）。
      */
     fun removeHistory(seriesId: String) {
+        deletedHistoryIds.add(seriesId)
         writeRecords("history", history().filter { it.seriesId != seriesId })
+        // 同步清掉该剧 20s 云端推送节流时间戳：避免 20s 内重新短播无法立即回传云端
+        localPrefs.edit().remove("last_cloud_push_$seriesId").apply()
         cloudAsync { sync.deleteHistory(seriesId) }
     }
 
     fun saveProgress(record: WatchRecord, vid: String = record.seriesId, pushCloud: Boolean = true) {
+        if (pushCloud) {
+            // 用户重新真实观看该剧：解除进程内删除墓碑
+            deletedHistoryIds.remove(record.seriesId)
+        }
         val list = history().filter { it.seriesId != record.seriesId }.toMutableList()
         list.add(0, record)
         writeRecords("history", list.take(200))
@@ -1161,7 +1189,7 @@ class HongguoRepository private constructor(context: Context) {
      * 未登录/无云端记录/失败一律返回 false 静默。
      */
     suspend fun refreshProgressFromCloud(seriesId: String): Boolean {
-        if (!session.loggedIn) return false
+        if (!session.loggedIn || seriesId in deletedHistoryIds) return false
         return try {
             val cloud = withContext(Dispatchers.IO) { sync.cloudProgress(seriesId) } ?: return false
             val local = progressOf(seriesId)

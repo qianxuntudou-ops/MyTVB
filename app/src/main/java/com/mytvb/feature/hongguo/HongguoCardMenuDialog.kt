@@ -172,8 +172,10 @@ class HongguoCardMenuDialog(
         actionInProgress = true
         runCatching { repository.removeHistory(item.seriesId) }
             .onSuccess {
-                toast(hostContext.getString(R.string.hongguo_menu_delete_history_done))
+                // 先 dismiss 注销菜单窗口宿主，再弹提示——否则浮层挂在菜单 decorView 上，
+                // 紧随的 dismiss()→detachHost 会把「已删除观看记录」提示同帧秒杀
                 dismiss()
+                toast(hostContext.getString(R.string.hongguo_menu_delete_history_done))
                 onHistoryDeleted?.invoke()
             }
             .onFailure {

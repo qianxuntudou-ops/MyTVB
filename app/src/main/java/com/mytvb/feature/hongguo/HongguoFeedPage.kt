@@ -39,10 +39,24 @@ class HongguoFeedPage : Fragment(), HongguoPageFocus {
     private var _binding: FragmentHongguoFeedBinding? = null
     private val binding get() = _binding!!
     private val repository by lazy { HongguoRepository.get(requireContext()) }
+    private val currentMode: String
+        get() = arguments?.getString(ARG_MODE, MODE_FEED) ?: MODE_FEED
+
     private val adapter = HongguoDramaAdapter(
         onItemClick = ::openDetail,
-        onItemLongPress = { item, _ ->
-            HongguoCardMenuDialog.show(requireContext(), repository, item)
+        onItemLongPress = { item, position ->
+            val isHistory = currentMode == MODE_HISTORY
+            HongguoCardMenuDialog.show(
+                context = requireContext(),
+                repository = repository,
+                item = item,
+                showDeleteHistory = isHistory,
+                onHistoryDeleted = if (isHistory) {
+                    { onHistoryItemDeleted(item.seriesId, position) }
+                } else {
+                    null
+                }
+            )
         }
     )
     private var tvFocusController: TvListFocusController? = null
@@ -203,11 +217,49 @@ class HongguoFeedPage : Fragment(), HongguoPageFocus {
         HongguoDetailDialog.show(requireContext(), repository, item.seriesId, item.score, item)
     }
 
-    /** 焦点是否落在 tab 行（一级页签 TabLayout / 分类子档 tab / 榜单分段控件）。 */
+    /**
+     * 历史页长按菜单删除某条记录后立刻从当前列表移除（不走 reload()，避免云端软删除尚未落库时
+     * 把刚删条目又拉回）；更新空态文案并在非触摸模式下稳住焦点（剩项落邻近位，删空回顶部 tab）。
+     */
+    private fun onHistoryItemDeleted(seriesId: String, deletedPosition: Int) {
+        if (_binding == null || !isAdded) return
+        val remaining = adapter.getItemsSnapshot().filterNot { it.seriesId == seriesId }
+        if (remaining.size == adapter.contentCount()) return
+        if (lastOpenedPosition >= remaining.size) {
+            lastOpenedPosition = RecyclerView.NO_POSITION
+        }
+        adapter.setDataDeduplicated(remaining) {
+            val b = _binding ?: return@setDataDeduplicated
+            if (!isAdded) return@setDataDeduplicated
+            val count = adapter.contentCount()
+            b.textEmpty.visibility = if (count == 0) View.VISIBLE else View.GONE
+            if (count == 0) {
+                tvFocusController?.onDataChanged()
+                if (!b.recyclerFeed.isInTouchMode) {
+                    b.recyclerFeed.post {
+                        if (_binding != null && isAdded) focusAboveContent()
+                    }
+                }
+            } else if (!b.recyclerFeed.isInTouchMode) {
+                val targetPos = (if (deletedPosition >= 0) deletedPosition else 0)
+                    .coerceIn(0, count - 1)
+                b.recyclerFeed.post {
+                    if (_binding != null && isAdded && adapter.contentCount() > 0) {
+                        tvFocusController?.requestFocusPosition(targetPos, allowOutsideFocus = true)
+                    }
+                }
+            }
+        }
+    }
+
+    /** 焦点是否落在导航 tab 栏（左侧主边栏 TabBarView / 一级页签 TabLayout / 分类子档 tab / 榜单分段控件）。 */
     private fun isFocusInsideTabBar(): Boolean {
         var cur = view?.rootView?.findFocus() ?: return false
         while (true) {
-            if (cur is com.google.android.material.tabs.TabLayout || cur is HongguoSegmentedTabs) {
+            if (cur is com.mytvb.core.ui.navigation.TabBarView ||
+                cur is com.google.android.material.tabs.TabLayout ||
+                cur is HongguoSegmentedTabs
+            ) {
                 return true
             }
             cur = cur.parent as? View ?: return false

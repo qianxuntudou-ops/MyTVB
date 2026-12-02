@@ -439,8 +439,12 @@ class HongguoPlayerActivity : AppCompatActivity() {
                 throw e
             } catch (e: Exception) {
                 AppLog.w("Hongguo", "player load failed", e)
-                AppToast.show(this@HongguoPlayerActivity, e.message ?: getString(R.string.hongguo_play_failed))
                 finish()
+                AppToast.show(
+                    this@HongguoPlayerActivity,
+                    e.message ?: getString(R.string.hongguo_play_failed),
+                    relayOnFinish = true
+                )
             } finally {
                 switchingSource = false
                 binding.progressBuffering.visibility = View.GONE
@@ -478,8 +482,12 @@ class HongguoPlayerActivity : AppCompatActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                AppToast.show(this@HongguoPlayerActivity, e.message ?: getString(R.string.hongguo_play_failed))
                 finish()
+                AppToast.show(
+                    this@HongguoPlayerActivity,
+                    e.message ?: getString(R.string.hongguo_play_failed),
+                    relayOnFinish = true
+                )
             } finally {
                 binding.progressBuffering.visibility = View.GONE
             }

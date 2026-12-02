@@ -3,12 +3,14 @@ package com.mytvb.core.ui.base
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -46,6 +48,34 @@ object AppToast {
     private const val FADE_OUT_MS = 180L
     private const val MAX_LINES = 4
 
+    /**
+     * 跨 Activity `finish()` 接力展示参数（issue#172）：
+     * 页面起播失败先调 `AppToast.show(..., relayOnFinish = true)` 紧接着 `finish()` 时，
+     * `onActivityPaused` 会立刻 `dismissOverlay()` 把错误信息秒杀。仅对显式声明
+     * `relayOnFinish = true` 且已展示不足 [RELAY_MIN_SHOWN_MS] 的提示，在页面关闭时暂存纯值
+     * 接力信息并在 [RELAY_EXPIRE_MS] 内交由下一个 resume 的 Activity 重新以浮层展示；
+     * 常规提示（如双击返回「再按一次退出播放」）默认不接力，避免快速退出后把过期提示带回上页。
+     */
+    private const val RELAY_MIN_SHOWN_MS = 1_000L
+    private const val RELAY_EXPIRE_MS = 2_500L
+
+    private data class ActiveOverlay(
+        val text: String,
+        val duration: Int,
+        val gravity: Int,
+        val yOffsetPx: Int,
+        val shownAtMs: Long,
+        val relayOnFinish: Boolean
+    )
+
+    private data class PendingRelay(
+        val text: String,
+        val duration: Int,
+        val gravity: Int,
+        val yOffsetPx: Int,
+        val expiresAtMs: Long
+    )
+
     private val DEFAULT_GRAVITY = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -54,6 +84,9 @@ object AppToast {
 
     private var overlay: TextView? = null
     private var overlayHide: Runnable? = null
+    private var activeOverlay: ActiveOverlay? = null
+    private var pendingRelay: PendingRelay? = null
+    private var pendingRelayDispatch: Runnable? = null
 
     /**
      * 高层宿主栈：Activity 之上的独立窗口（Dialog 等，z 序高于 Activity）显示时注册、
@@ -84,10 +117,21 @@ object AppToast {
 
                 override fun onActivityResumed(activity: Activity) {
                     resumedActivity = WeakReference(activity)
+                    consumePendingRelayIfValid(activity)
                 }
 
                 override fun onActivityPaused(activity: Activity) {
                     if (resumedActivity?.get() === activity) {
+                        val active = activeOverlay
+                        if (activity.isFinishing && active != null && active.relayOnFinish &&
+                            SystemClock.uptimeMillis() - active.shownAtMs < RELAY_MIN_SHOWN_MS
+                        ) {
+                            savePendingRelay(active.text, active.duration, active.gravity, active.yOffsetPx)
+                            AppLog.i(
+                                TAG,
+                                "relay captured on pause(${activity.javaClass.simpleName}) text=\"${active.text}\""
+                            )
+                        }
                         resumedActivity = null
                         dismissOverlay()
                     }
@@ -107,12 +151,22 @@ object AppToast {
         )
     }
 
-    fun show(context: Context, text: String, duration: Int = Toast.LENGTH_SHORT) {
-        show(context, text, duration, DEFAULT_GRAVITY)
+    fun show(
+        context: Context,
+        text: String,
+        duration: Int = Toast.LENGTH_SHORT,
+        relayOnFinish: Boolean = false
+    ) {
+        show(context, text, duration, DEFAULT_GRAVITY, relayOnFinish = relayOnFinish)
     }
 
-    fun show(context: Context, @StringRes resId: Int, duration: Int = Toast.LENGTH_SHORT) {
-        show(context, context.getString(resId), duration, DEFAULT_GRAVITY)
+    fun show(
+        context: Context,
+        @StringRes resId: Int,
+        duration: Int = Toast.LENGTH_SHORT,
+        relayOnFinish: Boolean = false
+    ) {
+        show(context, context.getString(resId), duration, DEFAULT_GRAVITY, relayOnFinish = relayOnFinish)
     }
 
     /** 完整版：需要非默认位置时使用（gravity 只识别 TOP / CENTER / 底部三种）。 */
@@ -121,12 +175,13 @@ object AppToast {
         text: String,
         duration: Int,
         gravity: Int,
-        yOffsetPx: Int = designPx(context, R.dimen.px80)
+        yOffsetPx: Int = designPx(context, R.dimen.px80),
+        relayOnFinish: Boolean = false
     ) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            showInternal(context, text, duration, gravity, yOffsetPx)
+            showInternal(context, text, duration, gravity, yOffsetPx, relayOnFinish)
         } else {
-            mainHandler.post { showInternal(context, text, duration, gravity, yOffsetPx) }
+            mainHandler.post { showInternal(context, text, duration, gravity, yOffsetPx, relayOnFinish) }
         }
     }
 
@@ -135,21 +190,43 @@ object AppToast {
         text: String,
         duration: Int,
         gravity: Int,
-        yOffsetPx: Int
+        yOffsetPx: Int,
+        relayOnFinish: Boolean = false
     ) {
+        // 新提示到来时作废旧接力，避免已排队的旧文案覆写新提示
+        cancelPendingRelayDispatch()
+        pendingRelay = null
+
         val metrics = context.resources.displayMetrics
         val appliedPx = appliedTextPx(context)
 
         val activity = resumedActivity?.get()
-        val topHost = hostStack.lastOrNull { it.isAttachedToWindow }
+        val contextActivity = findActivity(context)
+        val topHost = hostStack.lastOrNull { host ->
+            if (!host.isAttachedToWindow) return@lastOrNull false
+            val hostOwner = findActivity(host.context)
+            // 仅命中属于当前前台 Activity（或无归属 Activity）的高层宿主；
+            // resumedActivity == null 窗口期绝不误命中后台 Activity 常驻的 Dialog（如 HongguoDetailDialog）
+            activity != null && (hostOwner == null || hostOwner === activity)
+        }
         val decor = topHost ?: (activity?.window?.decorView as? ViewGroup)
-        val hostReady = decor != null && decor.isAttachedToWindow &&
-            (topHost != null || (activity != null && !activity.isFinishing && !activity.isDestroyed))
+        val hostActivity = topHost?.let { findActivity(it.context) } ?: activity
+        val targetFinishing = hostActivity?.isFinishing == true ||
+            (contextActivity?.isFinishing == true && (activity == null || activity === contextActivity))
+        val shouldRelay = relayOnFinish && (targetFinishing || decor == null)
+        val hostReady = !targetFinishing && decor != null && decor.isAttachedToWindow &&
+            (topHost != null || (activity != null && !activity.isDestroyed))
         val hostContext = decor?.context ?: context
+
+        val renderMode = when {
+            hostReady -> "overlay"
+            shouldRelay -> "relay"
+            else -> "systemToast"
+        }
 
         AppLog.i(
             TAG,
-            "show render=${if (hostReady) "overlay" else "systemToast"} " +
+            "show render=$renderMode " +
                 "host=${if (topHost != null) "window" else "activity"} " +
                 "text=\"$text\" " +
                 "screen=${metrics.widthPixels}x${metrics.heightPixels} " +
@@ -160,11 +237,62 @@ object AppToast {
         )
 
         val target = decor?.takeIf { hostReady }
-        if (target != null) {
-            showOverlay(hostContext, target, text, appliedPx, duration, gravity, yOffsetPx)
-        } else {
-            showSystemToast(context, text, appliedPx, duration, gravity, yOffsetPx, metrics)
+        when {
+            target != null -> showOverlay(
+                hostContext, target, text, appliedPx, duration, gravity, yOffsetPx, relayOnFinish
+            )
+            shouldRelay -> savePendingRelay(text, duration, gravity, yOffsetPx)
+            else -> showSystemToast(context, text, appliedPx, duration, gravity, yOffsetPx, metrics)
         }
+    }
+
+    private fun savePendingRelay(text: String, duration: Int, gravity: Int, yOffsetPx: Int) {
+        pendingRelay = PendingRelay(
+            text = text,
+            duration = duration,
+            gravity = gravity,
+            yOffsetPx = yOffsetPx,
+            expiresAtMs = SystemClock.uptimeMillis() + RELAY_EXPIRE_MS
+        )
+    }
+
+    private fun cancelPendingRelayDispatch() {
+        pendingRelayDispatch?.let { mainHandler.removeCallbacks(it) }
+        pendingRelayDispatch = null
+    }
+
+    /** 一次性消费跨页接力文案：不捕获 Activity 引用，下一帧通过当前 resumedActivity 浮层展示。 */
+    private fun consumePendingRelayIfValid(activity: Activity) {
+        val relay = pendingRelay ?: return
+        pendingRelay = null
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (SystemClock.uptimeMillis() > relay.expiresAtMs) return
+        cancelPendingRelayDispatch()
+        val dispatch = Runnable {
+            pendingRelayDispatch = null
+            if (SystemClock.uptimeMillis() > relay.expiresAtMs) return@Runnable
+            val current = resumedActivity?.get() ?: return@Runnable
+            if (current.isFinishing || current.isDestroyed) return@Runnable
+            AppLog.i(TAG, "relay show on ${current.javaClass.simpleName} text=\"${relay.text}\"")
+            showInternal(
+                context = current,
+                text = relay.text,
+                duration = relay.duration,
+                gravity = relay.gravity,
+                yOffsetPx = relay.yOffsetPx
+            )
+        }
+        pendingRelayDispatch = dispatch
+        mainHandler.post(dispatch)
+    }
+
+    private fun findActivity(context: Context): Activity? {
+        var cur: Context? = context
+        while (cur is ContextWrapper) {
+            if (cur is Activity) return cur
+            cur = cur.baseContext
+        }
+        return cur as? Activity
     }
 
     private fun showOverlay(
@@ -174,7 +302,8 @@ object AppToast {
         textPx: Float,
         duration: Int,
         gravity: Int,
-        yOffsetPx: Int
+        yOffsetPx: Int,
+        relayOnFinish: Boolean
     ) {
         dismissOverlay()
         val padH = designPx(context, R.dimen.px24)
@@ -216,6 +345,14 @@ object AppToast {
         }
         decor.addView(view, params)
         overlay = view
+        activeOverlay = ActiveOverlay(
+            text = text,
+            duration = duration,
+            gravity = gravity,
+            yOffsetPx = yOffsetPx,
+            shownAtMs = SystemClock.uptimeMillis(),
+            relayOnFinish = relayOnFinish
+        )
         view.animate()
             .alpha(1f)
             .setDuration(FADE_IN_MS)
@@ -231,7 +368,10 @@ object AppToast {
         }
         val hide = Runnable {
             overlayHide = null
-            if (overlay === view) overlay = null
+            if (overlay === view) {
+                overlay = null
+                activeOverlay = null
+            }
             view.animate()
                 .alpha(0f)
                 .setDuration(FADE_OUT_MS)
@@ -246,6 +386,7 @@ object AppToast {
     private fun dismissOverlay() {
         overlayHide?.let { mainHandler.removeCallbacks(it) }
         overlayHide = null
+        activeOverlay = null
         val view = overlay ?: return
         overlay = null
         view.animate().cancel()
