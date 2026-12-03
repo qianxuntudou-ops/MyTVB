@@ -231,8 +231,7 @@ class VideoAdapter(
         }
     }
 
-    override fun onViewRecycled(holder: VideoViewHolder) {
-        super.onViewRecycled(holder)
+    override fun onContentViewRecycled(holder: VideoViewHolder) {
         holder.clearImage()
         holder.boundAdapter = null
     }

@@ -194,7 +194,7 @@ abstract class BaseAdapter<MODEL, VH : RecyclerView.ViewHolder> : RecyclerView.A
         }
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
+    final override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         if (viewType == LOAD_MORE_TYPE) {
             val view = LayoutInflater.from(parent.context).inflate(R.layout.view_load_more, parent, false)
             @Suppress("UNCHECKED_CAST")
@@ -210,12 +210,45 @@ abstract class BaseAdapter<MODEL, VH : RecyclerView.ViewHolder> : RecyclerView.A
         onBindContentViewHolder(holder, position)
     }
 
-    override fun onViewRecycled(holder: VH) {
+    final override fun onViewRecycled(holder: VH) {
+        if (holder is LoadMoreViewHolder) {
+            return
+        }
         // TvListFocusController.suppressOtherFocus 会把非目标子 view 置 isFocusable=false，
         // 而解除（restoreAllFocus）只遍历当时 attached 的子 view——被抑制后回收、复用到的
         // holder 会带着 false 残留，复现为"焦点移到某行后 DOWN 失效"。回收时统一复位默认态。
         holder.itemView.isFocusable = true
+        onContentViewRecycled(holder)
     }
+
+    final override fun onFailedToRecycleView(holder: VH): Boolean {
+        if (holder is LoadMoreViewHolder) {
+            return false
+        }
+        return onContentFailedToRecycleView(holder)
+    }
+
+    final override fun onViewAttachedToWindow(holder: VH) {
+        if (holder is LoadMoreViewHolder) {
+            return
+        }
+        onContentViewAttachedToWindow(holder)
+    }
+
+    final override fun onViewDetachedFromWindow(holder: VH) {
+        if (holder is LoadMoreViewHolder) {
+            return
+        }
+        onContentViewDetachedFromWindow(holder)
+    }
+
+    protected open fun onContentViewRecycled(holder: VH) = Unit
+
+    protected open fun onContentFailedToRecycleView(holder: VH): Boolean = false
+
+    protected open fun onContentViewAttachedToWindow(holder: VH) = Unit
+
+    protected open fun onContentViewDetachedFromWindow(holder: VH) = Unit
 
     abstract fun onBindContentViewHolder(holder: VH, position: Int)
 

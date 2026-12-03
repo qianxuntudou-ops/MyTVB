@@ -97,9 +97,8 @@ class HistoryVideoAdapter(
         super.onDetachedFromRecyclerView(recyclerView)
     }
 
-    override fun onViewRecycled(holder: ViewHolder) {
+    override fun onContentViewRecycled(holder: ViewHolder) {
         applyFocusedState(holder.itemView, false)
-        super.onViewRecycled(holder)
         holder.clearImage()
         holder.boundAdapter = null
     }

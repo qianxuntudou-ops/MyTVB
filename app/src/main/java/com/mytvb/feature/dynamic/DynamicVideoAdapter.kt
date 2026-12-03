@@ -133,8 +133,7 @@ class DynamicVideoAdapter(
         }
     }
 
-    override fun onViewRecycled(holder: ViewHolder) {
-        super.onViewRecycled(holder)
+    override fun onContentViewRecycled(holder: ViewHolder) {
         holder.clearImage()
         holder.boundAdapter = null
     }

@@ -54,9 +54,8 @@ class LaneItemAdapter(
         holder.bind(item)
     }
 
-    override fun onViewRecycled(holder: LaneItemViewHolder) {
+    override fun onContentViewRecycled(holder: LaneItemViewHolder) {
         holder.clearFocusState()
-        super.onViewRecycled(holder)
     }
 
     class LaneItemViewHolder(
