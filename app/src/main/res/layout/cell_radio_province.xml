@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.appcompat.widget.AppCompatTextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/tv_radio_province"
+    android:layout_width="wrap_content"
+    android:layout_height="@dimen/px56"
+    android:layout_marginEnd="@dimen/px16"
+    android:background="@drawable/bg_radio_province_chip"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center"
+    android:paddingStart="@dimen/px28"
+    android:paddingEnd="@dimen/px28"
+    android:maxLines="1"
+    android:ellipsize="end"
+    android:textColor="?android:attr/textColorPrimary"
+    android:textSize="@dimen/px28" />

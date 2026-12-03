@@ -713,7 +713,7 @@ class CctvVodFragment : BaseFragment<FragmentCctvVodBinding>(),
 
     companion object {
         private const val LOAD_MORE_THRESHOLD = 4
-        private const val TAB_INDEX = 5
+        private const val TAB_INDEX = 6
         private const val TAG = "CctvVodFragment"
 
         /** 筛选行里「首字母」chip 的位置（类型/地区/年份/首字母）。 */

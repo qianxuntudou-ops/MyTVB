@@ -95,6 +95,35 @@
         app:srcCompat="@drawable/ic_tv"
         app:tint="?attr/tabBarNormal"/>
     <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/button_radio"
+        android:background="@drawable/tab_round_background"
+        android:padding="@dimen/px12"
+        android:focusable="true"
+        android:clickable="true"
+        android:visibility="gone"
+        android:layout_width="@dimen/px70"
+        android:layout_height="@dimen/px70"
+        android:layout_marginTop="@dimen/px20"
+        android:contentDescription="@string/radio_entry"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/button_cctv_live"
+        app:srcCompat="@drawable/ic_radio"
+        app:tint="?attr/tabBarNormal"/>
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/iv_radio_playing"
+        android:layout_width="@dimen/px30"
+        android:layout_height="@dimen/px30"
+        android:layout_marginEnd="@dimen/px6"
+        android:layout_marginBottom="@dimen/px6"
+        android:clickable="false"
+        android:contentDescription="@null"
+        android:focusable="false"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="@+id/button_radio"
+        app:layout_constraintEnd_toEndOf="@+id/button_radio"
+        app:srcCompat="@drawable/playing"/>
+    <androidx.appcompat.widget.AppCompatImageView
         android:id="@+id/button_cctv_vod"
         android:background="@drawable/tab_round_background"
         android:padding="@dimen/px12"
@@ -106,7 +135,7 @@
         android:contentDescription="@string/cctv_vod"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@+id/button_cctv_live"
+        app:layout_constraintTop_toBottomOf="@+id/button_radio"
         app:srcCompat="@drawable/ic_cctv"
         app:tint="?attr/tabBarNormal"/>
     <androidx.appcompat.widget.AppCompatImageView

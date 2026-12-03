@@ -27,16 +27,19 @@ class TabBarView @JvmOverloads constructor(
     private val buttonDynamic: AppCompatImageView
     private val buttonLive: AppCompatImageView
     private val buttonCctvLive: AppCompatImageView
+    private val buttonRadio: AppCompatImageView
     private val buttonCctvVod: AppCompatImageView
     private val buttonHongguo: AppCompatImageView
     private val buttonMe: AppCompatImageView
     private val buttonSetting: AppCompatImageView
     private val imageAvatar: AvatarBadgeView
+    private val ivRadioPlaying: AppCompatImageView
 
     private val tabButtons = mutableListOf<AppCompatImageView>()
     private val searchIndex: Int get() = tabButtons.indexOf(buttonSearch)
     private var currentSelectedIndex = -1
     private var onTabClickListener: OnTabClickListener? = null
+    private var radioPlaying = false
 
     // 「焦点自动切换」（issue#161）：记录上一个获得焦点的侧栏按钮，用于区分
     // 「侧栏内按键导航」（触发自动切换）与「程序化落焦」（首次启动/从内容区或
@@ -55,11 +58,13 @@ class TabBarView @JvmOverloads constructor(
         buttonDynamic = view.findViewById(R.id.button_dynamic)
         buttonLive = view.findViewById(R.id.button_live)
         buttonCctvLive = view.findViewById(R.id.button_cctv_live)
+        buttonRadio = view.findViewById(R.id.button_radio)
         buttonCctvVod = view.findViewById(R.id.button_cctv_vod)
         buttonHongguo = view.findViewById(R.id.button_hongguo)
         buttonMe = view.findViewById(R.id.button_me)
         buttonSetting = view.findViewById(R.id.button_setting)
         imageAvatar = view.findViewById(R.id.image_avatar)
+        ivRadioPlaying = view.findViewById(R.id.iv_radio_playing)
 
         val typedValueSelected = TypedValue()
         context.theme.resolveAttribute(R.attr.tabBarSelected, typedValueSelected, true)
@@ -75,6 +80,7 @@ class TabBarView @JvmOverloads constructor(
             buttonDynamic,
             buttonLive,
             buttonCctvLive,
+            buttonRadio,
             buttonCctvVod,
             buttonHongguo,
             buttonMe,
@@ -100,7 +106,7 @@ class TabBarView @JvmOverloads constructor(
         // 视觉顺序自上而下（搜索按钮在侧栏最顶部，不属于底部组）
         val bottomButtons = listOf(
             buttonHome, buttonCategory, buttonDynamic, buttonLive,
-            buttonCctvLive, buttonCctvVod, buttonHongguo, buttonMe
+            buttonCctvLive, buttonRadio, buttonCctvVod, buttonHongguo, buttonMe
         )
         bottomButtons.forEach { it.nextFocusDownId = View.NO_ID }
         val lastVisible = bottomButtons.lastOrNull { it.visibility == VISIBLE }
@@ -214,9 +220,10 @@ class TabBarView @JvmOverloads constructor(
         if (index == 1 && buttonCategory.visibility == GONE) return
         if (index == 3 && buttonLive.visibility == GONE) return
         if (index == 4 && buttonCctvLive.visibility == GONE) return
-        if (index == 5 && buttonCctvVod.visibility == GONE) return
-        if (index == 6 && buttonHongguo.visibility == GONE) return
-        if (index == 7 && buttonMe.visibility == GONE) return
+        if (index == 5 && buttonRadio.visibility == GONE) return
+        if (index == 6 && buttonCctvVod.visibility == GONE) return
+        if (index == 7 && buttonHongguo.visibility == GONE) return
+        if (index == 8 && buttonMe.visibility == GONE) return
         if (currentSelectedIndex == index) {
             if (index == searchIndex) {
                 onTabClickListener?.onSearchClick(focusSearchInput = !fromAutoSwitch)
@@ -257,6 +264,32 @@ class TabBarView @JvmOverloads constructor(
 
     fun isCctvLiveButtonVisible(): Boolean {
         return buttonCctvLive.visibility == VISIBLE
+    }
+
+    /** 收音机后台播放时在「广播」按钮右下角叠播放动图；按钮不可见则不显示。 */
+    fun setRadioPlaying(playing: Boolean) {
+        radioPlaying = playing
+        refreshRadioPlayingBadge()
+    }
+
+    private fun refreshRadioPlayingBadge() {
+        val show = radioPlaying && buttonRadio.visibility == VISIBLE
+        ivRadioPlaying.visibility = if (show) VISIBLE else GONE
+        if (show) {
+            ImageLoader.loadDrawableRes(ivRadioPlaying, R.drawable.playing)
+        } else {
+            ImageLoader.clear(ivRadioPlaying)
+        }
+    }
+
+    fun setRadioButtonVisible(visible: Boolean) {
+        buttonRadio.visibility = if (visible) VISIBLE else GONE
+        refreshRadioPlayingBadge()
+        updateSideFocusChain()
+    }
+
+    fun isRadioButtonVisible(): Boolean {
+        return buttonRadio.visibility == VISIBLE
     }
 
     fun setCctvVodButtonVisible(visible: Boolean) {
@@ -352,6 +385,7 @@ class TabBarView @JvmOverloads constructor(
             add(buttonDynamic)
             add(buttonLive)
             add(buttonCctvLive)
+            add(buttonRadio)
             add(buttonCctvVod)
             add(buttonHongguo)
             add(buttonMe)

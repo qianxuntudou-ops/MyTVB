@@ -302,10 +302,10 @@ class HongguoFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
     }
 
     companion object {
-        // 侧栏固定序：0推荐/1分类/2动态/3直播/4CCTV直播/5CCTV影视/6红果/7我的/8搜索
+        // 侧栏固定序：0推荐/1分类/2动态/3直播/4CCTV直播/5广播/6CCTV影视/7红果/8我的/9搜索
 
         /** 本宿主在 MainActivity 侧栏的固定序（MainTabReselected 过滤用）。 */
-        private const val MAIN_TAB_INDEX = 6
+        private const val MAIN_TAB_INDEX = 7
 
         private val PAGE_TITLES = intArrayOf(
             R.string.hongguo_tab_rank,

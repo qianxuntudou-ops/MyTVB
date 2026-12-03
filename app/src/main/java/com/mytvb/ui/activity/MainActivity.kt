@@ -1,7 +1,10 @@
 package com.mytvb.ui.activity
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Choreographer
@@ -123,10 +126,11 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         private const val SETTINGS_OVERLAY_TAG = "settings"
         private const val SETTINGS_OVERLAY_EXIT_ANIM_MS = 275L
         private const val CCTV_TAB_INDEX = 4
-        private const val CCTV_VOD_TAB_INDEX = 5
-        private const val HONGGUO_TAB_INDEX = 6
-        private const val ME_TAB_INDEX = 7
-        private const val SEARCH_TAB_INDEX = 8
+        private const val RADIO_TAB_INDEX = 5
+        private const val CCTV_VOD_TAB_INDEX = 6
+        private const val HONGGUO_TAB_INDEX = 7
+        private const val ME_TAB_INDEX = 8
+        private const val SEARCH_TAB_INDEX = 9
         private const val HOME_TAB_INDEX = 0
         private const val STARTUP_TAG = "AppStartup"
         private const val TEEN_REST_DIAG_TAG = "TeenRestDiag"
@@ -135,6 +139,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         // 播放器等独立 Activity 长按菜单「视频详情」直达：宿主容器不可达时带参拉起主页
         private const val EXTRA_DETAIL_AID = "extra_detail_aid"
         private const val EXTRA_DETAIL_BVID = "extra_detail_bvid"
+        private const val KEY_NOTIFICATION_ASKED = "notification_permission_asked"
+        private const val REQ_POST_NOTIFICATIONS = 7301
+        private const val NOTIFICATION_PERMISSION_FOCUS_DELAY_MS = 1200L
 
         /**
          * 从非 MainActivity 宿主（如播放页长按菜单）直达视频详情页：
@@ -171,7 +178,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
     }
 
     // tab 顺序固定（与 fragmentFactories 一一对应）：
-    // 0 推荐 / 1 分类 / 2 动态 / 3 直播 / 4 CCTV直播 / 5 CCTV影视 / 6 红果短剧 / 7 我的 / 8 搜索。
+    // 0 推荐 / 1 分类 / 2 动态 / 3 直播 / 4 CCTV直播 / 5 广播 / 6 CCTV影视 / 7 红果短剧 / 8 我的 / 9 搜索。
     // 用 lazy factory 让非首屏 tab 真正点中时再构造，省去 1.1s 的 onCreate 大段时间。
     // tab4 CCTV直播：onTabSelected 直进 MarmotLiveActivity，不持有 Fragment（占位仅保持下标对齐）。
     private val fragmentFactories: List<() -> Fragment> = listOf(
@@ -180,6 +187,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         { DynamicFragment.newInstance() },
         { LiveFragment.newInstance() },
         { error("tab4 CCTV 直播不持有 Fragment") },
+        { com.mytvb.feature.radio.RadioFragment.newInstance() },
         { CctvVodFragment.newInstance() },
         { com.mytvb.feature.hongguo.HongguoFragment.newInstance() },
         { MeFragment.newInstance() },
@@ -218,6 +226,12 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
     private var pendingInitialTabIndex = -1
     private var restoredFromSavedState = false
     private var restoredTabIndex = -1
+    private var pendingFallbackToHomeAfterOverlayPop = false
+    private var notificationPermissionInFlight = false
+    private val notificationPermissionTask = Runnable {
+        if (isFinishing || isDestroyed || !hasWindowFocus()) return@Runnable
+        ensureNotificationPermission()
+    }
 
     override fun getViewBinding(): ActivityMainBinding {
         val t0 = SystemClock.elapsedRealtime()
@@ -257,10 +271,27 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         })
         supportFragmentManager.addOnBackStackChangedListener {
             val currentCount = supportFragmentManager.backStackEntryCount
-            if (currentCount < lastBackStackEntryCount) {
+            val popped = currentCount < lastBackStackEntryCount
+            lastBackStackEntryCount = currentCount
+            if (popped && currentCount == 0 && pendingFallbackToHomeAfterOverlayPop) {
+                pendingFallbackToHomeAfterOverlayPop = false
+                if (!binding.myTabView.isRadioButtonVisible() && currentFragmentIndex == RADIO_TAB_INDEX) {
+                    updateNavigationVisibility()
+                    fallbackToHomeTab()
+                    val delayMs = pendingFocusRestoreDelayMs
+                    pendingFocusRestoreDelayMs = 0L
+                    binding.root.postDelayed({
+                        if (isFinishing || isDestroyed) return@postDelayed
+                        if (!focusCurrentMainContent(anchorView = null, preferSpatialEntry = false)) {
+                            binding.myTabView.focusCurrentTab()
+                        }
+                    }, delayMs)
+                    return@addOnBackStackChangedListener
+                }
+            }
+            if (popped) {
                 restoreFocusAfterOverlayPop()
             }
-            lastBackStackEntryCount = currentCount
             updateNavigationVisibility()
         }
         lastBackStackEntryCount = supportFragmentManager.backStackEntryCount
@@ -313,6 +344,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
     override fun onDestroy() {
         MainThreadJankMonitor.detach(jankMonitorToken)
         jankMonitorToken = null
+        if (this::binding.isInitialized) {
+            binding.root.removeCallbacks(notificationPermissionTask)
+        }
         // 双击返回键退出应用时只会 finish Activity，进程仍留在缓存态。
         // 投屏服务（SSDP 组播 + 9958 长连接）是纯线程常驻，不会随 Activity 结束而停止，
         // 于是"退出"之后手机还能继续搜到并投屏。这里在真正的退出路径上显式关闭。
@@ -346,6 +380,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         applyCategoryEntryVisibility()
         applyLiveEntryVisibility()
         applyCctvLiveEntryVisibility()
+        applyRadioEntryVisibility()
         applyCctvVodEntryVisibility()
         applyHongguoEntryVisibility()
         applyMeEntryVisibility()
@@ -397,7 +432,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         AppLog.i(STARTUP_TAG, "MainActivity.initData end elapsed=${SystemClock.elapsedRealtime() - startMs}ms")
     }
 
-    // issue#162：默认首页支持动态(主 tab2)/红果(tab6)/CCTV直播(tab4)。后两者是开关入口
+    // issue#162：默认首页支持动态(主 tab2)/红果(tab7)/CCTV直播(tab4)。后两者是开关入口
     // （cctv_live_entry/hongguo_entry 默认关），按钮被隐藏时回退推荐页。initView 已在
     // initData 前完成入口可见性应用，此处可直接查询按钮状态。
     private fun resolveDefaultMainTabIndex(): Int {
@@ -526,6 +561,43 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         }
     }
 
+    /** 广播入口开关（默认关）：开启后侧栏出现广播按钮，进入网络收音机页。 */
+    fun applyRadioEntryVisibility() {
+        val wasVisible = binding.myTabView.isRadioButtonVisible()
+        val entry = appSettings.getCachedString("radio_entry", "关") ?: "关"
+        val show = entry == "开"
+        binding.myTabView.setRadioButtonVisible(show)
+        if (!show && (wasVisible || currentFragmentIndex == RADIO_TAB_INDEX)) {
+            com.mytvb.feature.radio.player.RadioPlayerController.instance.stop()
+        }
+        if (!show && currentFragmentIndex == RADIO_TAB_INDEX) {
+            if (supportFragmentManager.backStackEntryCount > 0) {
+                // 设置页等 overlay 压栈时不在点击回调内强行 popBackStackImmediate，
+                // 等 overlay 正常退栈后再切回首页，覆盖掉退栈恢复显示的 fragment_5。
+                pendingFallbackToHomeAfterOverlayPop = true
+            } else {
+                fallbackToHomeTab()
+            }
+        } else if (show) {
+            pendingFallbackToHomeAfterOverlayPop = false
+        }
+    }
+
+    /** 侧栏「广播」图标右下角的播放动图开关（收音机后台播放时提示）。 */
+    fun setRadioSidebarPlaying(playing: Boolean) {
+        if (!this::binding.isInitialized) return
+        binding.myTabView.setRadioPlaying(playing)
+    }
+
+    private fun fallbackToHomeTab() {
+        if (binding.myTabView.getCurrentSelectedIndex() == HOME_TAB_INDEX) {
+            showFragment(HOME_TAB_INDEX)
+            postTabSelectedEvent(HOME_TAB_INDEX)
+        } else {
+            binding.myTabView.selectTab(HOME_TAB_INDEX)
+        }
+    }
+
     fun applyCctvVodEntryVisibility() {
         val entry = appSettings.getCachedString("cctv_vod_entry", "关") ?: "关"
         val show = entry == "开"
@@ -607,6 +679,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         if (index == 3 && !binding.myTabView.isLiveButtonVisible()) return
         // tab4 恒不构造 Fragment（选中即直进 MarmotLiveActivity，与按钮可见性无关）
         if (index == CCTV_TAB_INDEX) return
+        if (index == RADIO_TAB_INDEX && !binding.myTabView.isRadioButtonVisible()) return
         if (index == CCTV_VOD_TAB_INDEX && !binding.myTabView.isCctvVodButtonVisible()) return
         if (index == HONGGUO_TAB_INDEX && !binding.myTabView.isHongguoButtonVisible()) return
         if (index == ME_TAB_INDEX && !binding.myTabView.isMeButtonVisible()) return
@@ -1351,6 +1424,28 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         lifecycleScope.launch { checkSessionHealthOnStartup() }
     }
 
+    private fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        if (appSettings.getCachedString(KEY_NOTIFICATION_ASKED, "") == "1") return
+        if (notificationPermissionInFlight) return
+        notificationPermissionInFlight = true
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_POST_NOTIFICATIONS) {
+            notificationPermissionInFlight = false
+            // 对话框被系统处理过（允许/拒绝/取消）才算问过；被覆盖没露面的不写标记
+            appSettings.putStringBlocking(KEY_NOTIFICATION_ASKED, "1")
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         teenRestHandler.removeCallbacks(teenRestTicker)
@@ -1362,6 +1457,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         AppLog.i(TEEN_REST_DIAG_TAG, "onWindowFocusChanged hasFocus=$hasFocus")
         dumpTeenRestOverlayState("onWindowFocusChanged($hasFocus)")
         if (!hasFocus) {
+            binding.root.removeCallbacks(notificationPermissionTask)
             // 被外部 Activity（播放器/直播）覆盖前记录焦点锚点：覆盖期间原焦点视图
             // 若被列表重绑或清焦，返回后整树无焦点，按此锚点恢复（issue#119）
             lastExternalFocusAnchor = currentFocus?.let { WeakReference(it) }
@@ -1371,7 +1467,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         // 从 MarmotLiveActivity 返回后系统自动焦点回落并不可靠（独立 Activity，无任何
         // 恢复回调可挂），窗口焦点回来后若整棵视图树无焦点视图则兜底拉回侧栏当前 tab 按钮；
         // 焦点仍有时不动，避免改变播放器等其它返回路径的正常回落行为。
-        if (hasFocus && pendingFocusRestoreAfterExternalReturn) {
+        if (pendingFocusRestoreAfterExternalReturn) {
             pendingFocusRestoreAfterExternalReturn = false
             binding.root.post {
                 val focused = currentFocus
@@ -1392,12 +1488,10 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
                     focusSidebarCurrentTab()
                 }
             }
-            return
-        }
-        // 播放页等外部 Activity 返回的通用兜底（issue#119）：视频播完自动退出不经过
-        // 任何返回回调，覆盖期间原焦点视图丢失时整树无焦点，方向键全部无响应。
-        // 仅在确实丢过窗口焦点且回来后仍无焦点视图时介入，首启/正常回落不受影响。
-        if (hasEverLostWindowFocus) {
+        } else if (hasEverLostWindowFocus) {
+            // 播放页等外部 Activity 返回的通用兜底（issue#119）：视频播完自动退出不经过
+            // 任何返回回调，覆盖期间原焦点视图丢失时整树无焦点，方向键全部无响应。
+            // 仅在确实丢过窗口焦点且回来后仍无焦点视图时介入，首启/正常回落不受影响。
             binding.root.post {
                 val focused = currentFocus
                 if (focused != null && focused.isShown) return@post
@@ -1412,6 +1506,10 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
                 focusSidebarCurrentTab()
             }
         }
+        // 冷启动恢复 CCTV 直播 tab 会同步直达 MarmotLiveActivity 盖住主页，立刻弹的权限框用户看不到；
+        // 延迟到主页稳定持有焦点后再问，被盖住就等下次回主页
+        binding.root.removeCallbacks(notificationPermissionTask)
+        binding.root.postDelayed(notificationPermissionTask, NOTIFICATION_PERMISSION_FOCUS_DELAY_MS)
     }
 
     /** 检查青少年模式休息状态：休息中显示遮罩并启动倒计时，否则确保遮罩隐藏。 */
