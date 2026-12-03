@@ -31,7 +31,6 @@ import com.mytvb.core.ui.tab.focusSelectedTab
 import com.mytvb.databinding.FragmentRadioBinding
 import com.mytvb.feature.radio.data.RadioCatalogRepository
 import com.mytvb.feature.radio.data.RadioFavoriteStore
-import com.mytvb.feature.radio.data.RadioJson
 import com.mytvb.feature.radio.data.RadioRankSource
 import com.mytvb.feature.radio.model.RadioCategory
 import com.mytvb.feature.radio.model.RadioGenre
@@ -54,7 +53,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import org.koin.mp.KoinPlatform
 
 /**
@@ -76,7 +74,6 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
     private var genres: List<RadioGenre> = emptyList()
     private var selectedGenre: RadioGenre? = null
     private var rememberedGenreId: String? = null
-    private var pendingGenreId: String? = null
     private var stations: List<RadioStation> = emptyList()
     private var favoriteIds: Set<String> = emptySet()
     private var listStatus: ListStatus = ListStatus.LOADING
@@ -85,8 +82,6 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
     private var chipFocusSeq: Int = 0
     private var loadGeneration: Long = 0L
     private var loadJob: Job? = null
-    private var lastPersistedStationId: String? = null
-    private var autoResumeInFlight: Boolean = false
 
     private val repository: RadioCatalogRepository get() = RadioCatalogRepository.instance
     private val favoriteStore: RadioFavoriteStore get() = RadioFavoriteStore.instance
@@ -141,7 +136,6 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
         val cachedRanks = RadioRankSource.instance.loadCached()
         repository.setLineRanks(cachedRanks)
         loadTab(currentTab)
-        ensureAutoResume()
         refreshLineRanks(cachedRanks)
     }
 
@@ -201,13 +195,7 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
 
     override fun onHiddenChanged(hidden: Boolean) {
         super.onHiddenChanged(hidden)
-        if (!hidden) ensureAutoResume()
         updateSidebarPlayingIndicator()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (!isHidden) ensureAutoResume()
     }
 
     private fun setupTabs() {
@@ -411,7 +399,6 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
                         playbackState.status == RadioPlaybackStatus.PLAYING,
                     )
                     updateSidebarPlayingIndicator()
-                    persistLastStation(playbackState)
                 }
             }
         }
@@ -422,69 +409,6 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
         (activity as? MainActivity)?.setRadioSidebarPlaying(
             playerController.state.value.status == RadioPlaybackStatus.PLAYING && isHidden,
         )
-    }
-
-    /** 记住最近一次正常播放的电台，供下次进入广播页自动续播。 */
-    private fun persistLastStation(state: RadioPlaybackState) {
-        val station = state.station ?: return
-        if (state.status != RadioPlaybackStatus.PLAYING) return
-        if (station.id == lastPersistedStationId) return
-        lastPersistedStationId = station.id
-        viewLifecycleOwner.lifecycleScope.launch {
-            try {
-                KoinPlatform.getKoin().get<AppSettingsDataStore>()
-                    .putString(KEY_LAST_STATION, RadioJson.stationToJson(station).toString())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                AppLog.w(TAG, "保存上次播放电台失败", e)
-            }
-        }
-    }
-
-    /** 进入广播页时自动续播上次选择的频道（无历史或已在播放则跳过）。 */
-    private fun ensureAutoResume() {
-        if (playerController.state.value.status != RadioPlaybackStatus.IDLE) return
-        if (autoResumeInFlight) return
-        autoResumeInFlight = true
-        viewLifecycleOwner.lifecycleScope.launch {
-            try {
-                val saved = try {
-                    KoinPlatform.getKoin().get<AppSettingsDataStore>().getString(KEY_LAST_STATION)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    AppLog.w(TAG, "读取上次播放电台失败", e)
-                    null
-                }
-                if (saved.isNullOrBlank()) return@launch
-                val station = runCatching {
-                    RadioJson.stationFromJson(JSONObject(saved))
-                }.getOrNull()
-                if (_binding == null) return@launch
-                if (station == null) return@launch
-                if (playerController.state.value.status != RadioPlaybackStatus.IDLE) return@launch
-
-                if (station.category == RadioCategory.GENRE && station.genreId.isNotBlank()) {
-                    pendingGenreId = station.genreId
-                }
-                val tabIndex = when (station.category) {
-                    RadioCategory.NATIONAL -> TAB_NATIONAL
-                    RadioCategory.LOCAL -> TAB_LOCAL
-                    RadioCategory.ONLINE -> TAB_ONLINE
-                    RadioCategory.GENRE -> TAB_GENRE
-                }
-                if (tabIndex != currentTab) {
-                    binding.tabRadio.getTabAt(tabIndex)?.select()
-                }
-                if (station.category == RadioCategory.LOCAL && station.provinceCode.isNotBlank()) {
-                    provinceAdapter.selectProvince(station.provinceCode)
-                }
-                playStation(station)
-            } finally {
-                autoResumeInFlight = false
-            }
-        }
     }
 
     private fun observeNavigationEvents() {
@@ -829,11 +753,6 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
     }
 
     private suspend fun resolveSelectedGenre(genreList: List<RadioGenre>): RadioGenre {
-        val pending = pendingGenreId
-        pendingGenreId = null
-        if (!pending.isNullOrBlank()) {
-            genreList.firstOrNull { it.id == pending }?.let { return it }
-        }
         val current = selectedGenre
         if (current != null && genreList.any { it.id == current.id }) {
             return current
@@ -1325,7 +1244,6 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
         private const val STATION_SPAN_COUNT = 3
         private const val KEY_LAST_PROVINCE = "radio_last_province"
         private const val KEY_LAST_GENRE = "radio_last_genre"
-        private const val KEY_LAST_STATION = "radio_last_station"
         private const val SUBTITLE_SEPARATOR = " · "
         private const val EMPTY_LOGO_IMAGE_ALPHA = 97
         private const val FULL_IMAGE_ALPHA = 255
