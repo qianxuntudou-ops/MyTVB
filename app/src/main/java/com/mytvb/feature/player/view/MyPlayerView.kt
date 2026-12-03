@@ -45,7 +45,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.mytvb.R
 import com.mytvb.core.common.log.AppLog
-import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.model.dm.DmMaskRepository
 import com.mytvb.model.dm.DmModel
 import com.mytvb.model.player.VideoSnapshotData
@@ -145,7 +144,7 @@ class MyPlayerView @JvmOverloads constructor(
 
     private var contentFrame: AspectRatioFrameLayout? = null
     private var shutterView: View? = null
-    private var bufferingView: ImageView? = null
+    private var bufferingView: View? = null
     private var errorMessageView: TextView? = null
     private var videoSurfaceView: View? = null
 
@@ -600,9 +599,7 @@ class MyPlayerView @JvmOverloads constructor(
 
         contentFrame = findViewById(R.id.exo_content_frame)
         shutterView = findViewById(R.id.exo_shutter)
-        bufferingView = findViewById<ImageView>(R.id.exo_buffering).also {
-            ImageLoader.loadDrawableRes(it, R.drawable.load_data)
-        }
+        bufferingView = findViewById(R.id.exo_buffering)
         errorMessageView = findViewById(R.id.exo_error_message)
         dmkMaskHost = findViewById(R.id.dmk_mask_host)
         pauseIndicatorView = findViewById(R.id.image_pause_indicator)

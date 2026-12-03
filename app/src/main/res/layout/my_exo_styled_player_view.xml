@@ -14,7 +14,7 @@
             android:id="@+id/exo_subtitles"
             android:layout_width="match_parent"
             android:layout_height="match_parent"/>
-        <ImageView
+        <com.mytvb.core.ui.view.BiliLoadingView
             android:layout_gravity="center"
             android:id="@+id/exo_buffering"
             android:contentDescription="@string/loading"

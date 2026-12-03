@@ -27,7 +27,6 @@ import com.mytvb.core.common.settings.AppSettingsDataStore
 import com.mytvb.core.common.settings.ExitDoubleConfirm
 import com.mytvb.core.ui.base.AppToast
 import com.mytvb.core.ui.base.UiScale
-import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.databinding.ActivityHongguoPlayerBinding
 import com.mytvb.feature.player.PlayerInstancePool
 import com.mytvb.feature.player.settings.PlayerSettingsStore
@@ -187,9 +186,6 @@ class HongguoPlayerActivity : AppCompatActivity() {
             speed = it.defaultPlaybackSpeed
         }
         binding.textTitle.text = getString(R.string.hongguo_player_title_episode, title, episodeIndex)
-        // 缓冲圈：B 站同款 load_data.gif 帧动画（GifDrawable 自驱动；裸 ProgressBar 的
-        // indeterminate 走 ObjectAnimator，电视 ROM 动画缩放=0 时圈静止不转）
-        ImageLoader.loadDrawableRes(binding.progressBuffering, R.drawable.load_data)
         binding.playerView.useController = false
         binding.playerView.resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
         setupSeekPreview()

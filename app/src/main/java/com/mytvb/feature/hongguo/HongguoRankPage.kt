@@ -261,7 +261,7 @@ class HongguoRankPage : Fragment(), HongguoPageFocus {
         job.start()
     }
 
-    /** 中央加载圈显隐（load_data.gif 帧动画自驱动，不依赖系统动画设置）。 */
+    /** 中央加载圈显隐。 */
     private fun showLoading(show: Boolean) {
         binding.progressLoading.visibility = if (show) View.VISIBLE else View.GONE
     }
