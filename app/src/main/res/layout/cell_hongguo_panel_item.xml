@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 右侧面板选项行：根 FrameLayout 承接焦点四态背景（cell_background）；
      单列模式=左对齐长文本+勾选图标；网格模式（选集）=居中纯数字，勾选图标隐藏、
-     当前项靠 selected 底色高亮 + 右上角 playing.gif 动图角标 -->
+     当前项靠 selected 底色高亮 + 右上角手绘播放波形角标 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/click_view"
@@ -41,11 +41,11 @@
             tools:visibility="visible" />
     </androidx.appcompat.widget.LinearLayoutCompat>
 
-    <!-- 「正在播放」动图角标：仅网格（选集）当前集显示，贴右上角 -->
-    <androidx.appcompat.widget.AppCompatImageView
+    <!-- 「正在播放」手绘波形角标：仅网格（选集）当前集显示，贴右上角 -->
+    <com.mytvb.core.ui.view.PlayingEqualizerView
         android:id="@+id/icon_playing"
         android:layout_width="@dimen/px22"
-        android:layout_height="@dimen/px22"
+        android:layout_height="@dimen/px16"
         android:layout_gravity="top|end"
         android:layout_marginTop="@dimen/px6"
         android:layout_marginEnd="@dimen/px6"

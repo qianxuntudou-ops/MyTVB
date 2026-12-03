@@ -77,11 +77,12 @@ class ChapterPanelAdapter(
             }
             if (isCurrent) {
                 binding.iconPlaying.visibility = View.VISIBLE
-                ImageLoader.loadDrawableRes(binding.iconPlaying, R.drawable.playing)
+                binding.iconPlaying.setBarColor(pinkColor)
+                binding.iconPlaying.setPlaying(true)
                 binding.textTitle.setTextColor(pinkColor)
             } else {
                 binding.iconPlaying.visibility = View.GONE
-                ImageLoader.clear(binding.iconPlaying)
+                binding.iconPlaying.setPlaying(false)
                 binding.textTitle.setTextColor(defaultTitleColor)
             }
             binding.root.isSelected = isCurrent

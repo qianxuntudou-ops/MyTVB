@@ -36,7 +36,7 @@ import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.core.common.format.NumberUtils
 import com.mytvb.core.ui.system.ScreenUtils
 import com.mytvb.core.common.time.TimeUtils
-import pl.droidsonroids.gif.GifDrawable
+import com.mytvb.core.ui.view.PlayingEqualizerDrawable
 
 class SeriesDetailContentAdapter(
     private val onToggleFollow: () -> Unit,
@@ -856,10 +856,10 @@ class SeriesDetailContentAdapter(
 
             // 布局默认文字色（含 state），退出「当前集」态时还原（正片 lane 同款）
             private val defaultTitleColors = binding.textTitle.textColors
-            private var playingDrawable: GifDrawable? = null
+            private var playingDrawable: PlayingEqualizerDrawable? = null
             private val playingAnimCallback = object : Drawable.Callback {
                 override fun invalidateDrawable(d: Drawable) {
-                    // GIF 每推进一帧回调这里，驱动 TextView 重绘下一帧
+                    // 每帧推进回调这里，驱动 TextView 重绘下一帧
                     binding.textTitle.invalidate()
                 }
 
@@ -870,6 +870,12 @@ class SeriesDetailContentAdapter(
             fun requestFocus(): Boolean = binding.clickView.requestFocus()
 
             init {
+                binding.root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(v: View) {}
+                    override fun onViewDetachedFromWindow(v: View) {
+                        playingDrawable?.stop()
+                    }
+                })
                 val coverRadiusPx = binding.imageView.resources.getDimension(R.dimen.px15)
                 binding.imageView.clipToOutline = true
                 binding.imageView.outlineProvider = object : ViewOutlineProvider() {
@@ -925,20 +931,18 @@ class SeriesDetailContentAdapter(
                     binding.textTitle.text = title
                     return
                 }
-                binding.textTitle.setTextColor(
-                    resolveThemedTextColor(binding.root.context, androidx.appcompat.R.attr.colorAccent, 0xFFBB86FC.toInt())
+                val accentColor = resolveThemedTextColor(
+                    binding.root.context,
+                    androidx.appcompat.R.attr.colorAccent,
+                    0xFFBB86FC.toInt()
                 )
-                val drawable = ensurePlayingDrawable()
-                if (drawable == null) {
-                    // GIF 解码失败退化成纯高亮文字
-                    binding.textTitle.text = title
-                    return
-                }
+                binding.textTitle.setTextColor(accentColor)
+                val drawable = ensurePlayingDrawable(accentColor)
                 val iconSize = binding.root.resources.getDimensionPixelSize(R.dimen.px26)
                 drawable.setBounds(0, 0, iconSize, iconSize)
                 drawable.stop()
                 drawable.start()
-                // 首字符占位画动图，第二个空格做图标与文字的间距
+                // 首字符占位画动效，第二个空格做图标与文字的间距
                 val spannable = SpannableStringBuilder("  ")
                 spannable.setSpan(
                     ImageSpan(drawable, ImageSpan.ALIGN_CENTER),
@@ -948,11 +952,12 @@ class SeriesDetailContentAdapter(
                 binding.textTitle.text = spannable
             }
 
-            private fun ensurePlayingDrawable(): GifDrawable? {
-                playingDrawable?.let { return it }
-                val drawable = runCatching {
-                    GifDrawable(binding.root.resources, R.drawable.playing)
-                }.getOrNull() ?: return null
+            private fun ensurePlayingDrawable(color: Int): PlayingEqualizerDrawable {
+                playingDrawable?.let {
+                    it.setColor(color)
+                    return it
+                }
+                val drawable = PlayingEqualizerDrawable(color)
                 drawable.callback = playingAnimCallback
                 playingDrawable = drawable
                 return drawable

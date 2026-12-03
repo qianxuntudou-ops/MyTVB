@@ -221,24 +221,21 @@ class RadioStationAdapter(
 
         fun bindPlayingState(stationId: String) {
             boundStationId = stationId
-            if (boundStationId == playingStationId && playingAnimating) {
-                binding.ivStationPlaying.visibility = View.VISIBLE
-                ImageLoader.loadDrawableRes(binding.ivStationPlaying, R.drawable.playing)
-            } else {
-                binding.ivStationPlaying.visibility = View.GONE
-                ImageLoader.clear(binding.ivStationPlaying)
-            }
+            val showPlaying = boundStationId == playingStationId && playingAnimating
+            binding.ivStationPlaying.visibility = if (showPlaying) View.VISIBLE else View.GONE
+            binding.ivStationPlaying.setPlaying(showPlaying)
             applyFocusColors(binding.root.isFocused)
         }
 
         fun onRecycled() {
-            ImageLoader.clear(binding.ivStationPlaying)
+            binding.ivStationPlaying.setPlaying(false)
         }
 
         private fun applyFocusColors(hasFocus: Boolean) {
             if (hasFocus) {
                 binding.tvStationName.setTextColor(focusedTextColor)
                 binding.tvStationProgram.setTextColor(focusedTextColor)
+                binding.ivStationPlaying.setBarColor(focusedTextColor)
                 ImageViewCompat.setImageTintList(
                     binding.ivStationFavorite,
                     ColorStateList.valueOf(focusedTextColor),
@@ -249,6 +246,7 @@ class RadioStationAdapter(
                     if (isPlaying) accentColor else primaryTextColor,
                 )
                 binding.tvStationProgram.setTextColor(secondaryTextColor)
+                binding.ivStationPlaying.setBarColor(accentColor)
                 ImageViewCompat.setImageTintList(
                     binding.ivStationFavorite,
                     ColorStateList.valueOf(accentColor),

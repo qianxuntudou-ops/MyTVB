@@ -39,10 +39,10 @@
         app:layout_constraintVertical_chainStyle="packed"
         app:layout_goneMarginEnd="0dp" />
 
-    <androidx.appcompat.widget.AppCompatImageView
+    <com.mytvb.core.ui.view.PlayingEqualizerView
         android:id="@+id/iv_station_playing"
         android:layout_width="@dimen/px30"
-        android:layout_height="@dimen/px30"
+        android:layout_height="@dimen/px22"
         android:layout_marginEnd="@dimen/px8"
         android:clickable="false"
         android:contentDescription="@null"
@@ -50,8 +50,7 @@
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@id/tv_station_name"
         app:layout_constraintEnd_toStartOf="@id/iv_station_favorite"
-        app:layout_constraintTop_toTopOf="@id/tv_station_name"
-        app:srcCompat="@drawable/playing" />
+        app:layout_constraintTop_toTopOf="@id/tv_station_name" />
 
     <TextView
         android:id="@+id/tv_station_program"

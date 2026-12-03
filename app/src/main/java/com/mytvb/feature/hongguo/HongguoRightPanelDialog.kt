@@ -15,7 +15,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mytvb.R
 import com.mytvb.core.ui.base.DialogWindowFit
-import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.databinding.CellHongguoPanelItemBinding
 import com.mytvb.databinding.DialogHongguoRightPanelBinding
 
@@ -160,20 +159,16 @@ class HongguoRightPanelDialog private constructor(
                         textLabel.text = items[index]
                         val isCurrent = index == selectedIndex
                         clickView.isSelected = isCurrent
-                        // 当前集右上角挂「正在播放」动图（照播放器右侧竖版选集面板同款加载方式）
-                        if (isCurrent) {
-                            iconPlaying.visibility = View.VISIBLE
-                            ImageLoader.loadDrawableRes(iconPlaying, R.drawable.playing)
-                        } else {
-                            iconPlaying.visibility = View.GONE
-                            ImageLoader.clear(iconPlaying)
-                        }
+                        // 当前集右上角挂「正在播放」手绘波形角标
+                        iconPlaying.visibility = if (isCurrent) View.VISIBLE else View.GONE
+                        iconPlaying.setPlaying(isCurrent)
                         clickView.setOnClickListener { onSelected(index) }
                     } else {
                         clickView.isFocusable = false
                         clickView.isClickable = false
                         clickView.isSelected = false
                         iconPlaying.visibility = View.GONE
+                        iconPlaying.setPlaying(false)
                         textLabel.text = ""
                     }
                 }

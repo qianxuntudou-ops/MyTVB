@@ -5,7 +5,6 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import androidx.media3.common.util.UnstableApi
-import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.R
 import com.mytvb.databinding.CellEpisodeListBinding
 
@@ -69,13 +68,8 @@ class PlayerEpisodePanelAdapter(
                     }
                 }
             }
-            if (isSelected) {
-                binding.iconPlaying.visibility = View.VISIBLE
-                ImageLoader.loadDrawableRes(binding.iconPlaying, R.drawable.playing)
-            } else {
-                binding.iconPlaying.visibility = View.GONE
-                ImageLoader.clear(binding.iconPlaying)
-            }
+            binding.iconPlaying.visibility = if (isSelected) View.VISIBLE else View.GONE
+            binding.iconPlaying.setPlaying(isSelected)
             binding.clickView.isSelected = isSelected
             binding.root.isSelected = isSelected
             binding.clickView.setOnClickListener { onClick() }

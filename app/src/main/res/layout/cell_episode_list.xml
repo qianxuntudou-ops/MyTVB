@@ -10,10 +10,10 @@
     android:clickable="true"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
-    <androidx.appcompat.widget.AppCompatImageView
+    <com.mytvb.core.ui.view.PlayingEqualizerView
         android:id="@+id/icon_playing"
         android:layout_width="@dimen/px30"
-        android:layout_height="@dimen/px30"
+        android:layout_height="@dimen/px22"
         android:layout_marginStart="@dimen/px15"
         android:visibility="gone"/>
     <!-- 双行标题+焦点滚动（issue#140）：对齐主页视频卡阅读体验，字号不变 -->

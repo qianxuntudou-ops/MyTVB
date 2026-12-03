@@ -125,10 +125,10 @@
         app:layout_constraintTop_toBottomOf="@id/button_cctv_vod"
         app:srcCompat="@drawable/ic_radio"
         app:tint="?attr/tabBarNormal"/>
-    <androidx.appcompat.widget.AppCompatImageView
+    <com.mytvb.core.ui.view.PlayingEqualizerView
         android:id="@+id/iv_radio_playing"
-        android:layout_width="@dimen/px30"
-        android:layout_height="@dimen/px30"
+        android:layout_width="@dimen/px28"
+        android:layout_height="@dimen/px20"
         android:layout_marginEnd="@dimen/px6"
         android:layout_marginBottom="@dimen/px6"
         android:clickable="false"
@@ -136,8 +136,7 @@
         android:focusable="false"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@+id/button_radio"
-        app:layout_constraintEnd_toEndOf="@+id/button_radio"
-        app:srcCompat="@drawable/playing"/>
+        app:layout_constraintEnd_toEndOf="@+id/button_radio"/>
     <androidx.appcompat.widget.AppCompatImageView
         android:id="@+id/button_hongguo"
         android:background="@drawable/tab_round_background"

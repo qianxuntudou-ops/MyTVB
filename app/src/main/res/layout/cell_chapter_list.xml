@@ -36,10 +36,10 @@
             android:gravity="center_vertical"
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
-            <androidx.appcompat.widget.AppCompatImageView
+            <com.mytvb.core.ui.view.PlayingEqualizerView
                 android:id="@+id/icon_playing"
                 android:layout_width="@dimen/px32"
-                android:layout_height="@dimen/px32"
+                android:layout_height="@dimen/px24"
                 android:layout_marginEnd="@dimen/px12"
                 android:visibility="gone"/>
             <androidx.appcompat.widget.AppCompatTextView

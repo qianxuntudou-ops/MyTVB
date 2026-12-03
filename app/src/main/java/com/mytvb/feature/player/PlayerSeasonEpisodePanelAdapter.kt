@@ -10,10 +10,10 @@ import android.graphics.drawable.Drawable
 import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.style.ImageSpan
-import pl.droidsonroids.gif.GifDrawable
 import androidx.recyclerview.widget.RecyclerView
 import androidx.media3.common.util.UnstableApi
 import com.mytvb.core.ui.image.ImageLoader
+import com.mytvb.core.ui.view.PlayingEqualizerDrawable
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.R
 import com.mytvb.core.common.time.TimeUtils
@@ -85,10 +85,10 @@ class PlayerSeasonEpisodePanelAdapter(
         private val onBackToTab: () -> Unit
     ) : RecyclerView.ViewHolder(binding.root) {
 
-        private var playingDrawable: GifDrawable? = null
+        private var playingDrawable: PlayingEqualizerDrawable? = null
         private val playingAnimCallback = object : Drawable.Callback {
             override fun invalidateDrawable(d: Drawable) {
-                // GIF 每推进一帧回调这里，驱动 TextView 重绘下一帧
+                // 每帧推进回调这里，驱动 TextView 重绘下一帧
                 binding.textTitle.invalidate()
             }
 
@@ -97,6 +97,12 @@ class PlayerSeasonEpisodePanelAdapter(
         }
 
         init {
+            binding.root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {}
+                override fun onViewDetachedFromWindow(v: View) {
+                    playingDrawable?.stop()
+                }
+            })
             // 封面圆角与首页卡片一致（px15）。圆角裁剪必须挂在外层封面容器
             // （imageCover.parent，无 id 的 FrameLayout）而非 imageCover：底部
             // 信息条是 imageCover 的兄弟 View，其渐变背景为直角且贴底铺满，
@@ -170,19 +176,19 @@ class PlayerSeasonEpisodePanelAdapter(
             }
         }
 
-        /** [GIF占位] + "N. " + 标题：播放中条目前置播放动图（正片 lane 同款） */
+        /** [波形占位] + "N. " + 标题：播放中条目前置手绘播放波形（正片 lane 同款） */
         private fun buildTitleSpannable(number: Int, title: CharSequence, isSelected: Boolean): CharSequence {
             val prefix = "$number. "
             if (!isSelected) {
                 playingDrawable?.stop()
                 return SpannableStringBuilder(prefix).append(title)
             }
-            val drawable = ensurePlayingDrawable() ?: return prefix + title
+            val drawable = ensurePlayingDrawable()
             val iconSize = binding.root.resources.getDimensionPixelSize(R.dimen.px30)
             drawable.setBounds(0, 0, iconSize, iconSize)
             drawable.stop()
             drawable.start()
-            // 首字符占位画动图，第二个空格做图标与序号的间距
+            // 首字符占位画动效，第二个空格做图标与序号的间距
             return SpannableStringBuilder("  ").apply {
                 setSpan(
                     ImageSpan(drawable, ImageSpan.ALIGN_CENTER),
@@ -193,11 +199,9 @@ class PlayerSeasonEpisodePanelAdapter(
             }
         }
 
-        private fun ensurePlayingDrawable(): GifDrawable? {
+        private fun ensurePlayingDrawable(): PlayingEqualizerDrawable {
             playingDrawable?.let { return it }
-            val drawable = runCatching {
-                GifDrawable(binding.root.resources, R.drawable.playing)
-            }.getOrNull() ?: return null
+            val drawable = PlayingEqualizerDrawable.fromThemeAccent(binding.root.context)
             drawable.callback = playingAnimCallback
             playingDrawable = drawable
             return drawable

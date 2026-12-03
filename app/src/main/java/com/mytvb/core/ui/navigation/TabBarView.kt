@@ -14,6 +14,7 @@ import com.mytvb.core.ui.image.AvatarBadgeView
 import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.core.ui.focus.SpatialFocusNavigator
 import com.mytvb.core.ui.focus.FocusAutoSwitch
+import com.mytvb.core.ui.view.PlayingEqualizerView
 
 class TabBarView @JvmOverloads constructor(
     context: Context,
@@ -33,7 +34,7 @@ class TabBarView @JvmOverloads constructor(
     private val buttonMe: AppCompatImageView
     private val buttonSetting: AppCompatImageView
     private val imageAvatar: AvatarBadgeView
-    private val ivRadioPlaying: AppCompatImageView
+    private val ivRadioPlaying: PlayingEqualizerView
 
     private val tabButtons = mutableListOf<AppCompatImageView>()
     private val searchIndex: Int get() = tabButtons.indexOf(buttonSearch)
@@ -267,7 +268,7 @@ class TabBarView @JvmOverloads constructor(
         return buttonCctvLive.visibility == VISIBLE
     }
 
-    /** 收音机后台播放时在「广播」按钮右下角叠播放动图；按钮不可见则不显示。 */
+    /** 收音机后台播放时在「广播」按钮右下角叠手绘播放波形；按钮不可见则不显示。 */
     fun setRadioPlaying(playing: Boolean) {
         radioPlaying = playing
         refreshRadioPlayingBadge()
@@ -276,11 +277,7 @@ class TabBarView @JvmOverloads constructor(
     private fun refreshRadioPlayingBadge() {
         val show = radioPlaying && buttonRadio.visibility == VISIBLE
         ivRadioPlaying.visibility = if (show) VISIBLE else GONE
-        if (show) {
-            ImageLoader.loadDrawableRes(ivRadioPlaying, R.drawable.playing)
-        } else {
-            ImageLoader.clear(ivRadioPlaying)
-        }
+        ivRadioPlaying.setPlaying(show)
     }
 
     fun setRadioButtonVisible(visible: Boolean) {

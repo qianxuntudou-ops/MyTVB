@@ -27,7 +27,7 @@ import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.common.log.VideoCardPerfLogger
 import com.mytvb.core.ui.base.UiScale
 import com.mytvb.core.ui.base.UiTextScale
-import pl.droidsonroids.gif.GifDrawable
+import com.mytvb.core.ui.view.PlayingEqualizerDrawable
 import kotlin.math.ceil
 
 /**
@@ -749,13 +749,11 @@ class VideoCardTextLayerView @JvmOverloads constructor(
 
     private val titleScrollRunnable = Runnable { tickTitleScroll() }
 
-    // “正在播放” GIF 动画。GIF 在自定义 Canvas 绘制模式下默认只画首帧，
-    // 这里持有 GifDrawable 并通过它的帧回调驱动重绘，让动图真正动起来。
-    private var playingDrawable: GifDrawable? = null
+    // “正在播放”手绘波形动效：挂 callback 驱动自定义 Canvas 逐帧重绘。
+    private var playingDrawable: PlayingEqualizerDrawable? = null
     private val playingAnimCallback by lazy {
         object : Drawable.Callback {
             override fun invalidateDrawable(d: Drawable) {
-                // GIF 每推进一帧会回调这里，触发 View 重绘以画出下一帧。
                 invalidate()
             }
 
@@ -764,20 +762,19 @@ class VideoCardTextLayerView @JvmOverloads constructor(
         }
     }
 
-    private fun ensurePlayingDrawable(): GifDrawable? {
+    private fun ensurePlayingDrawable(): PlayingEqualizerDrawable {
         playingDrawable?.let { return it }
-        val d = runCatching { GifDrawable(resources, R.drawable.playing) }.getOrNull() ?: return null
+        val d = PlayingEqualizerDrawable.fromThemeAccent(context)
         d.callback = playingAnimCallback
         playingDrawable = d
         return d
     }
 
     private fun updatePlayingAnimation() {
-        val d = ensurePlayingDrawable()
         if (playing && isAttachedToWindow) {
-            d?.start()
+            ensurePlayingDrawable().start()
         } else {
-            d?.stop()
+            playingDrawable?.stop()
         }
     }
 
@@ -964,14 +961,9 @@ class VideoCardTextLayerView @JvmOverloads constructor(
         if (playing) {
             val iconSize = lineHeight.coerceAtMost(metrics.titleIconFallbackSize)
             val iconTop = ((lineHeight - iconSize) / 2f).coerceAtLeast(0f)
-            val d = playingDrawable
-            if (d != null) {
-                d.setBounds(0, iconTop.toInt(), iconSize, (iconTop + iconSize).toInt())
-                d.draw(canvas)
-            } else {
-                // GIF 解码失败时退化到静态首帧 Bitmap
-                canvas.drawBitmap(assets.playingIcon(), null, RectF(0f, iconTop, iconSize.toFloat(), iconTop + iconSize), null)
-            }
+            val d = ensurePlayingDrawable()
+            d.setBounds(0, iconTop.toInt(), iconSize, (iconTop + iconSize).toInt())
+            d.draw(canvas)
             iconSpace = (iconSize + metrics.playingIconMarginEnd).toFloat()
         }
         lines.forEachIndexed { index, line ->
@@ -1251,18 +1243,6 @@ class VideoCardTextLayerView @JvmOverloads constructor(
         val ownerIcon: Bitmap,
         private val historyIcons: MutableMap<Int, Bitmap> = mutableMapOf()
     ) {
-        private var playingIconCache: Bitmap? = null
-
-        fun playingIcon(): Bitmap {
-            playingIconCache?.let { return it }
-            return loadBitmap(
-                context = context,
-                resId = R.drawable.playing,
-                width = metrics.titleIconFallbackSize,
-                height = metrics.titleIconFallbackSize
-            ).also { playingIconCache = it }
-        }
-
         fun historyDevice(resId: Int): Bitmap? {
             if (resId == 0) return null
             historyIcons[resId]?.let { return it }
@@ -1310,12 +1290,6 @@ class VideoCardTextLayerView @JvmOverloads constructor(
                 val drawable = ContextCompat.getDrawable(context, resId)?.mutate()
                     ?: return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 drawable.setTint(tintColor)
-                return drawable.toBitmap(width, height)
-            }
-
-            private fun loadBitmap(context: Context, resId: Int, width: Int, height: Int): Bitmap {
-                val drawable = ContextCompat.getDrawable(context, resId)
-                    ?: return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 return drawable.toBitmap(width, height)
             }
 
