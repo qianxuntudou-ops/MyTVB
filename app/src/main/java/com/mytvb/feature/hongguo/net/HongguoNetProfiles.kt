@@ -18,9 +18,11 @@ internal object HongguoNetProfiles {
     const val ROUTE_PRELOAD = "preload"
     const val ROUTE_VIDEO_MODEL = "video_model"
 
-    /** 内置默认取源路由：`video_model`=官方当前客户端单集直取（2026-11-25 真网验证放行）。
-     *  只取首位、不做自动回退——多形态串联会让服务端在几十秒内看到同一设备两种请求形态。 */
-    private val BUILTIN_ROUTES = listOf(ROUTE_VIDEO_MODEL)
+    /** 内置默认取源路由：`player`=批量端点 player/v1（**2026-12-03 真网验证放行**，
+     *  形态=74332/vivo_8662_64/PGT-AN10 13 键 + device_level=1 body；同日 video_model
+     *  单集直取与 video_tab 全被服务端关停回 200 空 body）。只取首位、不做自动回退——
+     *  多形态串联会让服务端在几十秒内看到同一设备两种请求形态。 */
+    private val BUILTIN_ROUTES = listOf(ROUTE_PLAYER)
 
     /** 内置播放 host（player/preload/v5tab 与 applog 上报使用；`video_model` 路由自带
      *  `reading.snssdk.com`，不走这里）。 */

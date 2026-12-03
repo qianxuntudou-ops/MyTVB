@@ -21,6 +21,11 @@ internal object HongguoVersionProfiles {
     /** 全通道默认（官方 7.4.5.32）。 */
     val default: HongguoVersionRef = Profile("74532", "7.4.5.32")
 
+    /** 播放取源通道（2026-12-03 真网验证：video_model/video_tab 全被服务端关停后，
+     *  `player/v1` 只认 74332/7.4.3.32 + vivo_8662_64 + PGT-AN10/os12 整套画像；
+     *  74532 同形态回 200 空 body）。 */
+    val playback: HongguoVersionRef = Profile("74332", "7.4.3.32")
+
     /** plan/v1 相关作品通道：服务端按 version_code 下发不同 cell 结构，72232 才回
      *  「相关作品」（73532 只回「猜你喜欢」），故独立钉版。 */
     val plan: HongguoVersionRef = Profile("72232", "7.2.2.32")

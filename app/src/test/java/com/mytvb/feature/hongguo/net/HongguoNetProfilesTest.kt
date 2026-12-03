@@ -6,15 +6,15 @@ import org.junit.Test
 
 /**
  * 红果网络常量（2026-11-25 起全部内置，取消云端热更）：
- * 默认取源路由 = video_model、内置 host/channel、画像与运行设备同源、内置 DNS 表。
+ * 默认取源路由 = player、内置 host/channel、内置 DNS 表。
  */
 class HongguoNetProfilesTest {
 
     @Test
-    fun builtinRouteIsVideoModelOnly() {
-        // 只取首位、不做自动回退；video_model 是 2026-11-25 真网验证放行的唯一形态
-        assertEquals(listOf(HongguoNetProfiles.ROUTE_VIDEO_MODEL), HongguoNetProfiles.playRoutes())
-        assertEquals(HongguoNetProfiles.ROUTE_VIDEO_MODEL, HongguoNetProfiles.activeRoute())
+    fun builtinRouteIsPlayerOnly() {
+        // 只取首位、不做自动回退；player 是 2026-12-03 真网验证放行的唯一形态
+        assertEquals(listOf(HongguoNetProfiles.ROUTE_PLAYER), HongguoNetProfiles.playRoutes())
+        assertEquals(HongguoNetProfiles.ROUTE_PLAYER, HongguoNetProfiles.activeRoute())
     }
 
     @Test

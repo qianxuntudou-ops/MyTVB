@@ -11,14 +11,14 @@ import java.util.zip.GZIPInputStream
 
 /**
  * 播放请求形态对拍（纯离线，不联网）：把我方 `player`/`preload` 两路请求的 query/body/头集
- * 与 **官方 App 7.4.5.32（2026-11-13 frida 抓包，`.trae/hongguo-api-capture/out/`）** 逐项对齐。
+ * 与 **2026-12-03 真网验证放行形态**（aston314/hongguo-tv mobile-playback-v5 同款）逐项对齐。
  *
- * 抓包实证的事实（本测试固化为断言，改动请求形态时必须同步）：
- * - query 35 个参数位，第 23 位是官方自己发出来的**空参数段**（`...is_64_device=true&&host_abi=...`）；
- * - body `biz_param` 键序固定、`device_level=3`、`use_server_dns=false`、`video_platform=1024`；
+ * 验证实证的事实（本测试固化为断言，改动请求形态时必须同步）：
+ * - query 13 键精简（74332/vivo_8662_64/PGT-AN10 固定画像），无空参数段；
+ * - body `biz_param` 键序固定、`device_level=1` 起档、`use_server_dns=false`、`video_platform=1024`；
  * - `dr_scene`：起播 `player`、预取 `preload`；
  * - gzip 是 zlib level 9 + OS 字节 0xFF（按此压出的字节 MD5 与官方 `X-SS-STUB` 完全相等）；
- * - 头 14 个、同序，没有 `Accept` / `sdk-version` / `passport-sdk-version` / `lc` / `x-ss-dp`。
+ * - 头 = V5 极简 8 头（签名产出 + UA/Accept/Content-Encoding），无 Argus/Ladon/Gorgon 装饰头。
  */
 class HongguoPlayRequestShapeTest {
 
@@ -35,27 +35,30 @@ class HongguoPlayRequestShapeTest {
 
     private val play = HongguoPlay()
 
-    /** 官方抓包 query 参数位（保序），第 23 位是空参数。 */
-    private val officialQueryKeys = listOf(
-        "device_platform", "os", "ssmix", "_rticket", "cdid", "channel", "aid", "app_name",
-        "version_code", "version_name", "manifest_version_code", "update_version_code",
-        "resolution", "dpi", "device_type", "device_brand", "language", "os_api", "os_version",
-        "ac", "is_64_runtime", "is_64_device", "", "host_abi", "dragon_device_type", "pv_player",
-        "is_x86_device", "compliance_status", "need_personal_recommend", "player_so_load",
-        "is_android_pad_screen", "rom_version", "iid", "device_id", "klink_egdi",
+    /** 2026-12-03 真网验证放行的 13 键精简 query（aston mobile-playback-v5.build 同款）。 */
+    private val playbackQueryKeys = listOf(
+        "aid", "app_name", "version_code", "version_name", "manifest_version_code",
+        "channel", "device_platform", "device_type", "os_version", "update_version_code",
+        "iid", "cdid", "device_id",
     )
 
     @Test
-    fun queryLayoutMatchesOfficialCapture() {
+    fun queryLayoutMatchesVerifiedForm() {
         val q = play.playQuery(identity())
-        assertEquals(officialQueryKeys, q.map { it.first })
-        assertEquals(35, q.size)
-        // 官方播放请求不带 device_token（注册接口才带），我方也不带
+        assertEquals(playbackQueryKeys, q.map { it.first })
+        assertEquals(13, q.size)
+        // 版本档案钉 playback（74332），渠道/画像为验证放行整套
+        assertEquals("74332", q.toMap()["version_code"])
+        assertEquals("7.4.3.32", q.toMap()["version_name"])
+        assertEquals("vivo_8662_64", q.toMap()["channel"])
+        assertEquals("PGT-AN10", q.toMap()["device_type"])
+        assertEquals("12", q.toMap()["os_version"])
+        // 播放请求不带 device_token（注册接口才带），也不带 klink_egdi（验证形态无此键）
         assertFalse(q.any { it.first == "device_token" })
+        assertFalse(q.any { it.first == "klink_egdi" })
         // 设备绑定三件套必须带全
         assertEquals("7301234567890123", q.toMap()["device_id"])
         assertEquals("7301234567890124", q.toMap()["iid"])
-        assertEquals("KLINK_EGDI_VALUE", q.toMap()["klink_egdi"])
         assertEquals("cdid-0000-1111-2222", q.toMap()["cdid"])
     }
 
@@ -125,41 +128,43 @@ class HongguoPlayRequestShapeTest {
     }
 
     @Test
-    fun headerSetMatchesOfficialOrder() {
-        val body = play.gzipDeflate(play.modelBody(listOf("7701728427505634328"), 3, HongguoPlay.DR_PLAYER))
+    fun headerSetMatchesVerifiedForm() {
+        val body = play.gzipDeflate(play.modelBody(listOf("7701728427505634328"), 1, HongguoPlay.DR_PLAYER))
         val req = play.buildPlayRequest(
             "https://api5-normal-sinfonlineb.fqnovel.com" + HongguoPlay.PLAYER_PATH,
-            play.playQuery(identity()), body, HongguoPlay.ua(HongguoVersionProfiles.default.code),
+            play.playQuery(identity()), body, HongguoPlaybackV5.PLAYBACK_UA,
         )
         val names = req.headers.names().toList()
-        // OkHttp 的 Headers.names() 返回 TreeSet（字母序），线上发送仍是插入序，故这里断言集合一致
+        // 2026-12-03 真网验证的 V5 极简 8 头（签名产出 + UA/Accept/Content-Encoding）
         assertEquals(
             setOf(
-                "X-SS-STUB", "X-Xs-From-Web", "X-SS-REQ-TICKET", "x-reading-request",
-                "x-vc-bdturing-sdk-version", "x-tt-store-region", "x-tt-store-region-src",
-                "User-Agent", "X-Ladon", "X-Khronos", "X-Argus", "X-Gorgon", "X-Helios", "X-Medusa",
-                "Content-Type", "Content-Encoding",
+                "x-khronos", "x-helios", "x-medusa", "Content-Type", "x-ss-stub",
+                "User-Agent", "Accept", "Content-Encoding",
             ),
             names.toSet(),
         )
-        assertEquals(16, names.size)
-        // 官方没有这些头
-        listOf("Accept", "sdk-version", "passport-sdk-version", "lc", "x-ss-dp").forEach {
+        assertEquals(8, names.size)
+        // 74532 时代的装饰头已删（服务端按整套画像放行，多 profile 同发有整单拒收风险）
+        listOf(
+            "X-Argus", "X-Ladon", "X-Gorgon", "X-Xs-From-Web", "X-SS-Req-Ticket",
+            "x-reading-request", "x-vc-bdturing-sdk-version", "x-tt-store-region",
+        ).forEach {
             assertFalse("不应发送 $it", names.any { n -> n.equals(it, ignoreCase = true) })
         }
-        // X-SS-STUB = MD5(实际发送的 gzip 字节)，官方同构
+        // UA 是固定 PGT-AN10 模板（与 query 画像一致）
+        assertEquals(HongguoPlaybackV5.PLAYBACK_UA, req.header("User-Agent"))
+        // X-SS-STUB = MD5(实际发送的 gzip 字节)
         assertEquals(
             HongguoCrypto.toHex(HongguoCrypto.md5(body)).uppercase(),
             req.header("X-SS-STUB"),
         )
-        // _rticket 是毫秒且允许为调谐 selector 偏移（官方抓包里也与 X-Khronos 差近 1s），
-        // 这里只要求两者不脱节：|ticket/1000 - khronos| <= 2
+        // _rticket 是毫秒且允许为调谐 selector 偏移，与 X-Khronos 不脱节：|ticket/1000 - khronos| <= 2
         val query = req.url.encodedQuery ?: ""
         val ticket = HongguoMedusa.queryValue(query, "_rticket")
         assertNotNull(ticket)
         val diff = (ticket!!.toLong() / 1000) - req.header("X-Khronos")!!.toLong()
         assertTrue("ticket/khronos 相差 ${diff}s", diff in -2L..2L)
-        // 空参数段确实出现在最终 query 里
-        assertTrue(query.contains("&&"))
+        // 13 键 query 不含空参数段
+        assertFalse(query.contains("&&"))
     }
 }

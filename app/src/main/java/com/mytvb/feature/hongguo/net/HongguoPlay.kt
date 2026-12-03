@@ -12,15 +12,17 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * 红果播放地址解析。取源路由内置为 [HongguoNetProfiles.ROUTE_VIDEO_MODEL]（2026-11-25
- * 起取消云端热更），四路形态的签名都是 [HongguoMedusa]（HGTV 精确移植，selector 调谐到 12）：
- * - `video_model`（**默认，2026-11-25 真网验证**）：`POST https://reading.snssdk.com/
- *   novel/player/video_model/v1/`，官方 7.4.5.32 当前客户端的单集直取形态——21 键精简
- *   query + Redmi 25053RT47C/Android 16 手机画像 + 系统 UA + `device_level=2` + 无 Cookie；
- * - `player`：`POST /novel/player/multi_video_model/player/v1`（官方抓包 35 键全形态）。
- *   11-24 放行，11-24 21:32 服务端配置切换后对旧形态一律回 200 空 body；
- * - `preload`：`POST /novel/player/multi_video_model/preload/v1`（同日起同样空）；
- * - `v5tab`：V5 签名 `GET /reading/bookapi/video_tab/multi_video_model/v1`（果映TV 形态）。
+ * 红果播放地址解析。取源路由内置为 [HongguoNetProfiles.ROUTE_PLAYER]（2026-12-03 起，
+ * 当日真网验证），四路形态的签名都是 [HongguoMedusa]（HGTV 精确移植，selector 调谐到 12）：
+ * - `player`（**默认，2026-12-03 真网验证**）：`POST /novel/player/multi_video_model/
+ *   player/v1`——13 键精简 query + 74332/vivo_8662_64/PGT-AN10 固定画像 +
+   `device_level=1` body（[HongguoVersionProfiles.playback]）。同日 video_model 单集直取
+ *   与 video_tab 全被服务端关停（200 空 body），本端点是当时唯一放行形态；
+ * - `video_model`：`POST https://reading.snssdk.com/novel/player/video_model/v1/`，
+ *   2026-11-25 放行的单集直取形态，**2026-12-03 起回空**（留作手动切换备选）；
+ * - `preload`：`POST /novel/player/multi_video_model/preload/v1`（11-24 起回空）；
+ * - `v5tab`：V5 签名 `GET /reading/bookapi/video_tab/multi_video_model/v1`（11-23 起回空，
+ *   12-03 复测 aston 全量形态仍空）。
  *
  * 拿到 entry 后 → video_model 内联/fallback 二跳 → video_list 编码过滤 → spade_a 密钥派生 →
  * URL 解密 + CDN 域名白名单（[parseEntry]，对照 Node 版 app-source.js parseEntryPlayInfo）。
@@ -274,10 +276,10 @@ class HongguoPlay {
     }
 
     /**
-     * 后续剧集地址预取。2026-11-25 起改走 `video_model/v1` **逐集**请求：
-     * 旧的 `preload/v1`（fqnovel 域 + 官方抓包形态）已被服务端 11-24 21:32 的配置切换关掉，
-     * 再打只会空 body 并把前台起播打进熔断；`video_model/v1` 是单集接口，所以逐集发。
-     * 失败静默（切集时实时解析兜底，同路由），单集解析失败只跳过该集。
+     * 后续剧集地址预取。2026-12-03 起跟随默认路由走 `player/v1` 逐集请求（该端点本身
+     * 支持批量 mixed_video_id_map，但保持逐集语义与失败隔离——单集空响应不拖累整批）。
+     * 失败静默且不打进前台熔断（[fetchModelEntry] countBackoff=false，2026-11-25 定案），
+     * 切集时实时解析兜底，单集解析失败只跳过该集。
      */
     fun playUrlBatch(
         vids: List<String>,
@@ -289,7 +291,7 @@ class HongguoPlay {
         val out = LinkedHashMap<String, PlayUrl>()
         for (vid in vids) {
             val entry = try {
-                fetchVideoModelEntry(vid, identity, countBackoff = false)
+                fetchModelEntry(PLAYER_PATH, DR_PLAYER, vid, identity, countBackoff = false)
             } catch (e: Exception) {
                 if (e is PlayException && e.code == COOLDOWN) {
                     AppLog.d(TAG, "prefetch skip: cooldown")
@@ -304,24 +306,25 @@ class HongguoPlay {
     }
 
     /**
-     * `player`/`preload` 两条同构路由：官方起播是 `player/v1` + `dr_scene=player`，预取是
-     * `preload/v1` + `dr_scene=preload`（2026-11-13 抓包：9 条 player、20 条 preload）。
-     * 请求形态 2026-11-24 起整体照抄官方 7.4.5.32：
-     * - query 35 个参数位同序 + 官方那个空参数段（[playQuery]）；
-     * - body `biz_param` 键序一致、`device_level=3`、`use_server_dns=false`（[modelBody]）；
+     * `player`/`preload` 两条同构路由：起播 `player/v1` + `dr_scene=player`，预取
+     * `preload/v1` + `dr_scene=preload`。请求形态 **2026-12-03 真网验证**（aston
+     * mobile-playback-v5.build 同款）：
+     * - query 13 键精简 + 74332/vivo_8662_64/PGT-AN10 固定画像（[playQuery]）；
+     * - body `biz_param` 键序固定、`device_level=1` 起、`use_server_dns=false`（[modelBody]）；
      * - gzip level 9、X-SS-STUB = MD5(gzip body)（[gzipDeflate]）；
-     * - 14 个头同名同序（[buildPlayRequest]）。
-     * 签名层（x-medusa）与此前的 HGTV 精确移植相同，query 的 selector 由 [v5SignedPost] 调谐到 12。
+     * - V5 极简 8 头（[buildPlayRequest]）。
+     * 签名层（x-medusa）HGTV 精确移植不变，query 的 selector 由 [v5SignedPost] 调谐到 12。
      *
-     * 本函数取两路共同的 data 结构里本集的 entry（`data.1004[vid]` 分组兜底）。
+     * 本函数取 data 结构里本集的 entry（`data[vid]`，批量分组 `data.1004[vid]` 兼容）。
      */
     private fun fetchModelEntry(
         path: String,
         scene: String,
         vid: String,
-        identity: HongguoDeviceRegister.Identity
+        identity: HongguoDeviceRegister.Identity,
+        countBackoff: Boolean = true
     ): JSONObject {
-        val data = fetchModelData(path, listOf(vid), scene, identity)
+        val data = fetchModelData(path, listOf(vid), scene, identity, countBackoff)
         return data.optJSONObject(vid)
             ?: data.optJSONObject("video_model")
             ?: runCatching { data.optJSONObject(data.keys().next()) }.getOrNull()
@@ -329,92 +332,60 @@ class HongguoPlay {
     }
 
     /**
-     * 播放接口 query，**键集与顺序照抄官方 App 抓包**（2026-11-13 com.phoenix.read 7.4.5.32，
-     * `/novel/player/` 系列全 35 个参数位，含官方自己发出来的一个空参数段 `&&`）。
-     * 取值保持我方已验证的设备画像（[HongguoNetProfiles] + UA Build/V417IR），只补官方有、
-     * 我方此前缺的键：`cdid`、`is_64_runtime`、`is_64_device`、`is_x86_device`、
-     * `rom_version`、`klink_egdi`；官方没有的 `device_token` 已去掉。
+     * 播放接口 query：**2026-12-03 真网验证的 13 键精简形态**（aston314/hongguo-tv
+     * mobile-playback-v5.build 同款）——`player/v1` 只认 [HongguoVersionProfiles.playback]
+     * （74332）+ vivo_8662_64 渠道 + PGT-AN10/os12 固定画像；74532/真实设备画像/35 键官方
+     * 抓包形态同日实测全部回 200 空 body。固定画像与运行设备脱钩（TV 盒上跑也一致）。
      *
-     * `_rticket` 这里只占位，[HongguoPlaybackV5.sign] 会在原位调谐到 medusa selector==12。
+     * `_rticket` 不占位，[HongguoPlaybackV5.sign] 会追加并调谐到 medusa selector==12。
      */
     internal fun playQuery(identity: HongguoDeviceRegister.Identity): List<Pair<String, String>> {
-        val ver = HongguoVersionProfiles.default
+        val ver = HongguoVersionProfiles.playback
         return listOf(
-            "device_platform" to "android",
-            "os" to "android",
-            "ssmix" to "a",
-            "_rticket" to "",
-            "cdid" to identity.cdid,
-            "channel" to HongguoNetProfiles.channel(),
             "aid" to "8662",
             "app_name" to "novelread",
             "version_code" to ver.code,
             "version_name" to ver.versionName,
             "manifest_version_code" to ver.code,
+            "channel" to PLAYBACK_CHANNEL,
+            "device_platform" to "android",
+            "device_type" to PLAYBACK_DEVICE_TYPE,
+            "os_version" to PLAYBACK_OS_VERSION,
             "update_version_code" to ver.code,
-            // 设备环境全部如实取运行设备（[HongguoEnv]），与注册/详情同源；官方抓包同款字段
-            "resolution" to HongguoEnv.resolution,
-            "dpi" to HongguoEnv.dpi,
-            "device_type" to HongguoNetProfiles.deviceType(),
-            "device_brand" to HongguoNetProfiles.deviceBrand(),
-            "language" to "zh",
-            "os_api" to HongguoEnv.osApi,
-            "os_version" to HongguoNetProfiles.osVersion(),
-            "ac" to "wifi",
-            "is_64_runtime" to HongguoEnv.is64Runtime,
-            "is_64_device" to HongguoEnv.is64Device,
-            // 官方抓包里就有的空参数段（`...is_64_device=true&&host_abi=...`），照抄
-            "" to "",
-            "host_abi" to HongguoEnv.HOST_ABI,
-            "dragon_device_type" to "phone",
-            "pv_player" to ver.code,
-            "is_x86_device" to HongguoEnv.isX86Device,
-            "compliance_status" to "0",
-            "need_personal_recommend" to "1",
-            "player_so_load" to "1",
-            "is_android_pad_screen" to "0",
-            "rom_version" to HongguoEnv.romVersionQuery,
             "iid" to identity.installId,
+            "cdid" to identity.cdid,
             "device_id" to identity.deviceId,
-            "klink_egdi" to identity.klinkEgdi,
         )
     }
 
     /**
      * `player`/`preload` 的数据获取（单集/批量共用主体），返回 vid→entry 的 data 对象。
-     * 空 body 自动重试对齐 HGTV：device_level 升档立即重发一次（会话级单调不降，
-     * [deviceLevel]），到 5 仍空才判失败——这是它唯一的自动重试策略。
+     * **单发即败，不做端点/参数级自动重试**（2026-12-03 定案：验证放行形态就是
+     * device_level=1，失败重发只会给服务端限流续期——被拒请求计入 IP 限流，
+     * 空响应期密集重发正是 11-23/12-03 两次封禁的成因）。失败进 [onEmptyBody] 熔断。
+     * [countBackoff]=false 用于后台预取（预取失败不打进前台熔断，2026-11-25 定案）。
      */
     private fun fetchModelData(
         path: String,
         vids: List<String>,
         scene: String,
-        identity: HongguoDeviceRegister.Identity
+        identity: HongguoDeviceRegister.Identity,
+        countBackoff: Boolean = true
     ): JSONObject {
-        AppLog.d(TAG, "play $path vids=${vids.size} first=${vids.first()} scene=$scene level=$deviceLevel device=${identity.deviceId}")
-        val ver = HongguoVersionProfiles.default
+        AppLog.d(TAG, "play $path vids=${vids.size} first=${vids.first()} scene=$scene level=$PLAY_DEVICE_LEVEL device=${identity.deviceId}")
         val q = playQuery(identity)
         // 诊断期：响应摘要塞进异常 message（android_logs 只回传异常行，message 可观测；
         // 真机验证稳定后 resp 探针可缩短或移除）
         var respProbe = ""
         return runCatching {
-            var text: String
-            while (true) {
-                // gzip body 同字节签名发送（官方 7.4.5.32 实测同样是 zlib level 9 的 gzip：
-                // X-SS-STUB == MD5(gzip(body))，2026-11-24 抓包核对）
-                text = v5SignedPost(
-                    "${HongguoNetProfiles.playHost()}$path",
-                    q, gzipDeflate(modelBody(vids, deviceLevel, scene)), ua(ver.code)
-                )
-                respProbe = text.take(1200)
-                if (text.isNotEmpty()) break
-                if (deviceLevel < 5) {
-                    AppLog.w(TAG, "play $path empty body, escalate device_level $deviceLevel->${deviceLevel + 1}")
-                    deviceLevel += 1
-                    continue
-                }
-                onEmptyBody(path)
-            }
+            // gzip body 同字节签名发送（官方 7.4.5.32 实测同样是 zlib level 9 的 gzip：
+            // X-SS-STUB == MD5(gzip(body))，2026-11-24 抓包核对）
+            val text = v5SignedPost(
+                "${HongguoNetProfiles.playHost()}$path",
+                q, gzipDeflate(modelBody(vids, PLAY_DEVICE_LEVEL, scene)), HongguoPlaybackV5.PLAYBACK_UA
+            )
+            respProbe = text.take(1200)
+            if (text.isEmpty()) onEmptyBody(path, countBackoff)
             val payload = JSONObject(text)
             val code = payload.optInt("Code", payload.optInt("code", 0))
             // 业务码透传进 code（BIZ_101000=设备拒收→上层恢复链触发重注册的判据，
@@ -429,9 +400,9 @@ class HongguoPlay {
         }
     }
 
-    /** 播放接口 body，**照抄官方 App 抓包形态**（`biz_param` 键序一致）：device_level 3 起
-     *  （官方 9 条 player/20 条 preload 样本全是 3）、use_server_dns=false（官方 14/15）、
-     *  video_platform=1024、dr_scene=player|preload、mixed_video_id_map.1004。 */
+    /** 播放接口 body：`biz_param` 键序固定、use_server_dns=false、video_platform=1024、
+     *  dr_scene=player|preload、mixed_video_id_map.1004；device_level 取
+     *  [PLAY_DEVICE_LEVEL]（2026-12-03 验证放行值为 1）。 */
 
     /** preload/v1 批量 body（对齐 HGTV 1.3.8.6 o0 形态：device_level 4~5 /
      *  use_server_dns=true + cold_start_stage / video_platform=1024 /
@@ -448,10 +419,6 @@ class HongguoPlay {
             "\"dr_scene\":\"$scene\",\"mixed_video_id_map\":{\"1004\":[$ids]}}"
         return json.toByteArray(Charsets.UTF_8)
     }
-
-    /** 设备能力档：官方 App 实测恒为 3；空响应按 HGTV 习惯升 4→5 重发，会话级单调不降
-     *  （成功后停留在成功档，下次起播免再撞空）。 */
-    @Volatile private var deviceLevel = 3
 
     /** gzip（官方 7.4.5.32 实测 zlib level 9、OS 字节 0xFF：把抓包 body 按这个参数压出的
      *  字节，其 MD5 与官方实际发出的 X-SS-STUB 完全相等，2026-11-24 抓包核对）。
@@ -516,6 +483,16 @@ class HongguoPlay {
         private const val V5_CHANNEL = "vivo_8662_64"
         private const val V5_DEVICE_TYPE = "PGT-AN10"
         private const val V5_OS_VERSION = "12"
+
+        /** player/v1 播放画像（2026-12-03 真网验证放行整套）：与 [HongguoPlaybackV5] 的
+         *  V5 模板画像同值，query/签名 proto/UA 三处一致才放行。 */
+        private const val PLAYBACK_CHANNEL = "vivo_8662_64"
+        private const val PLAYBACK_DEVICE_TYPE = "PGT-AN10"
+        private const val PLAYBACK_OS_VERSION = "12"
+
+        /** 播放 body 的 device_level（2026-12-03 真网验证放行值；官方 11 月抓包为 3，
+         *  现对 3 回空）。固定不升档：失败重发只会给服务端限流续期。 */
+        private const val PLAY_DEVICE_LEVEL = 1
 
         // 预取 2026-11-25 起改走 video_model 逐集（旧的批量 preload/v1 已失效且会污染熔断），
         // 不再需要集间限速；原先的 PREFETCH_GAP_MS(250→800) 随逐集请求一起删掉。
@@ -595,49 +572,23 @@ class HongguoPlay {
      * 构造 `player`/`preload` 路由的请求（不发送）：V5 签名 + 头集组装都在这里，
      * 签名与 body 为同一份字节。
      *
-     * 头集**照抄官方 App 7.4.5.32 的 14 个头、同序**（2026-11-13 抓包，9 条 player/v1 完全一致）：
-     * X-SS-STUB / X-Xs-From-Web / X-SS-REQ-TICKET / x-reading-request / x-vc-bdturing-sdk-version /
-     * x-tt-store-region / x-tt-store-region-src / User-Agent / X-Ladon / X-Khronos / X-Argus /
-     * X-Gorgon / X-Helios / X-Medusa。此前沿用 HGTV 的 21 头集（多 Accept、sdk-version、
-     * passport-sdk-version、lc、x-ss-dp），官方起播请求里没有这些，已去掉。
+     * 头集 = **V5 极简 8 头**（2026-12-03 真网验证放行，aston mobile-playback-v5.build
+     * 同款）：签名产出的 x-khronos / x-helios / x-medusa / Content-Type / x-ss-stub，
+     * 加 User-Agent / Accept / Content-Encoding。此前的 7.4.5.32 官方抓包 16 头集
+     * （X-Argus/X-Ladon/X-Gorgon 装饰头等）属于已死形态——服务端按整套画像放行，
+     * 新 query 配旧头集有被整单拒收的风险，装饰头一并去掉。
      */
     internal fun buildPlayRequest(
         baseUrl: String, q: List<Pair<String, String>>, body: ByteArray, ua: String
     ): Request {
         val signed = HongguoPlaybackV5.sign(q, System.currentTimeMillis(), body)
-        val signedHeaders = signed.headers.toMap()
-        val nowSec = requireNotNull(signedHeaders["x-khronos"]).toInt()
-        val ticket = HongguoMedusa.queryValue(signed.query, "_rticket") ?: ""
-        val random = java.security.SecureRandom()
-        // argus/ladon 装饰头（b64(le32(ts)) / b64(rand4)）：播放接口真正的内容签名是
-        // gorgon + helios + medusa，这两个只需形状合法
-        fun b64le32(v: Int) = java.util.Base64.getEncoder().encodeToString(
-            java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(v).array()
-        )
-        val fakeLadon = java.util.Base64.getEncoder().encodeToString(ByteArray(4).also { random.nextBytes(it) })
-        val headers = listOf(
-            "X-SS-STUB" to requireNotNull(signedHeaders["x-ss-stub"]),
-            "X-Xs-From-Web" to "0",
-            "X-SS-REQ-TICKET" to ticket,
-            "x-reading-request" to "$ticket-${random.nextLong() and 0xffffffffL}",
-            "x-vc-bdturing-sdk-version" to "4.0.3.cn",
-            "x-tt-store-region" to "cn-sc",
-            "x-tt-store-region-src" to "did",
-            "User-Agent" to ua,
-            "X-Ladon" to fakeLadon,
-            "X-Khronos" to nowSec.toString(),
-            "X-Argus" to b64le32(nowSec),
-            "X-Gorgon" to HongguoCrypto.gorgon(signed.query, body, nowSec, random.nextInt(65536)),
-            "X-Helios" to requireNotNull(signedHeaders["x-helios"]),
-            "X-Medusa" to requireNotNull(signedHeaders["x-medusa"]),
-            // 传输层（抓包 hook 没记这两个，但 body 确实是 gzip：X-SS-STUB == MD5(gzip body)）
-            "Content-Type" to "application/json; charset=utf-8",
-            "Content-Encoding" to "gzip",
-        )
         return Request.Builder()
             .url("$baseUrl?${signed.query}")
-            .post(body.toRequestBody("application/json; charset=UTF-8".toMediaType()))
-            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .header("User-Agent", ua)
+            .header("Accept", "application/json")
+            .header("Content-Encoding", "gzip")
+            .apply { signed.headers.forEach { (k, v) -> header(k, v) } }
+            .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
     }
 
