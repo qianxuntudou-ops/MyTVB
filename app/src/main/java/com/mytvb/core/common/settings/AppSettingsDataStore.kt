@@ -161,6 +161,12 @@ class AppSettingsDataStore(private val context: Context) {
         return (dataStore.data.first()[longPreferencesKey(key)] ?: defaultValue).also { cache[key] = it }
     }
 
+    suspend fun getBoolean(key: String, defaultValue: Boolean = false): Boolean {
+        val cached = cache[key]
+        if (cached != null) return cached as? Boolean ?: defaultValue
+        return (dataStore.data.first()[booleanPreferencesKey(key)] ?: defaultValue).also { cache[key] = it }
+    }
+
     fun getStringFlow(key: String, defaultValue: String? = null): Flow<String?> {
         return dataStore.data.map { it[stringPreferencesKey(key)] ?: defaultValue }
     }

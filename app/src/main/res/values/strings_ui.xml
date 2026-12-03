@@ -74,7 +74,7 @@
     <string name="activity_no_cctv_channels">无 CCTV 频道数据</string>
     <string name="activity_no_channels">无频道数据</string>
     <string name="activity_no_quality_options">当前频道暂无画质选项</string>
-    <string name="activity_remote_switch_channel_tip">已支持遥控器上下左右可快速切台</string>
+    <string name="activity_remote_switch_channel_tip">上下键切台，左键/菜单键打开频道列表</string>
     <string name="activity_initializing">正在初始化…</string>
     <string name="cctv_stage_resolving">正在解析频道…</string>
     <string name="cctv_stage_connecting">正在连接视频…</string>

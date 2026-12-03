@@ -71,7 +71,7 @@
     <string name="activity_no_cctv_channels">No CCTV channels available</string>
     <string name="activity_no_channels">No channels available</string>
     <string name="activity_no_quality_options">No quality options for this channel</string>
-    <string name="activity_remote_switch_channel_tip">Use the remote D-pad to switch channels quickly</string>
+    <string name="activity_remote_switch_channel_tip">Up/Down to switch channels, Left/Menu for channel list</string>
     <string name="activity_initializing">Initializing…</string>
     <string name="cctv_stage_resolving">Resolving channel…</string>
     <string name="cctv_stage_connecting">Connecting…</string>

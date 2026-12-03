@@ -58,14 +58,15 @@ import kotlin.math.abs
  *
  * 核心能力：
  * 1. **播放**：系统 WebView 加载官网直播页（如 tv.cctv.com），[MarmotWebViewClient] 注入 tv.user.js 劫持播放。
- * 2. **频道列表**（确认键弹）：[showChannelMenu] 显示分组+频道，D-pad 左右切分组、上下选频道。
+ * 2. **频道列表**（左键/菜单键弹）：[showChannelMenu] 显示分组+频道，D-pad 左右切分组、上下选频道。
  * 3. **画质选择**（播放UI画质按钮弹）：[showQualityMenu] ChoiceDialog 纵向列表（与 CCTV 影视同款），数据按源路由（见 [LiveQualityProvider]）。
- * 4. **切台**：上下左右键触发 [goNext]，调 [MarmotLiveData.liveNext] 四向环形切台，延迟 1s 加载防抖。
+ * 4. **切台**：上下键触发 [goNext] 在当前选台列表内环形切台，延迟 1s 加载防抖。
  *
  * 按键映射（按需求）：
  * - **确认键(OK/ENTER)** → 呼出/导航播放UI
- * - **菜单键(MENU)** → [showChannelMenu] 频道列表
- * - **上下左右** → 无浮层时 [goNext] 切台 + 转发页面脚本；播放UI显示时在按钮间导航
+ * - **左键(LEFT) / 菜单键(MENU)** → [showChannelMenu] 频道列表
+ * - **上下键** → 无浮层时 [goNext] 当前列表内环形切台 + 转发页面脚本；播放UI显示时在按钮间导航
+ * - **右键(RIGHT)** → 无浮层时无动作（取消跨分组切台）；播放UI显示时在按钮间导航
  * - **返回键** → 优先级 浮层关闭 > 收起播放UI > 双击退出（见 [handleBackKey]）
  */
 class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
@@ -74,6 +75,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         private const val TAG = "MarmotLiveActivity"
         /** DataStore key：上次观看频道的 URL（下次进直播恢复）。 */
         private const val KEY_LAST_CHANNEL_URL = "marmot_last_channel_url"
+        /** DataStore key：上次观看是否处于「我的收藏」上下文（退出重进保持收藏组内上下切台）。 */
+        private const val KEY_LAST_PLAY_CONTEXT_FAVORITES = "marmot_last_play_context_favorites"
         /** DataStore key：收藏频道 URL 集合（「我的收藏」分组数据源，issue#165）。 */
         private const val KEY_FAVORITE_CHANNEL_URLS = "marmot_favorite_channel_urls"
         /** 播放UI无操作自动隐藏延时（对齐普通视频播放器控制栏 5s）。 */
@@ -181,6 +184,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var alwaysOnClockEnabled = false
     /** 播放UI按钮的 OK 已在 DOWN 消费，对应 UP 直接吞掉（防误触 performClick）。 */
     private var consumeNextOkUp = false
+    /** 无浮层时 LEFT 已在 DOWN 弹出频道列表，对应 UP 直接吞掉（防泄漏到浮层）。 */
+    private var consumeNextLeftUp = false
     /** 播放UI无操作 5s 自动收起（焦点在按钮上时不计时）。 */
     private val hideControllerRunnable = Runnable { hideController() }
 
@@ -350,10 +355,22 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 .firstOrNull { it.name == "央视" }?.vods.orEmpty()
                 .mapNotNull { Regex("pid=(\\d+)").find(it.url)?.groupValues?.get(1) }
                 .toSet()
+            // 取消独立「少儿」分组（issue#173）：过滤后原少儿组只剩 CCTV-14 少儿，本属央视体系，
+            // 并入「央视」组按频道号自然排序（去重防云端 tv2.json 后续补录导致重复）
+            val shaoerCctvVods = allLives
+                .filter { it.name == "少儿" || it.tag == "shaoer" }
+                .flatMap { it.vods }
+                .filter { extractCctvChannelId(it.url) != null }
             var cctvIndex = 0
             for (live in allLives) {
+                if (live.name == "少儿" || live.tag == "shaoer") continue
                 // 筛选白名单频道，重建 Vod 的导航索引
                 val cctvVods = when (live.name) {
+                    "央视" -> {
+                        val base = live.vods.filter { extractCctvChannelId(it.url) != null }
+                        val existingUrls = base.mapTo(HashSet()) { it.url }
+                        base + shaoerCctvVods.filter { it.url !in existingUrls }
+                    }
                     "卫视" -> live.vods.filter { it.url.contains("yangshipin.cn") }
                     "央视频超清", "央视源2" -> live.vods.filter { vod ->
                         val pid = Regex("pid=(\\d+)").find(vod.url)?.groupValues?.get(1)
@@ -464,12 +481,23 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             AppLog.i(TAG, "收藏回填: ${favoriteUrls.size} 个键，命中 $favoriteMatched 个频道")
             rebuildFavoriteLive()
             // 3. 恢复上次观看频道：优先按保存的 URL 反查（白名单频道），否则回退首个频道
-            val lastUrl = appSettings.getCachedString(KEY_LAST_CHANNEL_URL, null)
+            val lastUrl = withContext(Dispatchers.IO) {
+                appSettings.getString(KEY_LAST_CHANNEL_URL, null)
+            }
+            val savedFavContext = withContext(Dispatchers.IO) {
+                appSettings.getBoolean(KEY_LAST_PLAY_CONTEXT_FAVORITES, false)
+            }
             currentVod = provinces.flatMap { it.vods }.firstOrNull { it.url == lastUrl }
                 ?: provinces.first().vods.first()
             if (currentVod == null) {
                 AppToast.show(this@MarmotLiveActivity, R.string.activity_no_channels)
                 return@launch
+            }
+            // 上次从「我的收藏」播放且该台仍在收藏内：恢复收藏播放上下文（issue#173）
+            val restoreFavContext = savedFavContext && favoriteLive.vods.any { it.url == currentVod?.url }
+            playContextFavorites = restoreFavContext
+            if (savedFavContext && !restoreFavContext) {
+                appSettings.putBooleanBlocking(KEY_LAST_PLAY_CONTEXT_FAVORITES, false)
             }
             playCurrent()
             AppToast.show(this@MarmotLiveActivity, R.string.activity_remote_switch_channel_tip)
@@ -568,9 +596,15 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 if (!focusInChannels) return@submitList
                 binding.channelList.post {
                     val vod = currentVod ?: return@post
-                    val idx = if (vod.tagIndex + 1 == currentProvinceIndex) {
-                        vod.detailIndex.coerceAtLeast(0).coerceAtMost(live.vods.lastIndex)
-                    } else 0
+                    val idx = when {
+                        currentProvinceIndex == 0 -> {
+                            live.vods.indexOfFirst { it.url == vod.url }.coerceAtLeast(0)
+                        }
+                        vod.tagIndex + 1 == currentProvinceIndex -> {
+                            vod.detailIndex.coerceAtLeast(0).coerceAtMost(live.vods.lastIndex)
+                        }
+                        else -> 0
+                    }
                     binding.channelList.scrollToPosition(idx)
                     binding.channelList.layoutManager?.findViewByPosition(idx)?.requestFocus()
                 }
@@ -1544,11 +1578,18 @@ $scriptTags
 
     // ==================== 频道列表浮层（确认键弹出）====================
 
+    /** 更新并持久化「是否从我的收藏播放」上下文，避免退出重进后上下键掉回原分组（issue#173）。 */
+    private fun setPlayContextFavorites(enabled: Boolean) {
+        if (playContextFavorites == enabled) return
+        playContextFavorites = enabled
+        appSettings.putBooleanBlocking(KEY_LAST_PLAY_CONTEXT_FAVORITES, enabled)
+    }
+
     /** 频道列表适配器（RecyclerView，对标截图样式）。 */
     private val channelAdapter = com.mytvb.ui.adapter.ChannelAdapter { vod ->
         if (vod.url.isNotEmpty()) {
-            // 从「我的收藏」组选台：播放态上下键在收藏组内循环（用户 2026-11-30 期望）
-            playContextFavorites = isChannelMenuShowing && currentProvinceIndex == 0
+            // 从「我的收藏」组选台：播放态上下键在收藏组内循环（issue#173）
+            setPlayContextFavorites(isChannelMenuShowing && currentProvinceIndex == 0)
             currentVod = vod
             playCurrent()
             hideChannelMenu()
@@ -1636,6 +1677,9 @@ $scriptTags
         if (vod.favorite) favoriteUrls.add(fk) else favoriteUrls.remove(fk)
         appSettings.putStringSetBlocking(KEY_FAVORITE_CHANNEL_URLS, favoriteUrls)
         rebuildFavoriteLive()
+        if (playContextFavorites && favoriteLive.vods.isEmpty()) {
+            setPlayContextFavorites(false)
+        }
         AppLog.i(TAG, "toggleFavorite: ${vod.name} -> ${vod.favorite}（共 ${favoriteUrls.size} 个收藏）")
         // 当前项只刷爱心（payload 部分刷新，full rebind 的 change 动画会丢焦点）
         channelAdapter.notifyItemChanged(pos, com.mytvb.ui.adapter.ChannelAdapter.PAYLOAD_FAVORITE)
@@ -1659,8 +1703,18 @@ $scriptTags
         }
         isChannelMenuShowing = true
         binding.menuContainer.visibility = View.VISIBLE
-        // 定位到当前频道所在分组（左排「我的收藏」置顶占 0，原分组显示位 = tagIndex + 1）
-        currentVod?.let { currentProvinceIndex = it.tagIndex + 1 }
+        // 定位到当前播放上下文所在分组：
+        // - 正在从「我的收藏」上下文播放且当前台仍在收藏内 → 定位左排 0（「我的收藏」）
+        // - 否则定位当前台原属分组（左排「我的收藏」置顶占 0，原分组显示位 = tagIndex + 1）
+        val cur = currentVod
+        val favIdx = if (playContextFavorites && cur != null) {
+            favoriteLive.vods.indexOfFirst { it.url == cur.url }
+        } else -1
+        currentProvinceIndex = when {
+            favIdx >= 0 -> 0
+            cur != null -> (cur.tagIndex + 1).coerceIn(0, displayGroups.lastIndex)
+            else -> 1.coerceAtMost(displayGroups.lastIndex)
+        }
         // 初始化左排分组列表（滚动定位当前分组，不抢焦点）
         groupAdapter.currentSelected = currentProvinceIndex
         groupAdapter.activeGroupPosition = currentProvinceIndex
@@ -1670,12 +1724,16 @@ $scriptTags
         // 右排显示当前分组频道，焦点给当前播放频道（用户直接选频道）
         if (currentProvinceIndex < displayGroups.size) {
             val live = displayGroups[currentProvinceIndex]
-            channelAdapter.currentPlayingUrl = currentVod?.url
+            channelAdapter.currentPlayingUrl = cur?.url
             channelAdapter.submitList(live.vods) {
                 binding.channelList.post {
-                    val idx = if (currentVod != null && currentVod!!.tagIndex + 1 == currentProvinceIndex) {
-                        currentVod!!.detailIndex.coerceAtLeast(0).coerceAtMost(live.vods.lastIndex)
-                    } else 0
+                    if (live.vods.isEmpty()) return@post
+                    val idx = when {
+                        currentProvinceIndex == 0 && favIdx >= 0 -> favIdx.coerceAtMost(live.vods.lastIndex)
+                        cur != null && cur.tagIndex + 1 == currentProvinceIndex ->
+                            cur.detailIndex.coerceIn(0, live.vods.lastIndex)
+                        else -> 0
+                    }
                     binding.channelList.scrollToPosition(idx)
                     // 焦点给右排当前播放频道
                     binding.channelList.layoutManager?.findViewByPosition(idx)?.requestFocus()
@@ -1872,7 +1930,7 @@ $scriptTags
     // ==================== 按键交互 ====================
 
     /**
-     * 四向切台（基于过滤后的 provinces 做 D-pad 上下左右环形切台，延迟 1s 加载防抖）。
+     * 上下切台（严格在当前选台列表内环形循环，延迟 1s 加载防抖，issue#173）。
      */
     private fun goNext(direction: String): Boolean {
         val next = neighborVod(direction) ?: return false
@@ -1884,16 +1942,20 @@ $scriptTags
         return true
     }
 
-    /** direction 方向上的相邻频道（up/down=组内上下台跨组接续，left/right=切分组），无可切返回 null。 */
+    /**
+     * direction("up"/"down") 方向上的相邻频道：严格在当前列表（我的收藏或当前分组）内环形循环，
+     * 不跨分组；列表只有 1 个频道时返回 null（停在当前台）。
+     */
     private fun neighborVod(direction: String): Vod? {
+        if (direction != "up" && direction != "down") return null
         if (provinces.isEmpty()) return null
         val vod = currentVod ?: provinces.first().vods.firstOrNull()?.also { currentVod = it } ?: return null
-        // 基于过滤后的 provinces 做 D-pad 四向环形切台（不再用 MarmotLiveData 的全量导航 map）
-        // 从「我的收藏」组选台播放：上下键在收藏列表内环形循环（不回到原属分组）
-        val favs = favoriteLive.vods
-        if (playContextFavorites && favs.size > 1 && (direction == "up" || direction == "down")) {
+        // 从「我的收藏」组选台播放：上下键严格在收藏列表内环形循环（不回到原属分组）
+        if (playContextFavorites) {
+            val favs = favoriteLive.vods
             val ci = favs.indexOfFirst { it.url == vod.url }
             if (ci >= 0) {
+                if (favs.size <= 1) return null
                 val ni = if (direction == "up") {
                     if (ci == 0) favs.lastIndex else ci - 1
                 } else {
@@ -1901,39 +1963,21 @@ $scriptTags
                 }
                 return favs[ni]
             }
+            // 当前台已被移出收藏：退出收藏上下文，回落普通分组
+            setPlayContextFavorites(false)
         }
         val tagIdx = vod.tagIndex.coerceIn(0, provinces.lastIndex)
-        val detailIdx = vod.detailIndex.coerceIn(0, provinces[tagIdx].vods.lastIndex)
+        val group = provinces[tagIdx].vods
+        if (group.size <= 1) return null
+        val detailIdx = vod.detailIndex.coerceIn(0, group.lastIndex)
         return when (direction) {
             "up" -> {
-                val group = provinces[tagIdx].vods
-                // 组内只有一个频道（如少儿组仅 CCTV-14）时上下键在组内环形会切回
-                // 自己，表现成"按了没反应"——跨组接续：上键到上一组的最后一个频道
-                if (group.size <= 1) {
-                    val ng = if (tagIdx == 0) provinces.lastIndex else tagIdx - 1
-                    provinces[ng].vods.last()
-                } else {
-                    val ni = if (detailIdx == 0) group.lastIndex else detailIdx - 1
-                    group[ni]
-                }
+                val ni = if (detailIdx == 0) group.lastIndex else detailIdx - 1
+                group[ni]
             }
             "down" -> {
-                val group = provinces[tagIdx].vods
-                if (group.size <= 1) {
-                    val ng = if (tagIdx == provinces.lastIndex) 0 else tagIdx + 1
-                    provinces[ng].vods.first()
-                } else {
-                    val ni = if (detailIdx == group.lastIndex) 0 else detailIdx + 1
-                    group[ni]
-                }
-            }
-            "left" -> {
-                val ng = if (tagIdx == 0) provinces.lastIndex else tagIdx - 1
-                provinces[ng].vods.first()
-            }
-            "right" -> {
-                val ng = if (tagIdx == provinces.lastIndex) 0 else tagIdx + 1
-                provinces[ng].vods.first()
+                val ni = if (detailIdx == group.lastIndex) 0 else detailIdx + 1
+                group[ni]
             }
             else -> null
         }
@@ -2098,6 +2142,15 @@ $scriptTags
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_UP) {
+            // MENU 键 UP 同样消费：防止透传给 super/系统 fallback 导致部分电视（如 TCL）弹出电视自身菜单
+            if (event.keyCode == KeyEvent.KEYCODE_MENU) {
+                return true
+            }
+            // 无浮层 LEFT 打开频道列表后，吞掉对应的 UP，避免泄漏给新弹出的浮层
+            if (consumeNextLeftUp && event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                consumeNextLeftUp = false
+                return true
+            }
             // 播放UI按钮的 OK 已在 ACTION_DOWN 消费（聚焦/激活），吞掉对应 UP
             // 防止 UP 落到刚获焦的按钮上触发默认 performClick（如聚焦即弹出画质菜单）
             if (consumeNextOkUp && (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)) {
@@ -2113,7 +2166,10 @@ $scriptTags
         // DOWN（本方法）与 UP（系统 OnBackInvoked）各触发一次形成「伪双击」秒退
         if (isChannelMenuShowing) {
             when (keyCode) {
-                KeyEvent.KEYCODE_MENU -> { hideChannelMenu(); return true }
+                KeyEvent.KEYCODE_MENU -> {
+                    if (event.repeatCount == 0) hideChannelMenu()
+                    return true
+                }
             }
             return super.dispatchKeyEvent(event)
         }
@@ -2172,7 +2228,13 @@ $scriptTags
                     }
                     return true
                 }
-                KeyEvent.KEYCODE_MENU -> { showChannelMenu(); return true }
+                KeyEvent.KEYCODE_MENU -> {
+                    if (event.repeatCount == 0) {
+                        hideController()
+                        showChannelMenu()
+                    }
+                    return true
+                }
                 else -> return super.dispatchKeyEvent(event)
             }
         }
@@ -2186,13 +2248,23 @@ $scriptTags
                 showController()
                 return true
             }
-            // 菜单键 → 频道选择（统一普通视频播放器的菜单键呼出面板行为）
-            KeyEvent.KEYCODE_MENU -> { showChannelMenu(); return true }
-            // 上下左右 → 切台 + 转发页面脚本
-            KeyEvent.KEYCODE_DPAD_UP -> { forwardKeyToPage("up"); return goNext("up") }
-            KeyEvent.KEYCODE_DPAD_DOWN -> { forwardKeyToPage("down"); return goNext("down") }
-            KeyEvent.KEYCODE_DPAD_LEFT -> { forwardKeyToPage("left"); return goNext("left") }
-            KeyEvent.KEYCODE_DPAD_RIGHT -> { forwardKeyToPage("right"); return goNext("right") }
+            // 菜单键 / 左键 → 直接打开频道列表（兼容无菜单键的遥控器，issue#173）
+            KeyEvent.KEYCODE_MENU -> {
+                if (event.repeatCount == 0) showChannelMenu()
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                if (event.repeatCount == 0) {
+                    consumeNextLeftUp = true
+                    showChannelMenu()
+                }
+                return true
+            }
+            // 右键 → 取消跨分组切台，消费掉防透传底层 WebView（issue#173）
+            KeyEvent.KEYCODE_DPAD_RIGHT -> return true
+            // 上下键 → 严格在当前选台列表内环形切台 + 转发页面脚本；单台列表不切台也消费按键
+            KeyEvent.KEYCODE_DPAD_UP -> { forwardKeyToPage("up"); goNext("up"); return true }
+            KeyEvent.KEYCODE_DPAD_DOWN -> { forwardKeyToPage("down"); goNext("down"); return true }
         }
         return super.dispatchKeyEvent(event)
     }
