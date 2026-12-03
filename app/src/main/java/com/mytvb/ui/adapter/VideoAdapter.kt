@@ -32,6 +32,8 @@ class VideoAdapter(
     private val onItemClick: (VideoModel) -> Unit = {},
     private val titleLines: Int = 2,
     private val showOwnerLine: Boolean = true,
+    // 深色浮层（播放器内推荐列表/播完推荐页）：文字恒浅色，不随白/粉主题解析成深字（issue#176）
+    private val darkSurface: Boolean = false,
     onTopEdgeUp: (() -> Boolean)? = null,
     onBottomEdgeDown: (() -> Boolean)? = null,
     onLeftEdge: (() -> Boolean)? = null,
@@ -57,6 +59,10 @@ class VideoAdapter(
         private const val VIEW_TYPE_DEFAULT_FIXED_WIDTH = 0x560101
         private const val VIEW_TYPE_HISTORY = 0x570100
         private val portraitDetectedBvids = mutableSetOf<String>()
+
+        // 深色浮层（darkSurface）恒浅色文字（issue#176），取值即主题解析失败时的回落值
+        private const val DARK_SURFACE_TITLE_COLOR = 0xFFEEEEEE.toInt()
+        private const val DARK_SURFACE_OWNER_COLOR = 0xFFCCCCCC.toInt()
     }
 
     private val contentViewType = when (displayStyle) {
@@ -254,9 +260,20 @@ class VideoAdapter(
         private var currentVideo: VideoModel? = null
         private var titleInPlayingMode = false
         private var titleColor = 0
-        // 标题默认色随主题文字色（issue#144：写死 R.color.textColor 白主题下白底白字不可见）
-        private val defaultTitleColor: Int =
-            resolveThemedTextColor(views.root.context, android.R.attr.textColorPrimary, fallback = 0xFFEEEEEE.toInt())
+        // 标题默认色随主题文字色（issue#144：写死 R.color.textColor 白主题下白底白字不可见）；
+        // darkSurface adapter 恒浅色。var：共享池 holder 跨页复用，bind 期按当前 adapter 刷新
+        private var defaultTitleColor: Int =
+            resolveThemedTextColor(views.root.context, android.R.attr.textColorPrimary, fallback = DARK_SURFACE_TITLE_COLOR)
+
+        /** 文字色按当前 adapter 表面模式刷新：深色浮层恒浅色，普通页面随主题（issue#176）。 */
+        private fun applySurfaceTheme(adapter: VideoAdapter) {
+            val context = views.root.context
+            defaultTitleColor = if (adapter.darkSurface) DARK_SURFACE_TITLE_COLOR
+            else resolveThemedTextColor(context, android.R.attr.textColorPrimary, fallback = DARK_SURFACE_TITLE_COLOR)
+            val ownerColor = if (adapter.darkSurface) DARK_SURFACE_OWNER_COLOR
+            else resolveThemedTextColor(context, android.R.attr.textColorSecondary, fallback = DARK_SURFACE_OWNER_COLOR)
+            views.textLayer.applySurfaceColors(defaultTitleColor, ownerColor)
+        }
 
         companion object {
             // 封面的圆角半径来自 dimen，但每个 holder resources 一致，半径也一致；
@@ -342,6 +359,7 @@ class VideoAdapter(
         fun bind(video: VideoModel, isCurrentlyPlaying: Boolean = false, adapterPosition: Int = bindingAdapterPosition) {
             val adapter = boundAdapter ?: return
             currentVideo = video
+            applySurfaceTheme(adapter)
 
             val title = resolveDisplayTitle(video)
             if (isCurrentlyPlaying) {

@@ -1078,7 +1078,9 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
             isEpisodeAllowed = { episode -> !isEpisodeBlockedByMinorProtection(episode) }
         )
         relatedAdapter = VideoAdapter(
-            itemWidthPx = (resources.displayMetrics.widthPixels / 5).coerceAtLeast(1)
+            itemWidthPx = (resources.displayMetrics.widthPixels / 5).coerceAtLeast(1),
+            // 推荐列表叠播放器深底，标题恒浅色（issue#176）
+            darkSurface = true
         )
         relatedAdapter.setOnItemClickListener { _, item ->
             if (isVideoBlockedByMinorProtection(item)) {

@@ -33,6 +33,8 @@ class PlaybackEndPanelController(
     private val adapter = VideoAdapter(
         titleLines = 1,
         showOwnerLine = false,
+        // 面板叠播放器深底，标题恒浅色（issue#176）
+        darkSurface = true,
         onLeftEdge = { true },
         onRightEdge = { true },
         onBottomEdgeDown = { true }

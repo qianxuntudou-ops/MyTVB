@@ -688,10 +688,11 @@ class VideoCardTextLayerView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     private var metrics = LightCardMetrics.get(context)
-    // 标题/UP主行随主题文字色（issue#144：写死 R.color.textColor 在白主题下白底白字不可见）
-    private val defaultTitleColor =
+    // 标题/UP主行随主题文字色（issue#144：写死 R.color.textColor 在白主题下白底白字不可见）；
+    // 深色浮层（播放器内推荐面板）按 applySurfaceColors 覆写为恒浅色（issue#176）
+    private var defaultTitleColor =
         resolveThemedTextColor(context, android.R.attr.textColorPrimary, fallback = 0xFFEEEEEE.toInt())
-    private val ownerTextColor =
+    private var ownerTextColor =
         resolveThemedTextColor(context, android.R.attr.textColorSecondary, fallback = 0xFFCCCCCC.toInt())
     // 聚焦卡整卡铺 ?attr/colorControlHighlight 彩色底，文字恒白保证对比（对齐主钮白字惯例）
     private val focusedTextColor = 0xFFFFFFFF.toInt()
@@ -823,6 +824,21 @@ class VideoCardTextLayerView @JvmOverloads constructor(
         if (titleColor == color) return
         titleColor = color
         titlePaint.color = color
+        invalidate()
+    }
+
+    /**
+     * 深色浮层与普通页面间复用时刷新文字色（issue#176）：白/粉主题下主题解析出的
+     * 深色文字叠播放器深底不可见，播放器内推荐面板传恒浅色，普通页面传主题解析色。
+     * 共享池 holder 跨页复用，调用方需在每次 bind 时刷新；色未变时直接跳过。
+     */
+    fun applySurfaceColors(titleColor: Int, ownerColor: Int) {
+        if (defaultTitleColor == titleColor && ownerTextColor == ownerColor) return
+        defaultTitleColor = titleColor
+        ownerTextColor = ownerColor
+        titlePaint.color = titleColor
+        ownerPaint.color = ownerColor
+        assets = TextLayerAssets.get(context, metrics, ownerColor)
         invalidate()
     }
 
