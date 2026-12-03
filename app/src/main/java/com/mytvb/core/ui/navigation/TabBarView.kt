@@ -80,8 +80,8 @@ class TabBarView @JvmOverloads constructor(
             buttonDynamic,
             buttonLive,
             buttonCctvLive,
-            buttonRadio,
             buttonCctvVod,
+            buttonRadio,
             buttonHongguo,
             buttonMe,
             buttonSearch
@@ -106,7 +106,7 @@ class TabBarView @JvmOverloads constructor(
         // 视觉顺序自上而下（搜索按钮在侧栏最顶部，不属于底部组）
         val bottomButtons = listOf(
             buttonHome, buttonCategory, buttonDynamic, buttonLive,
-            buttonCctvLive, buttonRadio, buttonCctvVod, buttonHongguo, buttonMe
+            buttonCctvLive, buttonCctvVod, buttonRadio, buttonHongguo, buttonMe
         )
         bottomButtons.forEach { it.nextFocusDownId = View.NO_ID }
         val lastVisible = bottomButtons.lastOrNull { it.visibility == VISIBLE }
@@ -221,8 +221,8 @@ class TabBarView @JvmOverloads constructor(
         if (index == 1 && buttonCategory.visibility == GONE) return
         if (index == 3 && buttonLive.visibility == GONE) return
         if (index == 4 && buttonCctvLive.visibility == GONE) return
-        if (index == 5 && buttonRadio.visibility == GONE) return
-        if (index == 6 && buttonCctvVod.visibility == GONE) return
+        if (index == 5 && buttonCctvVod.visibility == GONE) return
+        if (index == 6 && buttonRadio.visibility == GONE) return
         if (index == 7 && buttonHongguo.visibility == GONE) return
         if (index == 8 && buttonMe.visibility == GONE) return
         if (currentSelectedIndex == index) {
@@ -386,8 +386,8 @@ class TabBarView @JvmOverloads constructor(
             add(buttonDynamic)
             add(buttonLive)
             add(buttonCctvLive)
-            add(buttonRadio)
             add(buttonCctvVod)
+            add(buttonRadio)
             add(buttonHongguo)
             add(buttonMe)
             add(imageAvatar)

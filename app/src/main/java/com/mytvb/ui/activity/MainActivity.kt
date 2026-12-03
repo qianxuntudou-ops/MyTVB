@@ -126,8 +126,8 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         private const val SETTINGS_OVERLAY_TAG = "settings"
         private const val SETTINGS_OVERLAY_EXIT_ANIM_MS = 275L
         private const val CCTV_TAB_INDEX = 4
-        private const val RADIO_TAB_INDEX = 5
-        private const val CCTV_VOD_TAB_INDEX = 6
+        private const val CCTV_VOD_TAB_INDEX = 5
+        private const val RADIO_TAB_INDEX = 6
         private const val HONGGUO_TAB_INDEX = 7
         private const val ME_TAB_INDEX = 8
         private const val SEARCH_TAB_INDEX = 9
@@ -178,7 +178,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
     }
 
     // tab 顺序固定（与 fragmentFactories 一一对应）：
-    // 0 推荐 / 1 分类 / 2 动态 / 3 直播 / 4 CCTV直播 / 5 广播 / 6 CCTV影视 / 7 红果短剧 / 8 我的 / 9 搜索。
+    // 0 推荐 / 1 分类 / 2 动态 / 3 直播 / 4 CCTV直播 / 5 CCTV影视 / 6 广播 / 7 红果短剧 / 8 我的 / 9 搜索。
     // 用 lazy factory 让非首屏 tab 真正点中时再构造，省去 1.1s 的 onCreate 大段时间。
     // tab4 CCTV直播：onTabSelected 直进 MarmotLiveActivity，不持有 Fragment（占位仅保持下标对齐）。
     private val fragmentFactories: List<() -> Fragment> = listOf(
@@ -187,8 +187,8 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         { DynamicFragment.newInstance() },
         { LiveFragment.newInstance() },
         { error("tab4 CCTV 直播不持有 Fragment") },
-        { com.mytvb.feature.radio.RadioFragment.newInstance() },
         { CctvVodFragment.newInstance() },
+        { com.mytvb.feature.radio.RadioFragment.newInstance() },
         { com.mytvb.feature.hongguo.HongguoFragment.newInstance() },
         { MeFragment.newInstance() },
         { SearchNewFragment.newInstance() }
@@ -573,7 +573,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         if (!show && currentFragmentIndex == RADIO_TAB_INDEX) {
             if (supportFragmentManager.backStackEntryCount > 0) {
                 // 设置页等 overlay 压栈时不在点击回调内强行 popBackStackImmediate，
-                // 等 overlay 正常退栈后再切回首页，覆盖掉退栈恢复显示的 fragment_5。
+                // 等 overlay 正常退栈后再切回首页，覆盖掉退栈恢复显示的 fragment_6。
                 pendingFallbackToHomeAfterOverlayPop = true
             } else {
                 fallbackToHomeTab()
@@ -679,8 +679,8 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         if (index == 3 && !binding.myTabView.isLiveButtonVisible()) return
         // tab4 恒不构造 Fragment（选中即直进 MarmotLiveActivity，与按钮可见性无关）
         if (index == CCTV_TAB_INDEX) return
-        if (index == RADIO_TAB_INDEX && !binding.myTabView.isRadioButtonVisible()) return
         if (index == CCTV_VOD_TAB_INDEX && !binding.myTabView.isCctvVodButtonVisible()) return
+        if (index == RADIO_TAB_INDEX && !binding.myTabView.isRadioButtonVisible()) return
         if (index == HONGGUO_TAB_INDEX && !binding.myTabView.isHongguoButtonVisible()) return
         if (index == ME_TAB_INDEX && !binding.myTabView.isMeButtonVisible()) return
         if (currentFragmentIndex == index) return

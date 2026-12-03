@@ -1314,7 +1314,7 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
         private const val TAG = "RadioFragment"
 
         /** 本宿主在 MainActivity 侧栏的固定序（MainTabReselected 过滤用）。 */
-        private const val MAIN_TAB_INDEX = 5
+        private const val MAIN_TAB_INDEX = 6
 
         private const val TAB_NATIONAL = 0
         private const val TAB_LOCAL = 1
