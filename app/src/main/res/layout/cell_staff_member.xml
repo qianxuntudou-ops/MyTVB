@@ -25,7 +25,7 @@
         android:layout_marginTop="@dimen/px10"
         android:ellipsize="end"
         android:gravity="center"
-        android:singleLine="true"
+        android:maxLines="1"
         android:textColor="?android:attr/textColorPrimary"
         android:textSize="@dimen/px26" />
 

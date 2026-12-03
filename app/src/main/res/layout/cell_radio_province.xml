@@ -10,6 +10,7 @@
     android:gravity="center"
     android:paddingStart="@dimen/px28"
     android:paddingEnd="@dimen/px28"
-    android:singleLine="true"
+    android:maxLines="1"
+    android:ellipsize="end"
     android:textColor="?android:attr/textColorPrimary"
     android:textSize="@dimen/px28" />
