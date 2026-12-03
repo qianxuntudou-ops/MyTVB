@@ -55,6 +55,19 @@ class PlayerActionDialog(
     private var isCoined = false
     private var isInWatchLater = false
     private var selectedCoinMultiply = loadCoinMultiply()
+    private var tripleActionTriggered = false
+    private var tripleLikeKeyDownAllowed = false
+    private var tripleKeyDownEventTime = 0L
+
+    // 长按点赞一键三连（issue#171）：三圈套点赞/投币/收藏图标转满 2s 触发，中途松手快速回退
+    private val tripleStartRunnable = Runnable {
+        binding.viewTripleProgress.ringSpread = true
+        binding.viewTripleProgress.onComplete = {
+            tripleActionTriggered = true
+            performTripleAction()
+        }
+        binding.viewTripleProgress.start()
+    }
 
     init {
         supportRequestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -74,26 +87,52 @@ class PlayerActionDialog(
         }
     }
 
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun initListeners() {
         binding.buttonLike.setOnClickListener {
-            if (!checkLogin()) return@setOnClickListener
-            scope.launch {
-                runCatching {
-                    videoRepository.like(aid, safeBvid, if (isLiked) 2 else 1)
-                }.onSuccess { response ->
-                    if (response.isSuccess) {
-                        isLiked = !isLiked
-                        renderState()
-                        AppToast.show(context,if (isLiked) context.getString(R.string.liked_) else context.getString(R.string.like))
-                    } else {
-                        AppLog.w("PlayerAction", "like failed: code=${response.code}, message=${response.message}")
-                        handleActionError(response.code, response.message)
-                    }
-                }.onFailure {
-                    AppLog.e("PlayerAction", "like failed", it)
-                    toast(it.message ?: context.getString(R.string.dialog_action_failed))
+            if (tripleActionTriggered) return@setOnClickListener
+            performLike()
+        }
+        binding.buttonLike.setOnLongClickListener {
+            if (!checkLogin()) return@setOnLongClickListener true
+            tripleActionTriggered = false
+            tripleStartRunnable.run()
+            true
+        }
+        binding.buttonLike.setOnTouchListener { _, event ->
+            if (event.action == android.view.MotionEvent.ACTION_UP || event.action == android.view.MotionEvent.ACTION_CANCEL) {
+                if (binding.viewTripleProgress.visibility == View.VISIBLE && !tripleActionTriggered) {
+                    binding.viewTripleProgress.cancel()
                 }
             }
+            false
+        }
+        binding.buttonLike.setOnKeyListener { v, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    // 同一 KeyEvent 会被系统在长按超时(400ms)时经 dispatchKeyLongPress 二次派发，
+                    // eventTime 相同即跳过，否则 500ms 计时被重置成 900ms 致长按看似无效
+                    if (event.eventTime != tripleKeyDownEventTime) {
+                        tripleKeyDownEventTime = event.eventTime
+                        tripleLikeKeyDownAllowed = checkLogin()
+                        if (tripleLikeKeyDownAllowed) {
+                            tripleActionTriggered = false
+                            v.removeCallbacks(tripleStartRunnable)
+                            v.postDelayed(tripleStartRunnable, 500)
+                        }
+                    }
+                } else if (event.action == KeyEvent.ACTION_UP) {
+                    v.removeCallbacks(tripleStartRunnable)
+                    val wasLongPress = binding.viewTripleProgress.visibility == View.VISIBLE
+                    if (wasLongPress) {
+                        binding.viewTripleProgress.cancel()
+                    }
+                    if (tripleLikeKeyDownAllowed && !tripleActionTriggered && !wasLongPress) {
+                        performLike()
+                    }
+                }
+                true
+            } else false
         }
 
         binding.buttonCoin.setOnClickListener {
@@ -181,29 +220,7 @@ class PlayerActionDialog(
         }
 
         binding.buttonTriple.setOnClickListener {
-            if (!checkLogin()) return@setOnClickListener
-            scope.launch {
-                runCatching {
-                    videoRepository.tripleAction(aid, safeBvid ?: bvid)
-                }.onSuccess { response ->
-                    if (response.isSuccess) {
-                        isLiked = true
-                        isCoined = true
-                        isFavorited = true
-                        renderState()
-                        if (response.data?.isRisk == true) {
-                            AppToast.show(context, R.string.dialog_triple_success_risk_marked, Toast.LENGTH_LONG)
-                        } else {
-                            toast(context.getString(R.string.triple_action))
-                        }
-                    } else {
-                        handleActionError(response.code, response.message)
-                    }
-                }.onFailure {
-                    AppLog.e("PlayerActionDialog", "tripleAction failed", it)
-                    toast(it.message ?: context.getString(R.string.dialog_action_failed))
-                }
-            }
+            performTripleAction()
         }
 
         binding.buttonWatchLater.setOnClickListener {
@@ -230,6 +247,53 @@ class PlayerActionDialog(
                     AppLog.e("PlayerAction", "watchLater failed", it)
                     toast(it.message ?: context.getString(R.string.dialog_action_failed))
                 }
+            }
+        }
+    }
+
+    private fun performLike() {
+        if (!checkLogin()) return
+        scope.launch {
+            runCatching {
+                videoRepository.like(aid, safeBvid, if (isLiked) 2 else 1)
+            }.onSuccess { response ->
+                if (response.isSuccess) {
+                    isLiked = !isLiked
+                    renderState()
+                    AppToast.show(context,if (isLiked) context.getString(R.string.liked_) else context.getString(R.string.like))
+                } else {
+                    AppLog.w("PlayerAction", "like failed: code=${response.code}, message=${response.message}")
+                    handleActionError(response.code, response.message)
+                }
+            }.onFailure {
+                AppLog.e("PlayerAction", "like failed", it)
+                toast(it.message ?: context.getString(R.string.dialog_action_failed))
+            }
+        }
+    }
+
+    private fun performTripleAction() {
+        if (!checkLogin()) return
+        scope.launch {
+            runCatching {
+                videoRepository.tripleAction(aid, safeBvid ?: bvid)
+            }.onSuccess { response ->
+                if (response.isSuccess) {
+                    isLiked = true
+                    isCoined = true
+                    isFavorited = true
+                    renderState()
+                    if (response.data?.isRisk == true) {
+                        AppToast.show(context, R.string.dialog_triple_success_risk_marked, Toast.LENGTH_LONG)
+                    } else {
+                        toast(context.getString(R.string.triple_action))
+                    }
+                } else {
+                    handleActionError(response.code, response.message)
+                }
+            }.onFailure {
+                AppLog.e("PlayerActionDialog", "tripleAction failed", it)
+                toast(it.message ?: context.getString(R.string.dialog_action_failed))
             }
         }
     }
@@ -460,6 +524,10 @@ class PlayerActionDialog(
 
     override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER) {
+            if (binding.buttonLike.isFocused) {
+                // 长按三连由 buttonLike 的 OnKeyListener 启动（issue#171），这里只吞掉系统默认长按行为
+                return true
+            }
             if (binding.buttonCoin.isFocused) {
                 if (!checkLogin()) {
                     return true

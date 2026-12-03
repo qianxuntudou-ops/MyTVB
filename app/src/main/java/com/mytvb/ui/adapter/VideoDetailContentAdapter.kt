@@ -266,6 +266,7 @@ internal class VideoDetailContentAdapter(
         private var boundStat: com.mytvb.model.video.Stat? = null
 
         private var tripleActionTriggered = false
+        private var tripleKeyDownEventTime = 0L
         private val tripleStartRunnable = Runnable {
             binding.viewTripleProgress.onComplete = {
                 tripleActionTriggered = true
@@ -346,10 +347,15 @@ internal class VideoDetailContentAdapter(
                 if (handleBackFocusKey(keyCode, event)) {
                     true
                 } else if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || keyCode == android.view.KeyEvent.KEYCODE_ENTER) {
-                    if (event.action == android.view.KeyEvent.ACTION_DOWN) {
-                        tripleActionTriggered = false
-                        v.removeCallbacks(tripleStartRunnable)
-                        v.postDelayed(tripleStartRunnable, 500)
+                    if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        // 同一 KeyEvent 会被系统在长按超时(400ms)时经 dispatchKeyLongPress 二次派发，
+                        // eventTime 相同即跳过，否则 500ms 计时被重置成 900ms 致长按看似无效
+                        if (event.eventTime != tripleKeyDownEventTime) {
+                            tripleKeyDownEventTime = event.eventTime
+                            tripleActionTriggered = false
+                            v.removeCallbacks(tripleStartRunnable)
+                            v.postDelayed(tripleStartRunnable, 500)
+                        }
                     } else if (event.action == android.view.KeyEvent.ACTION_UP) {
                         v.removeCallbacks(tripleStartRunnable)
                         val wasLongPress = binding.viewTripleProgress.visibility == View.VISIBLE

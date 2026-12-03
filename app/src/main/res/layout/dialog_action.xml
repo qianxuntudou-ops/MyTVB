@@ -8,11 +8,14 @@
     android:focusable="true"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
-    <androidx.appcompat.widget.LinearLayoutCompat
-        android:gravity="center"
-        android:orientation="horizontal"
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content">
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
         <androidx.appcompat.widget.LinearLayoutCompat
             android:gravity="center"
             android:orientation="vertical"
@@ -129,7 +132,16 @@
                 android:layout_marginTop="@dimen/px15"
                 android:text="@string/collection"/>
         </androidx.appcompat.widget.LinearLayoutCompat>
-    </androidx.appcompat.widget.LinearLayoutCompat>
+        </androidx.appcompat.widget.LinearLayoutCompat>
+        <!-- 长按点赞一键三连的三圈进度：覆盖点赞→收藏段均分套三图标，默认隐藏（issue#171） -->
+        <com.mytvb.ui.widget.TripleActionProgressView
+            android:id="@+id/view_triple_progress"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/px80"
+            android:layout_marginStart="@dimen/px250"
+            android:layout_marginTop="@dimen/px10"
+            android:visibility="gone"/>
+    </FrameLayout>
     <androidx.appcompat.widget.AppCompatTextView
         android:textSize="@dimen/px27"
         android:textStyle="bold"
