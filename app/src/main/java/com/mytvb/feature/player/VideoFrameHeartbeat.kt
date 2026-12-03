@@ -1,9 +1,8 @@
-@file:OptIn(UnstableApi::class)
-
 package com.mytvb.feature.player
 
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.mytvb.core.common.log.AppLog
@@ -23,6 +22,7 @@ import com.mytvb.core.common.log.AppLog
  * 定时轮询 [ExoPlayer.getVideoDecoderCounters] 而不是依赖事件回调：解码器完全不出帧时
  * 不会再有任何帧事件，靠回调拿不到"没动"这个事实。
  */
+@OptIn(UnstableApi::class)
 internal class VideoFrameHeartbeat(
     private val intervalMs: Long = DEFAULT_INTERVAL_MS
 ) {

@@ -137,7 +137,8 @@ class TabBarView @JvmOverloads constructor(
                     if (previousFocused == null) return@setOnFocusChangeListener
                     if (!FocusAutoSwitch.enabled()) return@setOnFocusChangeListener
                     // 全屏直播入口路过不自动触发（issue#161：容易误开，保留按确认键）
-                    if (button === buttonCctvLive) return@setOnFocusChangeListener
+                    // 广播页进入即自动续播出声，同样只认确认键
+                    if (button === buttonCctvLive || button === buttonRadio) return@setOnFocusChangeListener
                     if (index == currentSelectedIndex) return@setOnFocusChangeListener
                     scheduleAutoSwitch(index)
                 } else {

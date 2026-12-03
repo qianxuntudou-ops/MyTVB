@@ -239,6 +239,7 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
             onNavigateUp = { true },
             onEdgeLeft = ::focusSidebar,
             onEdgeRight = { true },
+            autoSwitchOnFocus = true,
         )
     }
 
