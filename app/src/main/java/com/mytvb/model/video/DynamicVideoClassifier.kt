@@ -12,12 +12,17 @@ package com.mytvb.model.video
  */
 object DynamicVideoClassifier {
 
-    /** 角标文案（与 B 站 官方「动态视频」叫法一致）。 */
+    /** 角标文案（与 B 站官方「动态视频」叫法一致）。 */
     const val BADGE_TEXT_DYNAMIC_VIDEO = "动态视频"
+
+    /** 网页版 v1 动态流原生下发 archive.badge.text="动态视频"，映射后直接判真。 */
+    fun isDynamicVideo(video: VideoModel): Boolean =
+        video.dynamicBadgeText == BADGE_TEXT_DYNAMIC_VIDEO
 
     /**
      * 标记动态视频：把 [videos] 中 bvid 不在 [archiveBvids]（该 UP 投稿列表）的条目
-     * 打上「动态视频」角标文案，其余置空。
+     * 打上「动态视频」角标文案，其余置空。充电专属视频（如不在投稿列表的充电直播回放）
+     * 不参与差集误判，保留其自身充电专属标识。
      *
      * [archiveBvids] 为空表示投稿列表没取到（接口失败/无投稿），此时**一律不判定**
      * 动态视频——宁可少标也不能把投稿视频误标成动态视频。
@@ -25,7 +30,9 @@ object DynamicVideoClassifier {
     fun markDynamicVideos(videos: List<VideoModel>, archiveBvids: Set<String>): List<VideoModel> {
         if (archiveBvids.isEmpty()) return videos.map { it.withDynamicBadge("") }
         return videos.map { video ->
-            val isDynamicVideo = video.bvid.isNotBlank() && video.bvid !in archiveBvids
+            val isDynamicVideo = !video.isChargingExclusive &&
+                video.bvid.isNotBlank() &&
+                video.bvid !in archiveBvids
             video.withDynamicBadge(if (isDynamicVideo) BADGE_TEXT_DYNAMIC_VIDEO else "")
         }
     }
@@ -34,7 +41,7 @@ object DynamicVideoClassifier {
     fun filterDynamicVideos(videos: List<VideoModel>, archiveBvids: Set<String>): List<VideoModel> {
         if (archiveBvids.isEmpty()) return emptyList()
         return videos
-            .filter { it.bvid.isNotBlank() && it.bvid !in archiveBvids }
+            .filter { !it.isChargingExclusive && it.bvid.isNotBlank() && it.bvid !in archiveBvids }
             .map { it.withDynamicBadge(BADGE_TEXT_DYNAMIC_VIDEO) }
     }
 

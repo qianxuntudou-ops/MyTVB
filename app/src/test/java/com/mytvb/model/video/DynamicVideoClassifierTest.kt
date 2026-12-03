@@ -69,4 +69,23 @@ class DynamicVideoClassifierTest {
         assertEquals("", result[0].dynamicBadgeText)
         assertEquals(DynamicVideoClassifier.BADGE_TEXT_DYNAMIC_VIDEO, result[1].dynamicBadgeText)
     }
+
+    @Test
+    fun `充电专属视频不被差集误判为动态视频`() {
+        val chargingReplay = VideoModel(
+            aid = 2L,
+            bvid = "BV1FikqzaED8",
+            title = "充电直播回放",
+            isUpowerExclusive = true
+        )
+        val marked = DynamicVideoClassifier.markDynamicVideos(listOf(chargingReplay), setOf("BV1normal"))
+        assertEquals("", marked[0].dynamicBadgeText)
+        assertTrue(DynamicVideoClassifier.filterDynamicVideos(listOf(chargingReplay), setOf("BV1normal")).isEmpty())
+    }
+
+    @Test
+    fun `原生动态视频角标直接判真`() {
+        assertTrue(DynamicVideoClassifier.isDynamicVideo(video("BV1dyn", DynamicVideoClassifier.BADGE_TEXT_DYNAMIC_VIDEO)))
+        assertEquals(false, DynamicVideoClassifier.isDynamicVideo(video("BV1normal", "")))
+    }
 }

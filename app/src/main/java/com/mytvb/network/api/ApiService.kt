@@ -26,8 +26,7 @@ import com.mytvb.model.video.HistoryListResponse
 import com.mytvb.model.video.LaterWatchWrapper
 import com.mytvb.model.video.RegionVideoListWrapper
 import com.mytvb.model.video.UserDynamicResponse
-import com.mytvb.model.video.AllDynamicResponse
-import com.mytvb.model.video.UpDynamicFeedResponse
+import com.mytvb.model.video.DynamicFeedResponse
 import com.mytvb.model.video.GetVideoByChannelWrapper
 import com.mytvb.model.player.OnlineTotalModel
 import com.mytvb.model.player.PgcV2Result
@@ -142,20 +141,23 @@ interface ApiService {
         @Query("web_location") webLocation: String = "333.999"
     ): BaseResponse<SeasonArchivesResponse>
 
-    @GET("x/polymer/web-dynamic/desktop/v1/feed/video")
+    /** 全部关注动态（网页版 v1，带 listOnlyfans 特性才能下发充电专属视频；登录态 Cookie 鉴权）。 */
+    @GET("x/polymer/web-dynamic/v1/feed/all")
     suspend fun getAllDynamic(
-        @Query("page") page: Int,
-        @Query("offset") offset: Long? = null
-    ): BaseResponse<AllDynamicResponse>
+        @Query("type") type: String = "video",
+        @Query("timezone_offset") timezoneOffset: Int = -480,
+        @Query("platform") platform: String = "web",
+        @Query("features") features: String = DYNAMIC_V1_ALL_FEATURES,
+        @Query("web_location") webLocation: String = "333.1365",
+        @Query("page") page: Int = 1,
+        @Query("offset") offset: String? = null
+    ): BaseResponse<DynamicFeedResponse>
 
-    /** 单 UP 动态流（issue#151）：含投稿视频+动态视频（同为 DYNAMIC_TYPE_AV），
-     *  免 WBI 签名；翻页 page+offset 游标，返回 polymer 嵌套结构由映射层转 VideoModel */
-    @GET("x/polymer/web-dynamic/desktop/v1/feed/space")
+    /** 单 UP 动态流（网页版 v1，经 WBI + dm_img 签名并带 listOnlyfans 特性，含投稿/充电专属/动态视频）。 */
+    @GET("x/polymer/web-dynamic/v1/feed/space")
     suspend fun getUpDynamicFeed(
-        @Query("host_mid") hostMid: Long,
-        @Query("page") page: Int,
-        @Query("offset") offset: Long? = null
-    ): BaseResponse<UpDynamicFeedResponse>
+        @QueryMap params: Map<String, String>
+    ): BaseResponse<DynamicFeedResponse>
 
     @GET("x/space/wbi/acc/info")
     suspend fun getUserSpace(@QueryMap params: Map<String, String>): BaseResponse<UserSpaceInfo>
@@ -687,4 +689,14 @@ interface ApiService {
     @FormUrlEncoded
     @POST("https://passport.bilibili.com/x/passport-tv-login/qrcode/poll")
     suspend fun pollTvQrCode(@FieldMap params: Map<String, String>): BaseResponse<TvPollData>
+
+    companion object {
+        /** 网页版 v1 全部动态 features（含 listOnlyfans + onlyfansAssetsV2 才能下发充电专属视频）。 */
+        const val DYNAMIC_V1_ALL_FEATURES =
+            "itemOpusStyle,listOnlyfans,opusBigCover,onlyfansVote,decorationCard,onlyfansAssetsV2,forwardListHidden,ugcDelete"
+
+        /** 网页版 v1 单 UP 空间动态 features（含 listOnlyfans + onlyfansAssetsV2）。 */
+        const val DYNAMIC_V1_SPACE_FEATURES =
+            "itemOpusStyle,listOnlyfans,opusBigCover,onlyfansVote,forwardListHidden,decorationCard,commentsNewVersion,onlyfansAssetsV2,ugcDelete,onlyfansQaCard"
+    }
 }

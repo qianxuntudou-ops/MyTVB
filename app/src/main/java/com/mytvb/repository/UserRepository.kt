@@ -11,9 +11,9 @@ import com.mytvb.model.user.GetFollowUserWrapper
 import com.mytvb.model.video.HistoryListResponse
 import com.mytvb.model.video.HistoryVideoModel
 import com.mytvb.model.video.LaterWatchWrapper
+import com.mytvb.core.common.coroutine.catchingRequest
 import com.mytvb.model.video.UserDynamicResponse
-import com.mytvb.model.video.AllDynamicResponse
-import com.mytvb.model.video.UpDynamicFeedResponse
+import com.mytvb.model.video.DynamicFeedResponse
 import com.mytvb.model.series.SeasonArchivesResponse
 import com.mytvb.model.series.SeasonsSeriesBundle
 import com.mytvb.model.series.SeasonsSeriesItem
@@ -290,65 +290,43 @@ class UserRepository(
             }
         }
 
+    /** 全部关注动态（网页版 v1/feed/all，type=video + listOnlyfans，含普通/充电专属/合作/动态视频）。 */
     suspend fun getAllDynamic(
         page: Int,
-        offset: Long? = null
-    ): Result<BaseResponse<AllDynamicResponse>> =
-        runCatching {
+        offset: String? = null
+    ): Result<BaseResponse<DynamicFeedResponse>> =
+        catchingRequest {
             sessionGateway.syncAuthState(
-                apiService.getAllDynamic(page, offset),
+                apiService.getAllDynamic(
+                    page = page,
+                    offset = offset?.takeIf { it.isNotBlank() }
+                ),
                 source = "getAllDynamic"
             )
         }
 
-    /** 单 UP 动态流（issue#151）：投稿视频+动态视频混合时间线，替代仅投稿列表的 arc/list。 */
+    /**
+     * 单 UP 动态流（网页版 v1/feed/space，issue#151/#172）：
+     * 带 listOnlyfans 特性（下发充电专属视频）并通过 WBI + dm_img 签名（防未登录匿名空响应 / -352）。
+     */
     suspend fun getUpDynamicFeed(
         hostMid: Long,
-        page: Int,
-        offset: Long? = null
-    ): Result<BaseResponse<UpDynamicFeedResponse>> =
-        runCatching {
-            sessionGateway.syncAuthState(
-                apiService.getUpDynamicFeed(hostMid, page, offset),
-                source = "getUpDynamicFeed"
-            )
-        }
-
-    /**
-     * UP 投稿列表的 bvid 集合，用于识别动态视频（issue#151）。
-     *
-     * 识别动态视频的唯一可靠判据：动态视频按 B 站规则不进空间投稿栏，所以「出现在
-     * 动态流但不在投稿列表」的稿件即动态视频。动态流条目的 badge 文案（实测动态视频
-     * 也标「投稿视频」）、pub_text、条目结构都与普通投稿完全一致，无法从条目本身区分；
-     * view 接口的 is_story 虽准但需逐条请求，代价过高。
-     *
-     * 按 pubdate 倒序翻页，翻到最老一条早于 [minPubdate] 即停（动态流翻到的条目都
-     * 比它新，集合已覆盖），最多 [maxPages] 页防长列表拉爆。
-     */
-    suspend fun getUpArchiveBvids(
-        mid: Long,
-        minPubdate: Long = 0L,
-        maxPages: Int = ARCHIVE_SCAN_MAX_PAGES
-    ): Result<Set<String>> =
-        runCatching {
-            val bvids = linkedSetOf<String>()
-            var page = 1
-            while (page <= maxPages) {
-                val response = sessionGateway.syncAuthState(
-                    apiService.getUserDynamic(mid, page, ARCHIVE_SCAN_PAGE_SIZE),
-                    source = "getUpArchiveBvids"
-                )
-                val pageData = response.data ?: break
-                val archives = pageData.archives
-                if (archives.isEmpty()) break
-                archives.mapNotNullTo(bvids) { it.bvid.takeIf(String::isNotBlank) }
-                val oldest = archives.minOfOrNull { it.pubDate } ?: 0L
-                // 已覆盖到比调用方要求更老的时间点，无需再翻
-                if (minPubdate > 0L && oldest in 1 until minPubdate) break
-                if (!pageData.hasMore) break
-                page++
+        offset: String? = null
+    ): Result<BaseResponse<DynamicFeedResponse>> =
+        catchingRequest {
+            val params = buildMap {
+                put("host_mid", hostMid.toString())
+                put("features", ApiService.DYNAMIC_V1_SPACE_FEATURES)
+                put("platform", "web")
+                put("web_location", "333.1387")
+                offset?.takeIf { it.isNotBlank() }?.let { put("offset", it) }
             }
-            bvids
+            doWbiRequest(params, "getUpDynamicFeed") { signedParams ->
+                sessionGateway.syncAuthState(
+                    apiService.getUpDynamicFeed(signedParams),
+                    source = "getUpDynamicFeed"
+                )
+            }
         }
 
 
@@ -650,10 +628,4 @@ private const val SEASONS_SERIES_RETRY_ATTEMPTS = 3
 
 /** 合集/系列单页请求重试退避基数（ms）：500ms、1000ms 两档，给风控窗口降温。 */
 private const val SEASONS_SERIES_RETRY_BACKOFF_MS = 500L
-
-/** 投稿列表扫描（识别动态视频用）单页条数，取接口常用上限。 */
-private const val ARCHIVE_SCAN_PAGE_SIZE = 50
-
-/** 投稿列表扫描页数上限（4 页 × 50 条 = 200 条，覆盖动态流首屏数月的投稿量）。 */
-private const val ARCHIVE_SCAN_MAX_PAGES = 4
 

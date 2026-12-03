@@ -276,14 +276,12 @@ class DynamicVideoAdapter(
                 danmakuText = NumberUtils.formatCount(views.root.context, item.danmakuCount),
                 showDanmakuCount = true,
                 durationText = NumberUtils.formatDuration(item.durationValue.coerceAtLeast(0L)),
-                // 单UP动态流角标（issue#151）：「动态视频」右上粉标（badge.text 只对
-                // 动态视频下发；普通投稿动态为空串不显标）。ViewHolder 复用必须每次
-                // 显式传值清旧态，防角标跨卡片残留
+                // 网页版 v1 动态流角标（issue#151/#172）：「动态视频」右上粉标由接口 badge.text
+                // 原生下发（普通投稿为空串不显标）。ViewHolder 复用必须每次显式传值清旧态
                 typeBadgeText = item.dynamicBadgeText,
                 showChargeBadge = item.isChargingExclusive,
                 showInteractionBadge = false,
-                // 联合投稿「合作」胶囊（issue#157）：关注动态（desktop feed/video）原生下发
-                // is_cooperation；单 UP 动态流没有该字段，恒 false 不显标
+                // 联合投稿「合作」胶囊（issue#157）：网页版 v1 全部/单 UP 动态均原生下发合作标识
                 showCoopBadge = item.isUnionVideo
             )
         }

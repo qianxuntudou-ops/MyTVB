@@ -17,6 +17,10 @@ internal fun resolvePageHeaders(url: HttpUrl): PageHeaders {
             "https://live.bilibili.com/" + (url.queryParameter("room_id") ?: url.queryParameter("id")).orEmpty()
         path.contains("/web-space/") || path.contains("/x/space/") ->
             "https://space.bilibili.com/" + (url.queryParameter("mid") ?: url.queryParameter("vmid")).orEmpty()
+        path.contains("/x/polymer/web-dynamic/v1/feed/space") -> {
+            val hostMid = url.queryParameter("host_mid").orEmpty()
+            if (hostMid.isNotBlank()) "https://space.bilibili.com/$hostMid/dynamic" else "https://space.bilibili.com/"
+        }
         path.contains("/x/polymer/web-dynamic/") || path.contains("/x/dynamic/") ->
             "https://t.bilibili.com/"
         path.contains("/x/v3/fav/") -> url.queryParameter("media_id")?.let {

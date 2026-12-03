@@ -73,11 +73,8 @@ class UserSpaceFragment : BaseFragment<FragmentUserSpaceBinding>(), com.mytvb.ui
         // 客户端拉全排序（合集/系列最多播放）的翻页上限
         private const val MAX_SEARCH_PAGES = 10
 
-        // 动态视频 tab 单次加载最多翻的原始动态页数（issue#151，feed/space 一页 12 条）
+        // 动态视频 tab 单次加载最多翻的原始动态页数（issue#151，v1/feed/space 一页 12 条）
         private const val MAX_RAW_PAGES_PER_FETCH = 4
-
-        /** 投稿列表 bvid 集合（动态视频比对基准）的内存缓存时长。 */
-        private const val ARCHIVE_BVIDS_TTL_MS = 10 * 60 * 1000L
 
         // B 站把直播回放投稿归为 UP 主名下自动生成的系列，名字模板"{UP名}的直播回放"
         private const val LIVE_REPLAY_SERIES_KEYWORD = "直播回放"
@@ -136,13 +133,11 @@ class UserSpaceFragment : BaseFragment<FragmentUserSpaceBinding>(), com.mytvb.ui
         var loadedFirstPage: Boolean = false
         // 投稿 tab「最早发布」倒翻模式缓存的总投稿数
         var totalCount: Int = 0
-        // 动态视频 tab（issue#151）的 feed/space 翻页游标：接口只认 offset，page 不参与
-        var dynamicOffset: Long? = null
+        // 动态视频 tab（issue#151/#172）的 v1/feed/space 翻页游标（数字字符串；空串即到头）
+        var dynamicOffset: String? = null
     }
 
     private val tabStates = mutableListOf<TabState>()
-    // 动态视频比对基准：mid → (缓存时刻, 投稿列表 bvid 集合)，见 resolveArchiveBvids
-    private var archiveBvidsCache: Pair<Long, Set<String>>? = null
     private val videoTabState: TabState get() = tabStates[0]
     private var currentIndex = 0
     private var order = OwnerListOrder.NEWEST
@@ -391,26 +386,6 @@ class UserSpaceFragment : BaseFragment<FragmentUserSpaceBinding>(), com.mytvb.ui
         maybeLoadActiveTabFirstPage()
     }
 
-    /**
-     * 取投稿列表 bvid 集合（动态视频比对基准）。按 mid + 10 分钟缓存；
-     * 拉取失败返回空集，分类器此时不标任何动态视频（宁可少标也不误标投稿）。
-     */
-    private suspend fun resolveArchiveBvids(feedVideos: List<VideoModel>): Set<String> {
-        if (mid <= 0L || feedVideos.isEmpty()) return emptySet()
-        val now = android.os.SystemClock.elapsedRealtime()
-        archiveBvidsCache?.let { (cachedAt, bvids) ->
-            if (now - cachedAt < ARCHIVE_BVIDS_TTL_MS && bvids.isNotEmpty()) return bvids
-        }
-        val oldestFeedPubdate = feedVideos.minOfOrNull { it.pubDate } ?: 0L
-        val bvids = userRepository.getUpArchiveBvids(mid, minPubdate = oldestFeedPubdate)
-            .getOrNull().orEmpty()
-        AppLog.d(TAG, "archiveBvids mid=$mid count=${bvids.size} minPubdate=$oldestFeedPubdate")
-        if (bvids.isNotEmpty()) {
-            archiveBvidsCache = now to bvids
-        }
-        return bvids
-    }
-
     /** 空 tab 提示：当前 tab 首屏加载完成且无内容时显示（加载中/失败/客户端排序拉全中/有内容都隐藏）。 */
     private fun updateEmptyState() {
         val state = activeState()
@@ -510,34 +485,33 @@ class UserSpaceFragment : BaseFragment<FragmentUserSpaceBinding>(), com.mytvb.ui
                 }
             }
             TabKind.DYNAMIC_VIDEO -> {
-                // 动态视频稀疏（动态流里图文/转发占绝大多数）：单次调用内连续翻原始页，
-                // 直到命中一批或吸收 MAX_RAW_PAGES_PER_FETCH 页；游标存 state.dynamicOffset
-                // 供触底续翻（feed/space 只认 offset，state.page 不参与请求）
-                var feedVideos: List<VideoModel> = emptyList()
+                // 动态视频稀疏（动态流里图文/转发/普通投稿占绝大多数）：单次调用内连续翻原始页，
+                // 直接按网页版 v1/feed/space 原生 badge.text="动态视频" 过滤（不再额外拉 arc/list，
+                // 也避免把不在投稿列表的充电专属直播回放误判为动态视频）。
+                var hits: List<VideoModel> = emptyList()
                 var hasMore = true
                 var rawPages = 0
                 while (rawPages < MAX_RAW_PAGES_PER_FETCH) {
                     val offset = state.dynamicOffset
-                    if (rawPages > 0 && (offset == null || offset <= 0L)) {
+                    if (rawPages > 0 && offset.isNullOrBlank()) {
                         // 游标缺失即到头：不带 offset 的请求会重复下发第一页
                         hasMore = false
                         break
                     }
-                    val data = userRepository.getUpDynamicFeed(mid, page = state.page, offset = offset)
+                    val data = userRepository.getUpDynamicFeed(mid, offset = offset)
                         .getOrThrow().data ?: break
                     rawPages++
-                    feedVideos = feedVideos + data.items.mapNotNull { it.toVideoModel() }
-                    hasMore = data.hasMore && data.offset > 0L
+                    val pageHits = data.items
+                        .mapNotNull { it.toVideoModel() }
+                        .filter { DynamicVideoClassifier.isDynamicVideo(it) }
+                    hits = hits + pageHits
+                    hasMore = data.hasMore && data.offset.isNotBlank()
                     if (hasMore) state.dynamicOffset = data.offset
-                    // 已凑出一批动态视频候选就停（判定要等投稿列表回来）
-                    if (feedVideos.isNotEmpty()) break
+                    if (hits.isNotEmpty() || !hasMore) break
                 }
-                // 动态视频判定：与投稿列表比对（条目自身 badge/pub_text/结构都不可区分）
-                val archiveBvids = resolveArchiveBvids(feedVideos)
-                val hits = DynamicVideoClassifier.filterDynamicVideos(feedVideos, archiveBvids)
                 AppLog.d(
                     TAG,
-                    "fetch dynamic-video rawPages=$rawPages feedVideos=${feedVideos.size} archive=${archiveBvids.size} hits=${hits.size} hasMore=$hasMore"
+                    "fetch dynamic-video rawPages=$rawPages hits=${hits.size} hasMore=$hasMore"
                 )
                 TabPage(hits, hasMore)
             }

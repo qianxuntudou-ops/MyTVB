@@ -37,124 +37,118 @@ data class UserDynamicPage(
     val pageSize: Int = 0
 )
 
-data class AllDynamicResponse(
+// ---------- 网页版 v1 动态流（x/polymer/web-dynamic/v1/feed/all & v1/feed/space） ----------
+// 2026-12-03：从旧版 desktop/v1 迁到网页版 v1（带 features=...,listOnlyfans,...）修复充电专属视频
+// 不显示（issue#172）。实测 v1 响应中 feed/all 与 feed/space 同构（modules 为对象而非数组），
+// 且 archive.badge.text 原生区分「投稿视频」「动态视频」「充电专属」「合作视频」，basic.is_only_fans
+// 与 module_author.pub_action 同步提供充电/联合投稿标识，不再需要额外拉投稿列表反推。
+
+data class DynamicFeedResponse(
     @SerializedName("items")
-    val items: List<VideoModel>? = null,
+    val items: List<DynamicFeedItem> = emptyList(),
     @SerializedName("has_more")
     val hasMore: Boolean = false,
+    /** 翻页游标（数字字符串；末页服务端可返回空串 ""，必须用 String 防反序列化崩溃）。 */
     @SerializedName("offset")
-    val offset: Long = 0
+    val offset: String = ""
 )
 
-// ---------- 单 UP 动态流（x/polymer/web-dynamic/desktop/v1/feed/space，issue#151） ----------
-// polymer 嵌套结构：视频类动态取 modules[].module_dynamic.dyn_archive。动态视频与
-// 投稿视频在动态体系中同为 DYNAMIC_TYPE_AV、都带可播放 bvid（投稿列表接口 arc/list
-// 不含动态视频，是报告人「动态视频不显示」的根因）；两者靠 badge.text 文案区分。
-
-data class UpDynamicFeedResponse(
-    @SerializedName("items")
-    val items: List<UpDynamicFeedItem> = emptyList(),
-    @SerializedName("has_more")
-    val hasMore: Boolean = false,
-    /** 翻页游标（数字字符串形态），与 feed/video 的 offset 同构；0=无更多或未下发 */
-    @SerializedName("offset")
-    val offset: Long = 0
-)
-
-data class UpDynamicFeedItem(
-    /** 动态类型（DYNAMIC_TYPE_AV=视频动态；DRAW/WORD/FORWARD 等不渲染），仅日志用 */
+data class DynamicFeedItem(
+    /** 动态类型（DYNAMIC_TYPE_AV=视频动态；DRAW/WORD/FORWARD 等无稿件由映射层过滤），仅日志用 */
     val type: String = "",
-    val modules: List<UpDynamicFeedModule> = emptyList()
+    val basic: DynamicFeedBasic? = null,
+    val modules: DynamicFeedModules? = null
 )
 
-data class UpDynamicFeedModule(
-    @SerializedName("module_type")
-    val moduleType: String = "",
-    @SerializedName("module_dynamic")
-    val moduleDynamic: UpDynamicModuleDynamic? = null,
+data class DynamicFeedBasic(
+    @SerializedName("is_only_fans")
+    val isOnlyFans: Boolean = false
+)
+
+data class DynamicFeedModules(
     @SerializedName("module_author")
-    val moduleAuthor: UpDynamicModuleAuthor? = null
+    val moduleAuthor: DynamicFeedAuthor? = null,
+    @SerializedName("module_dynamic")
+    val moduleDynamic: DynamicFeedModuleDynamic? = null
 )
 
-data class UpDynamicModuleDynamic(
-    /** desktop 端点的稿件信息键名（旧版 polymer 是 major.archive） */
-    @SerializedName("dyn_archive")
-    val dynArchive: UpDynamicArchive? = null,
-    /** 旧版 polymer / 其它动态类型（如 DYNAMIC_TYPE_COMMON_VERTICAL）的稿件挂载点 */
-    @SerializedName("major")
-    val major: UpDynamicMajor? = null
-)
-
-data class UpDynamicMajor(
-    @SerializedName("archive")
-    val archive: UpDynamicArchive? = null
-)
-
-data class UpDynamicModuleAuthor(
-    /** 发布时间戳（秒） */
-    @SerializedName("pub_ts")
-    val pubTs: Long = 0,
-    val user: UpDynamicFeedUser? = null
-)
-
-data class UpDynamicFeedUser(
+data class DynamicFeedAuthor(
     val mid: Long = 0,
     val name: String = "",
-    val face: String = ""
+    val face: String = "",
+    /** 发布时间戳（秒）；v1/feed/space 实测为字符串形态，v1/feed/all 可为数字，统一用 String 兼容 */
+    @SerializedName("pub_ts")
+    val pubTs: String = "",
+    @SerializedName("pub_action")
+    val pubAction: String = ""
 )
 
-data class UpDynamicArchive(
-    /** B 站下发为字符串形态的数字，Gson lenient 解析可直转 Long */
-    val aid: Long = 0,
+data class DynamicFeedModuleDynamic(
+    @SerializedName("major")
+    val major: DynamicFeedMajor? = null
+)
+
+data class DynamicFeedMajor(
+    @SerializedName("archive")
+    val archive: DynamicFeedArchive? = null
+)
+
+data class DynamicFeedArchive(
+    /** B 站下发为字符串形态的数字，用 String 接再转 Long 避免空串抛异常 */
+    val aid: String = "",
     val bvid: String = "",
     val title: String = "",
     val cover: String = "",
-    /** "00:46"/"01:02:03" 文本时长，映射层解析成秒（VideoModel.duration 无 JSON 键可用） */
+    /** "00:46"/"01:02:03" 文本时长，映射层解析成秒 */
     @SerializedName("duration_text")
     val durationText: String = "",
-    val badge: UpDynamicFeedBadge? = null,
+    val badge: DynamicFeedBadge? = null,
     /** 播放/弹幕数为「13.3万」格式化文本，映射层还原成近似数值（展示层再缩写回同形态） */
-    val stat: UpDynamicFeedStat? = null
+    val stat: DynamicFeedStat? = null
 )
 
-data class UpDynamicFeedBadge(
+data class DynamicFeedBadge(
     val text: String = ""
 )
 
-data class UpDynamicFeedStat(
+data class DynamicFeedStat(
     val play: String = "",
     val danmaku: String = ""
 )
 
+private const val BADGE_CHARGING_EXCLUSIVE = "充电专属"
+private const val BADGE_COOP_VIDEO = "合作视频"
+private const val PUB_ACTION_COOP = "与他人联合创作"
+
 /**
- * 视频类动态 → 卡片模型；非视频动态（图文/转发/文字）返回 null 由调用方过滤。
+ * 网页版 v1 视频类动态 → 卡片模型；非视频动态（图文/转发/文字/番剧）返回 null 由调用方过滤。
  *
- * 判据刻意不绑定 type 字面量：动态体系里视频动态可能下发 DYNAMIC_TYPE_AV，也可能是
- * 新版竖屏/通用视频类型（DYNAMIC_TYPE_COMMON_VERTICAL 等），只要 module_dynamic 里
- * 能取到稿件信息（dyn_archive 或 legacy major.archive）且有 bvid 即视为视频动态。
- * 这样动态视频改版换类型时页签不会整体变空。
- *
- * 注意本函数**不判断是否为动态视频**：2026-11-27 用真样本（UP「亿点点不一样」
- * BV171e76NE2E/BV1aza76HERk/BV1ffpY6nEZR）实测，动态视频条目的 badge.text 同样
- * 是「投稿视频」、pub_text 同样「投稿了视频」、条目结构与普通投稿完全一致，入口
- * 字段无任何区分标记。唯一可靠判据是「不在该 UP 投稿列表里」或 view 接口
- * is_story=true，故动态视频判定由调用方（[com.mytvb.model.video.DynamicVideoClassifier]）
- * 结合投稿列表集合完成。
+ * 判据不绑定 type 字面量：只要 modules.module_dynamic.major.archive 存在且带 bvid 即视为视频动态。
+ * 2026-12-03 真网样本实测（食贫道 BV1uQ1JzuERH / 真栗 BV1MZkvzzESB / 亿点点不一样 BV1ffpY6nEZR）：
+ * - 充电专属：basic.is_only_fans=true 且 archive.badge.text="充电专属"；
+ * - 联合投稿：archive.badge.text="合作视频" 且 module_author.pub_action="与他人联合创作"；
+ * - 动态视频：archive.badge.text="动态视频"（普通投稿为"投稿视频"）。
  */
-fun UpDynamicFeedItem.toVideoModel(): VideoModel? {
-    val dynamicModule = modules.firstOrNull { it.moduleDynamic != null }?.moduleDynamic ?: return null
-    val archive = dynamicModule.dynArchive ?: dynamicModule.major?.archive ?: return null
+fun DynamicFeedItem.toVideoModel(): VideoModel? {
+    val archive = modules?.moduleDynamic?.major?.archive ?: return null
     if (archive.bvid.isBlank()) return null
-    val author = modules.firstOrNull { it.moduleAuthor != null }?.moduleAuthor
-    val user = author?.user
+    val author = modules.moduleAuthor
+    val badgeText = archive.badge?.text.orEmpty().trim()
+    val isCharging = basic?.isOnlyFans == true || badgeText == BADGE_CHARGING_EXCLUSIVE
+    val isCoop = badgeText == BADGE_COOP_VIDEO || author?.pubAction == PUB_ACTION_COOP
+    val dynamicBadge = if (badgeText == DynamicVideoClassifier.BADGE_TEXT_DYNAMIC_VIDEO) {
+        DynamicVideoClassifier.BADGE_TEXT_DYNAMIC_VIDEO
+    } else {
+        ""
+    }
     return VideoModel(
-        aid = archive.aid,
+        aid = archive.aid.trim().toLongOrNull() ?: 0L,
         bvid = archive.bvid,
         title = archive.title,
         pic = archive.cover,
         duration = archive.durationText.parseDurationTextSeconds(),
-        pubDate = author?.pubTs ?: 0L,
-        owner = user?.let {
+        pubDate = author?.pubTs?.trim()?.toLongOrNull() ?: 0L,
+        owner = author?.takeIf { it.mid > 0L || it.name.isNotBlank() }?.let {
             Owner(mid = it.mid, name = it.name, face = it.face)
         },
         stat = archive.stat?.let {
@@ -162,7 +156,11 @@ fun UpDynamicFeedItem.toVideoModel(): VideoModel? {
                 view = it.play.parseFormattedCount(),
                 danmaku = it.danmaku.parseFormattedCount()
             )
-        }
+        },
+        dynamicBadgeText = dynamicBadge,
+        rights = if (isCoop) VideoRights(isCooperation = 1) else null,
+        isUpowerExclusive = isCharging,
+        elecArcBadge = if (isCharging) BADGE_CHARGING_EXCLUSIVE else ""
     )
 }
 

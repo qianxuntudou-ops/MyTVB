@@ -434,6 +434,9 @@ class VideoAdapter(
                 // 显示固定 "0" 会误导（与搜索页 showDanmakuCount = danmaku > 0 同款降级）
                 showDanmakuCount = video.danmakuCount > 0L,
                 durationText = durationText,
+                // 动态视频「动态视频」右上粉标（issue#151/#172）：UP 空间/弹窗动态视频页签与列表共用 VideoAdapter，
+                // 非动态视频为空串不显标，ViewHolder 复用每次显式覆盖防残留
+                typeBadgeText = video.dynamicBadgeText,
                 showChargeBadge = video.isChargingExclusive,
                 showInteractionBadge = video.isSteinsGate,
                 // 联合投稿「合作」胶囊（issue#157）：只有搜索/UP 空间投稿接口原生下发该字段
@@ -475,6 +478,7 @@ class VideoAdapter(
                 showPlayCount = false,
                 showDanmakuCount = false,
                 durationText = durationText,
+                typeBadgeText = "",
                 showChargeBadge = video.isChargingExclusive,
                 showInteractionBadge = video.isSteinsGate,
                 // 历史接口无合作标识；ViewHolder 跨历史/普通路径复用，必须显式清零防残留
