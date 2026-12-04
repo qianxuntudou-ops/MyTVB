@@ -2207,6 +2207,12 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         videoFrameHeartbeat.stop()
         cdnAdaptiveSchedulerHost?.stop()
         cdnAdaptiveSchedulerHost = null
+        // 归还池前先让 playerView 与播放器脱钩：destroy() 只摘 playerView 自己的
+        // componentListener，控制栏经 setPlayer 挂上的 componentListener 仍在——池化
+        // player 存活期间（45s 后才 release）会经 listeners → controlView.mContext
+        // 钉住已销毁的 Activity（真机 heap dump 实证）。setPlayer(null) 只移除
+        // listener、解绑 surface 并刷新空态 UI，不 release 池化实例，不影响复用。
+        playerView.setPlayer(null)
         playerView.destroy()
         playerView.stopDanmaku()
         // player 归还共享池前恢复空降静音的原音量，避免静音态串到下一个会话

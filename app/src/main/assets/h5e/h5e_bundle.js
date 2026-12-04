@@ -5486,21 +5486,32 @@ var H5E = (() => {
       }
     }
     H5EBridge2.beginSession = beginSession;
-    async function decryptSegment(b64) {
-      try {
-        if (!dec || !dec.sessionBegin)
-          return "err:no-session";
+  // 输入由 H5eNative.pullChunk 分块拉取、输出由 H5eNative.pushChunk 分块推送,
+  // 协议见 H5eWebViewDecryptor.kt;此处是手改的打包产物,重新打包时别丢
+  async function decryptSegment(id, totalLen) {
+    try {
+      if (!dec || !dec.sessionBegin) return "err:no-session";
+      const CHUNK = 49152;
+      const copy = new Uint8Array(totalLen);
+      let off = 0;
+      while (off < totalLen) {
+        const b64 = H5eNative.pullChunk(id, off, CHUNK);
+        if (typeof b64 !== "string" || b64.length === 0 || b64.startsWith("err:")) {
+          return "err:pull-failed";
+        }
         const bytes = b64ToBytes(b64);
-        const copy = new Uint8Array(bytes.length);
-        copy.set(bytes);
-        const ts = new MPEGTS(copy);
-        const out2 = dec.decryptTsBuffer(ts).dump();
-        return bytesToB64(out2);
-      } catch (e) {
-        return "err:" + (e && e.message || e);
+        copy.set(bytes, off);
+        off += bytes.length;
       }
-    }
-    H5EBridge2.decryptSegment = decryptSegment;
+      const ts = new MPEGTS(copy);
+      const out2 = dec.decryptTsBuffer(ts).dump();
+      for (let i2 = 0; i2 < out2.length; i2 += CHUNK) {
+        H5eNative.pushChunk(id, bytesToB64(out2.subarray(i2, i2 + CHUNK)));
+      }
+      return "ok";
+    } catch (e) { return "err:" + (e && e.message || e); }
+  }
+  H5EBridge2.decryptSegment = decryptSegment;
     async function endSession() {
       try {
         if (dec && dec.sessionBegin)

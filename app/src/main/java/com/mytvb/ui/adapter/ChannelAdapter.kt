@@ -70,7 +70,7 @@ class ChannelAdapter(
             holder.channelLogo.visibility = View.GONE
         } else {
             holder.channelLogo.visibility = View.VISIBLE
-            ImageLoader.load(holder.channelLogo, logoUrl, transparentPlaceholder, transparentPlaceholder, trimTransparent = true)
+            ImageLoader.load(holder.channelLogo, logoUrl, transparentPlaceholder, transparentPlaceholder, trimTransparent = true, decodeMaxSide = 320)
         }
         val isPlaying = item.url == currentPlayingUrl
         holder.playingMark.visibility = if (isPlaying) View.VISIBLE else View.GONE

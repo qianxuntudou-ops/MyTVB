@@ -222,7 +222,8 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
                 imageView = binding.imageAvatar,
                 url = url,
                 placeholder = R.drawable.ic_hongguo,
-                error = R.drawable.ic_hongguo
+                error = R.drawable.ic_hongguo,
+                decodeMaxSide = 200
             )
         } else {
             binding.imageAvatar.setBackgroundResource(R.drawable.bg_hongguo_avatar)

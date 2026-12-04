@@ -126,7 +126,8 @@ class CctvVodDetailDialog(
             imageView = binding.imageCover,
             url = album.coverUrl,
             placeholder = R.drawable.default_video,
-            error = R.drawable.default_video
+            error = R.drawable.default_video,
+            decodeMaxSide = 600
         )
         binding.recyclerView.layoutManager = GridLayoutManager(context, EPISODE_SPAN)
         binding.recyclerView.adapter = episodeAdapter

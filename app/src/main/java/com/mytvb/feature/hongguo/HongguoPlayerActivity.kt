@@ -102,6 +102,10 @@ class HongguoPlayerActivity : AppCompatActivity() {
     /** 本次 OK 键序列是否被路由接管（false = 焦点按钮自身 click，放行框架分发）。 */
     private var okKeyTaken = false
 
+    /** 主线程单一 Handler：postDelayed/removeCallbacks 必须与发送时同实例才能移除
+     * （MessageQueue.removeMessages 按 target==handler 匹配），每次临时 new 会导致
+     * remove 永远无效，退出后延时消息仍钉住 Activity 造成泄漏。 */
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var controlsVisible = false
     private var hideRunnable: Runnable = Runnable { onControlsHideTick() }
     /** 切集提示停留时长：换集不弹控制栏，左下角亮「剧名 · 第N集」。 */
@@ -114,7 +118,7 @@ class HongguoPlayerActivity : AppCompatActivity() {
         if (player?.isPlaying != true) return
         // 右侧面板打开期间控制栏不隐藏，关面板时 bumpControls 重排计时
         if (rightPanel?.isShowing == true) {
-            android.os.Handler(mainLooper).postDelayed(hideRunnable, 500L)
+            mainHandler.postDelayed(hideRunnable, 500L)
             return
         }
         hideControls()
@@ -1204,8 +1208,8 @@ class HongguoPlayerActivity : AppCompatActivity() {
 
     private fun bumpControls() {
         setControlsVisible(true)
-        android.os.Handler(mainLooper).removeCallbacks(hideRunnable)
-        android.os.Handler(mainLooper).postDelayed(hideRunnable, 4000)
+        mainHandler.removeCallbacks(hideRunnable)
+        mainHandler.postDelayed(hideRunnable, 4000)
     }
 
     /** 呼出控制栏并路由焦点：焦点已在进度条上不抢（B 站 LayoutManager.show 同款）。 */
@@ -1219,7 +1223,7 @@ class HongguoPlayerActivity : AppCompatActivity() {
     }
 
     private fun hideControls() {
-        android.os.Handler(mainLooper).removeCallbacks(hideRunnable)
+        mainHandler.removeCallbacks(hideRunnable)
         setControlsVisible(false)
     }
 
@@ -1460,7 +1464,7 @@ class HongguoPlayerActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         PlaybackService.stop(this)
-        backgroundTimeout?.let { android.os.Handler(mainLooper).removeCallbacks(it) }
+        backgroundTimeout?.let { mainHandler.removeCallbacks(it) }
         backgroundTimeout = null
         if (resumePlayOnStart) {
             resumePlayOnStart = false
@@ -1485,7 +1489,7 @@ class HongguoPlayerActivity : AppCompatActivity() {
                 finish()
             }
         }.also { backgroundTimeout = it }
-        android.os.Handler(mainLooper).postDelayed(timeout, 10 * 60 * 1000L)
+        mainHandler.postDelayed(timeout, 10 * 60 * 1000L)
     }
 
     override fun onDestroy() {
@@ -1493,14 +1497,14 @@ class HongguoPlayerActivity : AppCompatActivity() {
         // 重复 dismiss 安全（Dialog 未显示时为 no-op，dismiss 回调只清引用与回焦）。
         rightPanel?.dismiss()
         super.onDestroy()
-        backgroundTimeout?.let { android.os.Handler(mainLooper).removeCallbacks(it) }
+        backgroundTimeout?.let { mainHandler.removeCallbacks(it) }
         backgroundTimeout = null
         progressJob?.cancel()
         cancelPendingHoldStart()
         cancelHoldTick()
         cancelTapCommit()
         cancelExitSeekUi()
-        android.os.Handler(mainLooper).removeCallbacks(hideRunnable)
+        mainHandler.removeCallbacks(hideRunnable)
         thumbProvider?.release()
         PlaybackService.stop(this)
         PlaybackSessionCoordinator.detach(player)

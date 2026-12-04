@@ -96,7 +96,8 @@ class CctvVodAdapter(
                 imageView = views.imageView,
                 url = album.coverUrl,
                 placeholder = R.drawable.default_video,
-                error = R.drawable.default_video
+                error = R.drawable.default_video,
+                decodeMaxSide = 480
             )
         }
 

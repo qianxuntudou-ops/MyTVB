@@ -137,13 +137,16 @@ object ImageLoader {
         url: String?,
         placeholder: Int = 0,
         error: Int = 0,
-        priority: Priority = Priority.NORMAL
+        priority: Priority = Priority.NORMAL,
+        // 解码最长边上限（px），0 = 沿用 autoDecodeMaxSide 的 720 兜底；非 B 站图源无 CDN 尺寸档位，按显示尺寸传此参数降采样
+        decodeMaxSide: Int = 0
     ) {
         val optimizedUrl = buildOptimizedCommonImageUrl(url)
         val normalizedUrl = normalizeUrl(url)
         loadInto(imageView, optimizedUrl, placeholder, error,
             fallbackUrl = if (optimizedUrl != normalizedUrl) normalizedUrl else null,
-            priority = priority
+            priority = priority,
+            decodeMaxSide = decodeMaxSide
         )
     }
 
@@ -152,13 +155,16 @@ object ImageLoader {
         url: String?,
         placeholder: Drawable?,
         error: Drawable?,
-        trimTransparent: Boolean = false
+        trimTransparent: Boolean = false,
+        // 解码最长边上限（px），0 = 沿用 autoDecodeMaxSide 的 720 兜底；非 B 站图源无 CDN 尺寸档位，按显示尺寸传此参数降采样
+        decodeMaxSide: Int = 0
     ) {
         val optimizedUrl = buildOptimizedCommonImageUrl(url)
         val normalizedUrl = normalizeUrl(url)
         loadIntoDrawable(imageView, optimizedUrl, placeholder, error,
             fallbackUrl = if (optimizedUrl != normalizedUrl) normalizedUrl else null,
-            trimTransparent = trimTransparent
+            trimTransparent = trimTransparent,
+            decodeMaxSide = decodeMaxSide
         )
     }
 
@@ -374,6 +380,28 @@ object ImageLoader {
             errorRes = error,
             fallbackUrl = if (optimizedUrl != normalizedUrl) normalizedUrl else null,
             priority = priority
+        )
+    }
+
+    /** 电台台标等非 B 站源的小方图:显示尺寸约 176px,原图 600×600 / 400×400 全尺寸解码会把内存缓存占满,
+     *  这里解码最长边兜底 320(600→300、400→200)。台标多为带透明的 PNG,所以不用 RGB_565。 */
+    fun loadStationLogo(
+        imageView: ImageView,
+        url: String?,
+        placeholder: Int = 0,
+        error: Int = 0,
+        priority: Priority = Priority.NORMAL
+    ) {
+        val optimizedUrl = buildOptimizedCommonImageUrl(url)
+        val normalizedUrl = normalizeUrl(url)
+        loadInto(
+            imageView = imageView,
+            url = optimizedUrl,
+            placeholderRes = placeholder,
+            errorRes = error,
+            fallbackUrl = if (optimizedUrl != normalizedUrl) normalizedUrl else null,
+            priority = priority,
+            decodeMaxSide = 320
         )
     }
 
@@ -603,7 +631,10 @@ object ImageLoader {
         keepCurrentDrawable: Boolean = false,
         // RGB_565 只用于不透明封面（视频封面 / 系列竖封），省一半位图内存；
         // 头像、表情、弹幕、评论图等可能带透明的入口保持默认 ARGB_8888。
-        rgb565: Boolean = false
+        rgb565: Boolean = false,
+        // 解码最长边兜底：>0 时按 2 的幂降采样（如台标显示约 176px，原图 600×600 不必全尺寸解码）；
+        // 0 表示沿用 autoDecodeMaxSide 的结果。
+        decodeMaxSide: Int = 0
     ) {
         val ctx = imageView.context
         if (ctx is Activity && ctx.isDestroyed) return
@@ -677,7 +708,8 @@ object ImageLoader {
                     onError = onError,
                     deferUntilPreDraw = deferUntilPreDraw,
                     keepCurrentDrawable = keepCurrentDrawable,
-                    rgb565 = rgb565
+                    rgb565 = rgb565,
+                    decodeMaxSide = decodeMaxSide
                 )
             }
             return
@@ -698,7 +730,8 @@ object ImageLoader {
                     onError = onError,
                     deferUntilPreDraw = false,
                     keepCurrentDrawable = keepCurrentDrawable,
-                    rgb565 = rgb565
+                    rgb565 = rgb565,
+                    decodeMaxSide = decodeMaxSide
                 )
             }
             return
@@ -707,7 +740,7 @@ object ImageLoader {
         val startMs = SystemClock.elapsedRealtime()
         val job = scope.launch {
             try {
-                val request = loadImageData(url, priority, rgb565)
+                val request = loadImageData(url, priority, rgb565, decodeMaxSide)
                 val awaitStartMs = SystemClock.elapsedRealtime()
                 val data = request.deferred.await()
                 val awaitMs = SystemClock.elapsedRealtime() - awaitStartMs
@@ -736,7 +769,7 @@ object ImageLoader {
                         onSuccess?.invoke(bmp)
                     } else {
                         AppLog.w(TAG) { "cover decode null: elapsed=${SystemClock.elapsedRealtime() - startMs}ms queue=${data.queueMs}ms fetch=${fetchMs}ms decode=${decodeMs}ms priority=${data.priority} diskCache=${data.diskCacheHit} url=${url.takeLast(50)}" }
-                        handleLoadError(imageView, url, errorRes, fallbackUrl, circleCrop, cornerRadius, priority, onSuccess, onError, rgb565)
+                        handleLoadError(imageView, url, errorRes, fallbackUrl, circleCrop, cornerRadius, priority, onSuccess, onError, rgb565, decodeMaxSide)
                     }
                 }
             } catch (t: Throwable) {
@@ -745,7 +778,7 @@ object ImageLoader {
                 }
                 val elapsed = SystemClock.elapsedRealtime() - startMs
                 AppLog.w(TAG, "cover error: elapsed=${elapsed}ms url=${url.takeLast(50)}", t)
-                handleLoadError(imageView, url, errorRes, fallbackUrl, circleCrop, cornerRadius, priority, onSuccess, onError, rgb565)
+                handleLoadError(imageView, url, errorRes, fallbackUrl, circleCrop, cornerRadius, priority, onSuccess, onError, rgb565, decodeMaxSide)
             }
         }
         inFlight[imageView] = job
@@ -906,7 +939,9 @@ object ImageLoader {
         errorDrawable: Drawable?,
         fallbackUrl: String? = null,
         priority: Priority = Priority.NORMAL,
-        trimTransparent: Boolean = false
+        trimTransparent: Boolean = false,
+        // 解码最长边上限（px），0 = 沿用 autoDecodeMaxSide 的 720 兜底
+        decodeMaxSide: Int = 0
     ) {
         val ctx = imageView.context
         if (ctx is Activity && ctx.isDestroyed) return
@@ -941,14 +976,14 @@ object ImageLoader {
 
         if (!imageView.isAttachedToWindow) {
             deferLoadUntilAttached(imageView, url) {
-                loadIntoDrawable(imageView, url, placeholderDrawable, errorDrawable, fallbackUrl, priority, trimTransparent)
+                loadIntoDrawable(imageView, url, placeholderDrawable, errorDrawable, fallbackUrl, priority, trimTransparent, decodeMaxSide)
             }
             return
         }
 
         val job = scope.launch {
             try {
-                val data = loadImageData(url, priority).deferred.await()
+                val data = loadImageData(url, priority, decodeMaxSide = decodeMaxSide).deferred.await()
                 val bytes = data.bytes
                 if (data.isGif) {
                     if ((imageView.getTag(R.id.tag_image_loader_url) as? String) == url) {
@@ -967,7 +1002,7 @@ object ImageLoader {
                             imageView.setImageBitmap(bmp)
                         }
                     } else if (fallbackUrl != null) {
-                        loadIntoDrawable(imageView, fallbackUrl, placeholderDrawable, errorDrawable, priority = priority, trimTransparent = trimTransparent)
+                        loadIntoDrawable(imageView, fallbackUrl, placeholderDrawable, errorDrawable, priority = priority, trimTransparent = trimTransparent, decodeMaxSide = decodeMaxSide)
                     } else {
                         if ((imageView.getTag(R.id.tag_image_loader_url) as? String) == url) {
                             imageView.setImageDrawable(errorDrawable)
@@ -980,7 +1015,7 @@ object ImageLoader {
                 }
                 AppLog.w(TAG, "load failed url=${url.takeLast(50)}", t)
                 if (fallbackUrl != null) {
-                    loadIntoDrawable(imageView, fallbackUrl, placeholderDrawable, errorDrawable, priority = priority, trimTransparent = trimTransparent)
+                    loadIntoDrawable(imageView, fallbackUrl, placeholderDrawable, errorDrawable, priority = priority, trimTransparent = trimTransparent, decodeMaxSide = decodeMaxSide)
                 } else if ((imageView.getTag(R.id.tag_image_loader_url) as? String) == url) {
                     imageView.setImageDrawable(errorDrawable)
                 }
@@ -1033,7 +1068,8 @@ object ImageLoader {
         priority: Priority,
         onSuccess: ((Bitmap) -> Unit)?,
         onError: (() -> Unit)?,
-        rgb565: Boolean = false
+        rgb565: Boolean = false,
+        decodeMaxSide: Int = 0
     ) {
         if (fallbackUrl != null) {
             loadInto(imageView, fallbackUrl, errorRes, errorRes,
@@ -1042,7 +1078,8 @@ object ImageLoader {
                 priority = priority,
                 onSuccess = onSuccess,
                 onError = onError,
-                rgb565 = rgb565
+                rgb565 = rgb565,
+                decodeMaxSide = decodeMaxSide
             )
         } else {
             if ((imageView.getTag(R.id.tag_image_loader_url) as? String) == url) {
@@ -1144,9 +1181,9 @@ object ImageLoader {
         }
     }
 
-    private fun loadImageData(url: String, priority: Priority, rgb565: Boolean = false): ImageDataRequest {
-        // 去重 key 带上 rgb565：同 URL 不同解码配置不共享 in-flight 请求。
-        val requestKey = "${priority.name}:$url:rgb565=$rgb565"
+    private fun loadImageData(url: String, priority: Priority, rgb565: Boolean = false, decodeMaxSide: Int = 0): ImageDataRequest {
+        // 去重 key 带上 rgb565 / decodeMaxSide：同 URL 不同解码配置不共享 in-flight 请求。
+        val requestKey = "${priority.name}:$url:rgb565=$rgb565:maxSide=$decodeMaxSide"
         synchronized(imageDataInFlight) {
             imageDataInFlight[requestKey]?.takeIf { it.deferred.isActive }?.let {
                 return ImageDataRequest(it.deferred, priority = it.priority, reused = true)
@@ -1163,7 +1200,7 @@ object ImageLoader {
                 val bitmap = if (isGif) {
                     null
                 } else {
-                    decodeBitmap(bytes, url, rgb565, autoDecodeMaxSide(url))
+                    decodeBitmap(bytes, url, rgb565, if (decodeMaxSide > 0) decodeMaxSide else autoDecodeMaxSide(url))
                 }
                 ImageData(
                     bytes = bytes,

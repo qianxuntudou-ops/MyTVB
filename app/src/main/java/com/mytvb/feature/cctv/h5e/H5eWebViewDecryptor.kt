@@ -10,6 +10,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.mytvb.core.common.log.AppLog
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -27,11 +28,18 @@ import kotlin.coroutines.resume
  *
  * 因此 VOD 解密改走离屏 WebView：assets/h5e/h5e_bundle.js 内嵌官方 worker
  * （H5player.json 拉取已替换为 data:URI，无网络依赖），bridge 协议：
- *   H5EBridge.beginSession() -> "ok"
- *   H5EBridge.decryptSegment(b64) -> b64（"err:" 前缀表示失败）
- *   H5EBridge.endSession() -> "ok"
- * 大流量走 base64（2.5MB 分片实测 ~300-1000ms 含编解码，JS 引擎内解密亚秒级）。
- *
+ *   控制通道（小数据，Promise + onResult 回调）：
+ *     H5EBridge.beginSession() / endSession() -> "ok"
+ *   分片通道（2026-12-04 起，分块传输协议；evaluateJavascript 只传 id 和长度，
+ *   避免整片 base64 过桥——2.5MB 分片 base64 后 ~3.4MB 字符串，Java 堆每片
+ *   25-40MB 大对象垃圾）：
+ *     1. Java 建会话 segments[id]（input 引用加密分片），
+ *        调 H5EBridge.decryptSegment(id, totalLen)
+ *     2. JS 按 48KB 原始字节（base64 后 64KB）主动拉输入：
+ *        H5eNative.pullChunk(id, offset, 49152) -> b64（offset 越界返回空串=EOF）
+ *     3. JS 按 48KB 分块推输出：H5eNative.pushChunk(id, b64)
+ *     4. JS 推完返回 "ok"（失败 "err:..."），经 H5eNative.onResult(id, r)
+ *        唤醒等待线程，输出从会话的 ByteArrayOutputStream 收
  * 会话模型与上游 CLI 一致：一个视频一个 session，跨分片保持状态；
  * 换视频（新 guid/换集）调用 [endSession] 后下一次解密自动重建。
  * 直播仍走 native（CctvH5eDecryptor）——直播短会话 + 小 NAL native 一直正常。
@@ -49,6 +57,9 @@ object H5eWebViewDecryptor {
     private var sessionBegun = false
     private val requestIds = AtomicInteger(1)
     private val pending = ConcurrentHashMap<Int, (String) -> Unit>()
+
+    /** 分片传输会话（id -> 会话）：加密分片由 JS pullChunk 拉、解密结果由 JS pushChunk 推。 */
+    private val segments = ConcurrentHashMap<Int, SegmentSession>()
 
     /** 首次解密前调用（主线程之外也可）：确保 WebView 就绪 + session 建立。失败返回 false。 */
     @Synchronized
@@ -101,24 +112,31 @@ object H5eWebViewDecryptor {
     fun decryptVodSegment(context: Context, segment: ByteArray): ByteArray? {
         if (!ensureReady(context)) return null
         val id = requestIds.getAndIncrement()
-        val b64In = java.util.Base64.getEncoder().encodeToString(segment)
-        val js = "(function(){var id=$id;H5EBridge.decryptSegment(${
-            jsStringLiteral(b64In)
-        }).then(function(out){H5eNative.onResult(id,out)}).catch(function(e){H5eNative.onResult(id,'err:'+(e&&e.message||e))});})()"
-        val result = evaluateBlockingJs(id, js, SEGMENT_TIMEOUT_MS) ?: run {
-            pending.remove(id)
+        val session = SegmentSession(segment)
+        segments[id] = session
+        // evaluateJavascript 只传 id 和长度；加密分片由 JS pullChunk 分块拉，解密结果由 JS pushChunk 分块推
+        val js = "(function(){var id=$id;var len=${segment.size};H5EBridge.decryptSegment(id,len)" +
+            ".then(function(r){H5eNative.onResult(id,r)})" +
+            ".catch(function(e){H5eNative.onResult(id,'err:'+(e&&e.message||e))});})()"
+        val posted = mainHandler.post {
+            runCatching { webView?.evaluateJavascript(js, null) }
+                .onFailure {
+                    session.result = "err:${it.message}"
+                    session.latch.countDown()
+                }
+        }
+        if (!posted || !session.latch.await(SEGMENT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+            segments.remove(id)
+            AppLog.e(TAG, "decryptSegment 调度失败或超时(id=$id)")
             return null
         }
-        if (result.startsWith("err:")) {
-            AppLog.e(TAG, "decryptSegment 失败: ${result.take(200)}")
+        segments.remove(id)
+        val result = session.result
+        if (result != "ok") {
+            AppLog.e(TAG, "decryptSegment 失败: ${result?.take(200)}")
             return null
         }
-        return try {
-            java.util.Base64.getDecoder().decode(result)
-        } catch (t: Throwable) {
-            AppLog.e(TAG, "解密输出解码失败", t)
-            null
-        }
+        return session.output.toByteArray()
     }
 
     /** 换视频/退出播放时调用：结束会话（下一次解密自动重建 session）。 */
@@ -139,7 +157,7 @@ object H5eWebViewDecryptor {
      * 这个离屏 WebView 装着 3MB 的 h5e bundle 和一份 wasm 实例（线性内存 16MB 起），
      * 只调 `destroy()` 会留下页面上下文与 JS 侧 wasm 内存到 GC 前。补全清理顺序：
      * 停加载 → 切空白页让页面卸载 → 摘 JS 接口 → 清历史/缓存 → 剥子 View → destroy。
-     * 同时清 [pending]：里面是各调用线程的 latch 闭包，留着会吊住等待方。
+     * 同时清 [pending] 与 [segments]：里面是各调用线程的 latch，留着会吊住等待方。
      */
     @Synchronized
     fun release() {
@@ -148,6 +166,11 @@ object H5eWebViewDecryptor {
         webView = null
         initFailed = null
         pending.clear()
+        segments.values.forEach {
+            it.result = "err:released"
+            it.latch.countDown()
+        }
+        segments.clear()
         if (wv != null) mainHandler.post {
             runCatching { wv.stopLoading() }
             runCatching { wv.loadUrl("about:blank") }
@@ -177,6 +200,11 @@ object H5eWebViewDecryptor {
         AppLog.e(TAG, "离屏解密 WebView 渲染进程丢失，销毁待重建")
         pending.values.forEach { it("err:render process gone") }
         pending.clear()
+        segments.values.forEach {
+            it.result = "err:render process gone"
+            it.latch.countDown()
+        }
+        segments.clear()
         webView = null
         initFailed = null
         sessionBegun = false
@@ -280,42 +308,55 @@ object H5eWebViewDecryptor {
         return out
     }
 
-    private fun evaluateBlockingJs(id: Int, js: String, timeoutMs: Long): String? {
+    /**
+     * 单个分片的传输会话：[input] 引用加密分片（不拷贝），解密输出经 pushChunk
+     * 分块写入 [output]；[result] 为终态（"ok" 或 "err:..."），由 onResult 写入并唤醒等待线程。
+     */
+    private class SegmentSession(val input: ByteArray) {
+        val output = ByteArrayOutputStream(input.size)
         val latch = CountDownLatch(1)
-        var out: String? = null
-        pending[id] = { r -> out = r; latch.countDown() }
-        val posted = mainHandler.post {
-            runCatching { webView?.evaluateJavascript(js, null) }
-                .onFailure {
-                    out = "err:${it.message}"
-                    latch.countDown()
-                }
-        }
-        if (!posted || !latch.await(timeoutMs, TimeUnit.MILLISECONDS)) {
-            return null
-        }
-        return out
+
+        @Volatile
+        var result: String? = null
     }
 
-    private fun jsStringLiteral(s: String): String {
-        val sb = StringBuilder("\"")
-        for (c in s) {
-            when {
-                c == '"' -> sb.append("\\\"")
-                c == '\\' -> sb.append("\\\\")
-                c == '\n' -> sb.append("\\n")
-                c == '\r' -> sb.append("\\r")
-                c < ' ' -> sb.append(String.format("\\u%04x", c.code))
-                else -> sb.append(c)
-            }
-        }
-        return sb.append('"').toString()
-    }
-
+    /**
+     * JS -> Java 桥。JavascriptInterface 方法都运行在 JavaBridge 线程，同步执行、
+     * 不切主线程；分块协议见文件头注释（块 48KB 原始字节，base64 后 64KB）。
+     */
     private class Bridge {
+        /** 回调入口：分片会话终态（segments）优先，负 id 小调用通道（pending）兜底。 */
         @JavascriptInterface
         fun onResult(id: Int, result: String) {
-            pending.remove(id)?.invoke(result)
+            val session = segments.remove(id)
+            if (session != null) {
+                session.result = result
+                session.latch.countDown()
+            } else {
+                pending.remove(id)?.invoke(result)
+            }
+        }
+
+        /** JS 按 48KB 块拉加密分片：offset 越界返回空串（EOF），会话不存在返回 "err:no-session"。 */
+        @JavascriptInterface
+        fun pullChunk(id: Int, offset: Int, length: Int): String {
+            val session = segments[id] ?: return "err:no-session"
+            val input = session.input
+            if (offset < 0 || offset >= input.size) return ""
+            val len = minOf(length, input.size - offset)
+            return android.util.Base64.encodeToString(input, offset, len, android.util.Base64.NO_WRAP)
+        }
+
+        /** JS 按 48KB 块推解密输出：解码/写入失败置 "err:bad-chunk" 并唤醒，异常不抛回 WebView。 */
+        @JavascriptInterface
+        fun pushChunk(id: Int, b64: String) {
+            val session = segments[id] ?: return
+            runCatching {
+                session.output.write(java.util.Base64.getDecoder().decode(b64))
+            }.onFailure {
+                session.result = "err:bad-chunk"
+                session.latch.countDown()
+            }
         }
     }
 }

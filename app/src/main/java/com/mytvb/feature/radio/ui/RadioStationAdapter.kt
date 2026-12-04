@@ -199,7 +199,7 @@ class RadioStationAdapter(
             } else {
                 binding.ivStationLogo.scaleType = ImageView.ScaleType.CENTER_CROP
                 binding.ivStationLogo.clearColorFilter()
-                ImageLoader.load(
+                ImageLoader.loadStationLogo(
                     imageView = binding.ivStationLogo,
                     url = station.logo,
                     placeholder = R.drawable.ic_radio_station_placeholder,
