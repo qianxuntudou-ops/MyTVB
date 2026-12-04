@@ -89,6 +89,21 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
     private var jankMonitorToken: MainThreadJankMonitor.Token? = null
 
     /**
+     * TabBar 焦点追踪的全局焦点监听（initView 注册，onDestroy 移除）。
+     * 匿名写法会隐式捕获 Activity 且残留在 DecorView 的 TreeObserver 上：
+     * recreate 后旧 DecorView 仍被 InputMethodManager 引用，不移除会把已销毁的
+     * 旧实例永久钉在内存里，因此必须保存为字段以便成对移除。
+     */
+    private val globalFocusListener = ViewTreeObserver.OnGlobalFocusChangeListener { old, new ->
+        AppLog.d("FocusTrace") {
+            "globalFocusChange: old=${old?.javaClass?.simpleName}#${old?.id} " +
+                "new=${new?.javaClass?.simpleName}#${new?.id} " +
+                "inTabBar=${new?.let { isInsideTabBar(it) } ?: false}"
+        }
+        recoverFocusAfterTouchModeBlindRestore(old, new)
+    }
+
+    /**
      * 触屏点输入框以外区域收起系统输入法，且这次点击不派发（用户约定：
      * 键盘弹出时第一次点击专门用于收键盘，不触发任何功能——点热搜不搜索、
      * 点按钮不执行；键盘收着时点击一切照旧）。必须放在 dispatchTouchEvent：
@@ -344,8 +359,17 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
     override fun onDestroy() {
         MainThreadJankMonitor.detach(jankMonitorToken)
         jankMonitorToken = null
+        // NetworkCallback 持有指向 this 的回调 lambda：销毁时注销，否则旧实例会被
+        // ConnectivityManager 的全局 callback 列表钉住。recreate 时新实例的 start 先于
+        // 本 stop 执行，monitor 内部按 owner 校验，这里只会注销自己名下的注册。
+        NetworkRecoveryMonitor.stop(this)
         if (this::binding.isInitialized) {
             binding.root.removeCallbacks(notificationPermissionTask)
+            // 全局焦点监听器持有 this：此时 View 尚未 detach，TreeObserver 存活即可
+            // 精确移除；takeIf 过滤已死的 observer，runCatching 兜住移除时机的异常。
+            binding.root.viewTreeObserver.takeIf { it.isAlive }?.let { vto ->
+                runCatching { vto.removeOnGlobalFocusChangeListener(globalFocusListener) }
+            }
         }
         // 双击返回键退出应用时只会 finish Activity，进程仍留在缓存态。
         // 投屏服务（SSDP 组播 + 9958 长连接）是纯线程常驻，不会随 Activity 结束而停止，
@@ -365,15 +389,8 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         val t0 = SystemClock.elapsedRealtime()
         initFragments()
         binding.myTabView.setOnTabClickListener(this)
-        binding.root.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
-            AppLog.d("FocusTrace") {
-                "globalFocusChange: old=${old?.javaClass?.simpleName}#${old?.id} " +
-                    "new=${new?.javaClass?.simpleName}#${new?.id} " +
-                    "inTabBar=${new?.let { isInsideTabBar(it) } ?: false}"
-            }
-            recoverFocusAfterTouchModeBlindRestore(old, new)
-        }
-        NetworkRecoveryMonitor.start(this) {
+        binding.root.viewTreeObserver.addOnGlobalFocusChangeListener(globalFocusListener)
+        NetworkRecoveryMonitor.start(this, owner = this) {
             appEventHub.dispatch(AppEventHub.Event.NetworkRecovered)
         }
         applyBackgroundImage()

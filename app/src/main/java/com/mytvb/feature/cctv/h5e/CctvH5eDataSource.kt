@@ -6,6 +6,7 @@ import androidx.media3.datasource.TransferListener
 import com.mytvb.core.common.log.AppLog
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InterruptedIOException
 
 /**
  * CCTV H5e 加密流解密 DataSource（issue#106 阶段二）。
@@ -99,9 +100,17 @@ class CctvH5eDataSource(
                     // 字节级一致）；WebView 不可用/失败时回退 native（trap 概率高，
                     // 走既有 fatal 链兜底）。
                     val jsDecrypted = context?.let { ctx ->
-                        runCatching {
+                        try {
                             H5eWebViewDecryptor.decryptVodSegment(ctx, bytes)
-                        }.getOrNull()
+                        } catch (e: InterruptedIOException) {
+                            // 加载线程已被 media3 seek / 取消打断：不是解密失败，不回退
+                            // native 白解一遍，原样抛出让上层按取消处理
+                            throw e
+                        } catch (t: Throwable) {
+                            AppLog.w(TAG, "WebView 解密抛异常 uri=${dataSpec.uri.lastPathSegment} " +
+                                "${t.javaClass.simpleName}: ${t.message}")
+                            null
+                        }
                     }
                     if (jsDecrypted != null) {
                         jsDecrypted
@@ -112,6 +121,11 @@ class CctvH5eDataSource(
                 } else {
                     CctvH5eDecryptor.decryptTransportStream(bytes)
                 }
+            } catch (e: InterruptedIOException) {
+                // seek/取消导致的等待中断（InterruptedIOException 也是 IOException，
+                // 会被下面的 Throwable 分支包成普通加载错误）：原样上抛，media3 Loader
+                // 对已取消加载抛出的异常按取消静默收尾，不当播放错误
+                throw e
             } catch (t: Throwable) {
                 AppLog.e(TAG, "H5e 解密异常 uri=${dataSpec.uri.lastPathSegment}", t)
                 throw IOException("H5e decrypt failed: ${t.message}", t)

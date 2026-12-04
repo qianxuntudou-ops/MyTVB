@@ -110,7 +110,11 @@ object H5eWebViewDecryptor {
      * 调用方走既有回退链（native → WebView 播放兜底）。
      */
     fun decryptVodSegment(context: Context, segment: ByteArray): ByteArray? {
-        if (!ensureReady(context)) return null
+        if (!ensureReady(context)) {
+            // 前置失败（WebView 初始化失败/bridge 未就绪/beginSession 失败），细节见 ensureReady 内部日志
+            AppLog.w(TAG, "decryptSegment 前置失败（WebView 未就绪），分片=${segment.size}B（id 未分配）")
+            return null
+        }
         val id = requestIds.getAndIncrement()
         val session = SegmentSession(segment)
         segments[id] = session
@@ -125,15 +129,38 @@ object H5eWebViewDecryptor {
                     session.latch.countDown()
                 }
         }
-        if (!posted || !session.latch.await(SEGMENT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+        if (!posted) {
+            // 主线程 post 失败，evaluateJavascript 根本没发出去
             segments.remove(id)
-            AppLog.e(TAG, "decryptSegment 调度失败或超时(id=$id)")
+            AppLog.w(TAG, "decryptSegment 调度失败（主线程 post 返回 false），id=$id 分片=${segment.size}B")
             return null
+        }
+        try {
+            if (!session.latch.await(SEGMENT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                // 等待超时：JS 侧没在时限内回调 onResult（segments 已移除，后续 pullChunk 会报 no-session）
+                segments.remove(id)
+                AppLog.w(TAG, "decryptSegment 等待超时（${SEGMENT_TIMEOUT_MS}ms 内无终态回调），id=$id 分片=${segment.size}B")
+                return null
+            }
+        } catch (e: InterruptedException) {
+            // 等待线程被中断（media3 seek/cancelLoading 打断加载线程）：恢复中断标志，
+            // 清掉会话后抛取消信号——不返回 null，null 会被调用方当成解密失败去回退
+            // native 白解一遍
+            Thread.currentThread().interrupt()
+            segments.remove(id)
+            AppLog.w(TAG, "decryptSegment 等待被中断（加载线程被 seek/取消打断），id=$id 分片=${segment.size}B")
+            throw java.io.InterruptedIOException("decrypt interrupted id=$id")
         }
         segments.remove(id)
         val result = session.result
         if (result != "ok") {
-            AppLog.e(TAG, "decryptSegment 失败: ${result?.take(200)}")
+            if (result == null) {
+                // latch 被唤醒但没有任何终态回调写入 result（异常路径，需排查是谁 countDown 的）
+                AppLog.w(TAG, "decryptSegment 失败：无终态回调（result=null 就被唤醒），id=$id 分片=${segment.size}B")
+            } else {
+                // JS 返回 "err:..." / pushChunk 置 "err:bad-chunk" / release 置 "err:released" 等，原样打出
+                AppLog.w(TAG, "decryptSegment 失败：id=$id 分片=${segment.size}B result=$result")
+            }
             return null
         }
         return session.output.toByteArray()
@@ -340,7 +367,11 @@ object H5eWebViewDecryptor {
         /** JS 按 48KB 块拉加密分片：offset 越界返回空串（EOF），会话不存在返回 "err:no-session"。 */
         @JavascriptInterface
         fun pullChunk(id: Int, offset: Int, length: Int): String {
-            val session = segments[id] ?: return "err:no-session"
+            val session = segments[id] ?: run {
+                // 会话不存在：多半是等待超时/释放后会话已被移除，而 JS 还在拉输入
+                AppLog.w(TAG, "pullChunk 无会话 id=$id offset=$offset 现存会话=${segments.keys}")
+                return "err:no-session"
+            }
             val input = session.input
             if (offset < 0 || offset >= input.size) return ""
             val len = minOf(length, input.size - offset)
@@ -354,6 +385,7 @@ object H5eWebViewDecryptor {
             runCatching {
                 session.output.write(java.util.Base64.getDecoder().decode(b64))
             }.onFailure {
+                AppLog.w(TAG, "pushChunk 写入失败 id=$id b64长度=${b64.length} 异常=${it.javaClass.name}: ${it.message}")
                 session.result = "err:bad-chunk"
                 session.latch.countDown()
             }

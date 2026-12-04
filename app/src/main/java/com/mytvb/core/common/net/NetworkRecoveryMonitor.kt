@@ -21,6 +21,11 @@ object NetworkRecoveryMonitor {
     private const val TAG = "NetworkRecovery"
     private const val MIN_DISPATCH_INTERVAL_MS = 3000L
 
+    // recreate 的时序是「新实例 initView(start) 先于旧实例 onDestroy(stop)」。
+    // 用同一把锁 + 「注册记录归属 owner」保证：注销的永远是 owner 自己注册的那个
+    // callback，旧实例迟到的 stop 不会误拆新实例的注册。
+    private val lock = Any()
+
     @Volatile
     private var started = false
 
@@ -30,23 +35,32 @@ object NetworkRecoveryMonitor {
     @Volatile
     private var lastDispatchMs = 0L
 
-    fun start(context: Context, onRecovered: () -> Unit) {
-        if (started) {
-            return
-        }
-        val cm = context.applicationContext
-            .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        if (cm == null) {
-            AppLog.w(TAG, "start: ConnectivityManager unavailable")
-            return
-        }
-        started = true
-        val request = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
-        cm.registerNetworkCallback(
-            request,
-            object : ConnectivityManager.NetworkCallback() {
+    /** 当前注册的归属标识（调用方传自身，如 Activity 实例），与注册记录同锁读写。 */
+    private var registeredOwner: Any? = null
+    private var registeredCm: ConnectivityManager? = null
+    private var registeredCallback: ConnectivityManager.NetworkCallback? = null
+
+    fun start(context: Context, owner: Any, onRecovered: () -> Unit) {
+        synchronized(lock) {
+            if (started && registeredOwner === owner) {
+                return
+            }
+            val cm = context.applicationContext
+                .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            if (cm == null) {
+                AppLog.w(TAG, "start: ConnectivityManager unavailable")
+                return
+            }
+            // owner 变了（Activity recreate）：先注销上一个 owner 的 callback 再注册新的，
+            // 否则旧 callback 持着已销毁页面的回调 lambda，旧实例永远无法释放。
+            unregisterLocked()
+            started = true
+            registeredOwner = owner
+            registeredCm = cm
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     AppLog.i(TAG, "onAvailable $network validated=$hasValidatedNetwork")
                 }
@@ -80,7 +94,36 @@ object NetworkRecoveryMonitor {
                             ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
                 }
             }
-        )
-        AppLog.i(TAG, "started")
+            registeredCallback = callback
+            cm.registerNetworkCallback(request, callback)
+            AppLog.i(TAG, "started")
+        }
+    }
+
+    /**
+     * 与 [start] 成对的注销入口：只注销 owner 自己名下的注册（owner 不匹配直接忽略）。
+     * 持有回调 lambda 的页面销毁时必须调用，否则 callback 会把已销毁页面钉在内存里。
+     */
+    fun stop(owner: Any) {
+        synchronized(lock) {
+            if (registeredOwner !== owner) {
+                return
+            }
+            unregisterLocked()
+        }
+    }
+
+    /** 必须持锁调用：清空注册记录并复位 [started]，让下一次 start 能重新注册。 */
+    private fun unregisterLocked() {
+        val cm = registeredCm
+        val callback = registeredCallback
+        if (cm != null && callback != null) {
+            runCatching { cm.unregisterNetworkCallback(callback) }
+                .onFailure { AppLog.w(TAG, "unregisterNetworkCallback failed", it) }
+        }
+        registeredOwner = null
+        registeredCm = null
+        registeredCallback = null
+        started = false
     }
 }
