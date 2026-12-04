@@ -1168,7 +1168,24 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
         val dialog = androidx.appcompat.app.AppCompatDialog(requireContext(), R.style.DialogTheme)
         dialog.setCanceledOnTouchOutside(true)
         dialog.setOnCancelListener { /* back key or touch outside */ }
-        // 简介可能很长：固定高卡片自动钳 92% 屏高，由布局根 ScrollView 滚动展示
+        // 简介可能很长：固定高卡片自动钳 92% 屏高，由布局根 ScrollView 滚动展示。
+        // 滚动区自身不参与焦点（NonFocusableScrollView），遥控上下键由弹窗层驱动滚动
+        // （CctvVodBriefDialog 同款；依赖 ScrollView 自身 focusable 时按键滚不动，issue#180）
+        dialog.setOnKeyListener { _, keyCode, event ->
+            if (event.action != android.view.KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+            val step = resources.getDimensionPixelSize(R.dimen.px120)
+            when (keyCode) {
+                android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                    dialogBinding.scrollDescription.smoothScrollBy(0, -step)
+                    true
+                }
+                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    dialogBinding.scrollDescription.smoothScrollBy(0, step)
+                    true
+                }
+                else -> false
+            }
+        }
         DialogWindowFit.overlay(
             dialog, dialogBinding.root,
             resources.getDimensionPixelSize(R.dimen.px1200),
