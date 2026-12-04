@@ -47,6 +47,12 @@ class MyBLBLApplication : Application() {
 
         lateinit var instance: MyBLBLApplication
             private set
+
+        /** 当前是否运行在 CCTV WebView 独立进程（`:web`），供外部按进程隔离逻辑判断 */
+        fun isWebProcess(): Boolean {
+            return ::instance.isInitialized &&
+                instance.currentProcessName()?.endsWith(":web") == true
+        }
     }
 
     /**
@@ -65,13 +71,40 @@ class MyBLBLApplication : Application() {
         }
     }
 
-    private fun currentProcessName(): String? {
+    // 进程名必须逐级兜底:部分设备 ActivityManager.runningAppProcesses 返回空,
+    // :web 进程拿不到名字会被误判为主进程(误装投屏收端致端口冲突、
+    // 两进程 WebView 数据目录相同直接崩溃),故三级取值。
+    internal fun currentProcessName(): String? {
         return try {
-            val pid = android.os.Process.myPid()
-            val am = getSystemService(android.app.ActivityManager::class.java)
-            am.runningAppProcesses?.firstOrNull { it.pid == pid }?.processName
+            // 1) API 28+ 官方 API,最可靠
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                Application.getProcessName()
+            } else {
+                null
+            }
+                // 2) runningAppProcesses 按 pid 匹配(部分设备返回空列表)
+                ?: getSystemService(android.app.ActivityManager::class.java)
+                    ?.runningAppProcesses
+                    ?.firstOrNull { it.pid == android.os.Process.myPid() }?.processName
+                // 3) 兜底读内核 /proc/self/cmdline
+                ?: readCmdlineProcessName()
         } catch (e: Throwable) { null }
     }
+
+    /** 读 /proc/self/cmdline:取到第一个 \0 为止,去空白;读不到或为空返回 null。 */
+    private fun readCmdlineProcessName(): String? = try {
+        java.io.FileInputStream("/proc/self/cmdline").use { input ->
+            val bytes = ByteArray(128)
+            val n = input.read(bytes)
+            if (n <= 0) null else {
+                var end = n
+                for (i in 0 until n) {
+                    if (bytes[i] == 0.toByte()) { end = i; break }
+                }
+                String(bytes, 0, end).trim().takeIf { it.isNotEmpty() }
+            }
+        }
+    } catch (e: Throwable) { null }
     
     override fun onCreate() {
         val startMs = SystemClock.elapsedRealtime()
@@ -81,14 +114,24 @@ class MyBLBLApplication : Application() {
         // 多进程使用 WebView 时数据目录冲突会导致 X5/系统 WebView 初始化崩溃。
         initPieWebViewDataDir()
         AppLog.init(this)
+        // :web 进程装空壳回收器：页面与后台播放服务全退后自杀进程，释放 WebView/播放器残留内存
+        if (isWebProcess()) {
+            com.mytvb.core.common.app.WebProcessReaper.install(this)
+        }
         // 全局提示浮层需要跟踪前台 Activity（挂 decorView，绕开系统 Toast 的宽度上限）
         com.mytvb.core.ui.base.AppToast.install(this)
-        // 哔哩必连接收端：让手机 B 站 App 能把视频投到本机（开关默认开；socket 绑定在后台线程，
-        // 不碰 Koin/网络初始化，不影响冷启动时序；开关关闭时零开销直接返回）
-        runCatching { com.mytvb.feature.cast.NvaCastController.install(this) }
-            .onFailure { AppLog.w(TAG, "NVA cast init failed", it) }
-        // 播放进度本地缓存装载（文件小、毫秒级）：供续播插层与 UP 空间卡片进度使用
-        com.mytvb.feature.player.progress.PlaybackProgressStore.init(this)
+        val processName = currentProcessName()
+        val isMainProcess = processName == null || processName == packageName
+        if (isMainProcess) {
+            // 仅主进程启动投屏接收端，避免 :web 子进程重复绑定 TCP 9958 / SSDP 1900 导致端口冲突
+            // 哔哩必连接收端：让手机 B 站 App 能把视频投到本机（开关默认开；socket 绑定在后台线程，
+            // 不碰 Koin/网络初始化，不影响冷启动时序；开关关闭时零开销直接返回）
+            runCatching { com.mytvb.feature.cast.NvaCastController.install(this) }
+                .onFailure { AppLog.w(TAG, "NVA cast init failed", it) }
+            // 仅主进程初始化 B 站播放进度本地缓存，:web 进程不读写该 SP
+            // 播放进度本地缓存装载（文件小、毫秒级）：供续播插层与 UP 空间卡片进度使用
+            com.mytvb.feature.player.progress.PlaybackProgressStore.init(this)
+        }
         // Toast 等使用 Application 级 Resources 的场景与 Activity 同倍率
         com.mytvb.core.ui.base.UiScale.apply(resources, "app")
         AppLog.i(TAG, "STARTUP T0 app.onCreate start")

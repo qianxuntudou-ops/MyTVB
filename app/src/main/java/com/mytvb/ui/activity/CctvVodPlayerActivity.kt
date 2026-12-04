@@ -16,6 +16,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebSettings
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.mytvb.R
 import com.mytvb.core.common.log.AppLog
@@ -24,6 +25,7 @@ import com.mytvb.core.ui.base.BaseActivity
 import com.mytvb.core.ui.base.ChoiceDialog
 import com.mytvb.core.ui.system.ViewUtils
 import com.mytvb.databinding.ActivityCctvVodPlayerBinding
+import com.mytvb.feature.cctv.CctvPlayerPrefs
 import com.mytvb.feature.cctv.h5e.CctvH5eDataSource
 import com.mytvb.feature.cctv.h5e.CctvH5eDecryptor
 import com.mytvb.feature.cctv.vod.CctvEpisode
@@ -163,6 +165,13 @@ class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
     private var currentQualityIndex = 0
     private var customView: View? = null
 
+    // ---------------------------------------------------------------- WebView 渲染进程崩溃兜底
+
+    /** 渲染进程崩溃限流：30 秒窗口内崩满 3 次不再重建，提示后退出（防无限崩溃循环）。 */
+    private val renderCrashThrottle = com.mytvb.core.common.app.RenderCrashThrottle()
+    /** 崩溃时页面在后台：暂缓重建加载，回前台（onResume）再续播。 */
+    private var webRebuildPending = false
+
     // ---------------------------------------------------------------- 原生播放（影视极速模式）
 
     /** 「影视极速模式」设置开关（默认开）：ExoPlayer 直连 h5e 流 + H5e 原生解密。 */
@@ -259,6 +268,8 @@ class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // `:web` 独立进程不能写单进程 app_settings，首次使用前幂等迁移至独立 SP
+        CctvPlayerPrefs.ensureMigrated(this, appSettings)
         pageUrl = intent.getStringExtra(EXTRA_PAGE_URL).orEmpty()
         albumId = intent.getStringExtra(EXTRA_ALBUM_ID).orEmpty()
         episodeMode = intent.getIntExtra(EXTRA_EPISODE_MODE, 0)
@@ -396,6 +407,11 @@ class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
             val cur = currentFocus
             if (cur == null || webHost.isInsideWebView(cur)) focusView(binding.playerRoot, "resume")
         }
+        // 后台期间渲染进程崩溃过的页面：回前台再重建并续播
+        if (webRebuildPending) {
+            webRebuildPending = false
+            resumeWebHostAfterCrash()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -492,7 +508,13 @@ class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
      * 的文档开始注入/onPageStarted 注入都会落在旧文档上。
      */
     private fun setupWebHost() {
-        webHost = CctvVodWebViewHost(
+        webHost = buildWebHost()
+        mountWebHost()
+    }
+
+    /** 只构造宿主与回调、不挂视图：首次装配与崩溃重建共用（构造期间不触发任何回调）。 */
+    private fun buildWebHost(): CctvVodWebViewHost =
+        CctvVodWebViewHost(
             context = this,
             bridgeName = BRIDGE_NAME,
             bridge = Bridge(),
@@ -575,8 +597,14 @@ class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
                     if (webHost.usingX5) return null
                     return injectIntoMainDocument(url, cookie)
                 }
+
+                override fun onRenderProcessGone(didCrash: Boolean): Boolean =
+                    handleWebHostRenderProcessGone(didCrash)
             }
         )
+
+    /** 把宿主挂进 webContainer 并收尾（保活屏幕与引擎日志），装配与崩溃重建共用。 */
+    private fun mountWebHost() {
         binding.webContainer.addView(
             webHost.view,
             FrameLayout.LayoutParams(
@@ -590,6 +618,63 @@ class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
             "webHost engine=${if (webHost.usingX5) "x5" else "system"} " +
                 "ua=${WebSettings.getDefaultUserAgent(this)}"
         )
+    }
+
+    /** 崩溃后原地换新 WebView 宿主：旧宿主不能再 loadUrl（渲染进程已没了），只剥离销毁。 */
+    private fun replaceWebHost() {
+        val old = webHost
+        webHost = buildWebHost()
+        binding.webContainer.removeAllViews()
+        mountWebHost()
+        old.removeJavascriptInterface(BRIDGE_NAME)
+        old.destroyAfterRenderCrash()
+    }
+
+    /**
+     * 渲染进程崩溃/被杀兜底：返回 true 让系统不要把 :web 进程连坐杀掉（默认 false），
+     * 页面原地换新 WebView 按当前集续播；原生播放中则不打断，页面在后台则回前台再续播。
+     */
+    private fun handleWebHostRenderProcessGone(didCrash: Boolean): Boolean {
+        AppLog.e(TAG, "renderProcessGone didCrash=$didCrash")
+        if (isFinishing || isDestroyed) return true
+        // 短时间内反复崩溃说明内核/页面存在确定性故障，重建只会循环崩：提示后退出
+        if (!renderCrashThrottle.record(android.os.SystemClock.elapsedRealtime())) {
+            webRebuildPending = false
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                AppToast.show(this, R.string.cctv_web_render_gone_exit)
+                // 提示浮层挂在当前 Activity 上，立刻 finish 窗口随之关闭用户看不到，
+                // 延后到提示显示结束（AppToast LENGTH_SHORT=2000ms）再退出
+                handler.postDelayed({
+                    if (!isFinishing && !isDestroyed) finish()
+                }, 2_000L)
+            } else {
+                finish()
+            }
+            return true
+        }
+        // 全屏自定义视图属于已失效的旧 WebView，先收掉再换宿主
+        hideCustomView()
+        replaceWebHost()
+        when {
+            nativeMode -> {
+                // 原生播放中：主 WebView 只是收在后面，新实例保持空白，不打断原生播放
+            }
+            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) -> resumeWebHostAfterCrash()
+            else -> webRebuildPending = true
+        }
+        return true
+    }
+
+    /** 崩溃重建后续播：优先按当前集走切集同款入口（重置会话并读本地续播进度），兜底重载当前页。 */
+    private fun resumeWebHostAfterCrash() {
+        val episode = episodes.firstOrNull { it.index == currentEpisodeIndex }
+        if (episode != null) {
+            endSeekSession()
+            startWebEpisode(episode)
+        } else if (pageUrl.isNotBlank()) {
+            showLoading(true)
+            webHost.loadUrl(pageUrl)
+        }
     }
 
     private fun hideCustomView() {
@@ -1000,7 +1085,7 @@ class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
                 setNativeQuality(url)
                 // 持久化画质偏好：下次播任意影视沿用（"auto"/档位数字；档位不在时回落最高档）
                 val saved = url?.let { vodQualityKey(it) } ?: VOD_QUALITY_AUTO
-                appSettings.putStringBlocking(KEY_CCTV_VOD_QUALITY, saved)
+                CctvPlayerPrefs.setCctvVodQuality(this, saved)
                 AppLog.i(TAG, "nativeQuality -> ${options[index]} saved=$saved")
             }
             updateQualityButton(options[index])
@@ -1284,7 +1369,7 @@ class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
     private fun resolveInitialVodQuality(playInfo: CctvPlayInfo): String? {
         val qualities = playInfo.qualities
         if (qualities.isEmpty()) return null
-        val saved = appSettings.getCachedString(KEY_CCTV_VOD_QUALITY)
+        val saved = CctvPlayerPrefs.getCctvVodQuality(this)
         if (saved == VOD_QUALITY_AUTO) return null
         if (saved != null) {
             qualities.firstOrNull { vodQualityKey(it.url) == saved }?.let { return it.url }
@@ -1990,10 +2075,8 @@ class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
 
     companion object {
         const val EXTRA_PAGE_URL = "cctv_vod_page_url"
-        /** 「影视极速模式」存储键（设置页 tvGroups·CCTV影视组同 key）。 */
+        /** 「影视极速模式」存储键（设置页 tvGroups·CCTV影视组同 key，仅主进程写、本页只读）。 */
         private const val KEY_CCTV_NATIVE_VOD = "cctv_native_vod"
-        /** 影视画质偏好存储键（"auto"=master 自适应；数字=档位目录 450/850/1200/2000）。 */
-        private const val KEY_CCTV_VOD_QUALITY = "cctv_vod_quality"
         private const val VOD_QUALITY_AUTO = "auto"
         const val EXTRA_TITLE = "cctv_vod_title"
         const val EXTRA_GUID = "cctv_vod_episode_guid"

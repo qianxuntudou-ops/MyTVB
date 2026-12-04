@@ -251,6 +251,34 @@ class VideoPlayerViewModel(
                 }
             }
         }
+
+        // 进程级播放 client（跨 VM 实例共享单例）：cachedPlaybacks 缓存的 mediaSource 会长期持有
+        // DataSource.Factory 链直至本 client，若 DNS lambda 捕获 VM 实例，会把 VM 连同捕获 Activity
+        // 的回调一起牵成静态泄漏（heap dump 实证）。故提升到 companion、按进程设置（ipv4_only）取值，
+        // DNS 判定与回退逻辑保持不变。
+        private val ipv4OnlyEnabled: () -> Boolean = {
+            catchingRequest { KoinPlatform.getKoin().get<AppSettingsDataStore>() }
+                .getOrNull()
+                ?.getCachedString("ipv4_only") != "关"
+        }
+        private val playerOkHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .connectionPool(okhttp3.ConnectionPool(5, 30, TimeUnit.SECONDS))
+                .dns(object : okhttp3.Dns {
+                    override fun lookup(hostname: String): List<java.net.InetAddress> {
+                        val host = hostname.trim()
+                        if (host.isBlank()) throw java.net.UnknownHostException("hostname is blank")
+                        val addresses = okhttp3.Dns.SYSTEM.lookup(host)
+                        if (!ipv4OnlyEnabled()) return addresses
+                        val ipv4 = addresses.filterIsInstance<java.net.Inet4Address>()
+                        if (ipv4.isNotEmpty()) return ipv4
+                        throw java.net.UnknownHostException("No IPv4 address for $host")
+                    }
+                })
+                .build()
+        }
     }
 
     data class PlayableEpisode(
@@ -378,27 +406,9 @@ class VideoPlayerViewModel(
 
     private val gson = GsonHolder.DEFAULT
     private val appContext = context.applicationContext
-    private val ipv4OnlyEnabled: () -> Boolean = {
-        catchingRequest { KoinPlatform.getKoin().get<AppSettingsDataStore>() }
-            .getOrNull()
-            ?.getCachedString("ipv4_only") != "关"
-    }
-    private val playerOkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(15, TimeUnit.SECONDS)
-        .connectionPool(okhttp3.ConnectionPool(5, 30, TimeUnit.SECONDS))
-        .dns(object : okhttp3.Dns {
-            override fun lookup(hostname: String): List<java.net.InetAddress> {
-                val host = hostname.trim()
-                if (host.isBlank()) throw java.net.UnknownHostException("hostname is blank")
-                val addresses = okhttp3.Dns.SYSTEM.lookup(host)
-                if (!ipv4OnlyEnabled()) return addresses
-                val ipv4 = addresses.filterIsInstance<java.net.Inet4Address>()
-                if (ipv4.isNotEmpty()) return ipv4
-                throw java.net.UnknownHostException("No IPv4 address for $host")
-            }
-        })
-        .build()
+    // playerOkHttpClient（含 ipv4_only 判定）已提升为 companion 单例：原先 DNS lambda 经实例属性
+    // ipv4OnlyEnabled 捕获 VM this，被 cachedPlaybacks 静态缓存链持有后连坐 Activity
+    // （见 companion 尾部注释）。
     private val upstreamDataSourceFactory = OkHttpDataSource.Factory(playerOkHttpClient)
         .setUserAgent(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -4174,6 +4184,18 @@ class VideoPlayerViewModel(
             }
         }
         _sponsorSkipState.value = SponsorSkipUiState.Hidden
+    }
+
+    /**
+     * VM 销毁即摘除持有宿主 Activity 的回调：livePlaybackDiagProvider 与 danmakuController.onDmMaskReady
+     * 均由 Activity 以捕获 this 的 lambda 挂入，VM 被静态缓存链（cachedPlaybacks → mediaSource →
+     * DataSource.Factory）引用期间会把 Activity 连坐滞留（heap dump 实证泄漏）。
+     * cachedPlaybacks 本身是 companion 静态缓存（退出 2 分钟内重进秒开），有意跨实例保留，不在此清理。
+     */
+    override fun onCleared() {
+        livePlaybackDiagProvider = null
+        danmakuController.onDmMaskReady = null
+        super.onCleared()
     }
 }
 

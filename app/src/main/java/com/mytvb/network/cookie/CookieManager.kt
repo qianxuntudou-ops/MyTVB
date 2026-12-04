@@ -122,10 +122,7 @@ class CookieManager : CookieJar {
         cookieCache.clear()
         appSettings.putStringSetBlocking(KEY_COOKIES, emptySet())
         clearProtectedCookieBackup()
-        runCatching {
-            webCookieManager.removeAllCookies(null)
-            webCookieManager.flush()
-        }
+        // WebView 已独立到 :web 进程、数据目录独立，CCTV 站点 cookie 不随 B 站登出清除（避免主进程触发 webkit 加载）
     }
 
     fun syncFromWebView() {

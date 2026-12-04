@@ -388,6 +388,7 @@
     <string name="cctv_vod_last_watched">Last watched</string>
     <string name="cctv_vod_empty">Nothing here yet</string>
     <string name="cctv_vod_load_failed">Failed to load. Try again</string>
+    <string name="cctv_web_render_gone_exit">Render error. Page closed. Please re-enter</string>
     <string name="cctv_vod_episodes_loading">Fetching episodes…</string>
     <string name="cctv_vod_stream_loading">Fetching stream…</string>
     <string name="cctv_vod_stream_failed">Stream unavailable</string>

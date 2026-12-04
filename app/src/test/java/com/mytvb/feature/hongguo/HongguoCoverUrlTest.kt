@@ -62,4 +62,19 @@ class HongguoCoverUrlTest {
         val once = HongguoCoverUrl.rewrite(sign)
         assertEquals(once, HongguoCoverUrl.rewrite(once))
     }
+
+    /** 显式宽度档（列表小卡 240 / 详情 480）：签名域与公开域两路都按 width 出模板。 */
+    @Test
+    fun rewriteHonorsRequestedWidth() {
+        val sign = "https://p3-reading-sign.fqnovelpic.com/novel-pic/$md5~tplv-x:400:0.heic?s=1"
+        assertEquals(
+            "https://p3-novel.byteimg.com/novel-pic/$md5~tplv-shrink:240:0.webp",
+            HongguoCoverUrl.rewrite(sign, 240)
+        )
+        val pub = "https://p3-novel.byteimg.com/novel-pic/$md5~tplv-shrink:640:0.webp"
+        assertEquals(
+            "https://p3-novel.byteimg.com/novel-pic/$md5~tplv-shrink:480:0.webp",
+            HongguoCoverUrl.rewrite(pub, 480)
+        )
+    }
 }

@@ -3,12 +3,15 @@ package com.mytvb.feature.marmot.web
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.http.SslError
+import android.os.Build
 import android.util.Log
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.RequiresApi
 import com.mytvb.feature.marmot.MarmotLiveData
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -30,11 +33,13 @@ import java.util.concurrent.TimeUnit
  * @param context Activity 上下文
  * @param onProgress 进度回调（0-100）
  * @param onPageLoaded 页面加载完成回调（注入脚本后）
+ * @param onRenderGone 渲染进程丢失回调：返回 true 表示宿主已接管（进程存活）
  */
 class MarmotSystemWebViewClient(
     private val context: Context,
     private val onProgress: (Int) -> Unit,
-    private val onPageLoaded: (url: String) -> Unit
+    private val onPageLoaded: (url: String) -> Unit,
+    private val onRenderGone: (didCrash: Boolean) -> Boolean
 ) : WebViewClient() {
     companion object {
         private const val TAG = "MarmotWebViewClient"
@@ -67,6 +72,12 @@ class MarmotSystemWebViewClient(
             injectLiveScripts(view, url)
             onPageLoaded(url)
         }
+    }
+
+    /** 渲染进程丢失（API 26+）：返回 true 让宿主进程存活，重建/退出由 Activity 侧决策。 */
+    @RequiresApi(Build.VERSION_CODES.O)
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        return onRenderGone(detail.didCrash())
     }
 
     /**

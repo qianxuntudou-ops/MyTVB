@@ -2,7 +2,9 @@ package com.mytvb.feature.marmot.web
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Build
 import android.util.Log
+import androidx.annotation.RequiresApi
 import com.tencent.smtt.export.external.interfaces.SslError
 import com.tencent.smtt.export.external.interfaces.SslErrorHandler
 import com.tencent.smtt.export.external.interfaces.WebResourceRequest
@@ -29,7 +31,8 @@ import java.util.concurrent.TimeUnit
 class MarmotX5WebViewClient(
     private val context: Context,
     private val onProgress: (Int) -> Unit,
-    private val onPageLoaded: (url: String) -> Unit
+    private val onPageLoaded: (url: String) -> Unit,
+    private val onRenderGone: (didCrash: Boolean) -> Boolean
 ) : WebViewClient() {
     companion object {
         private const val TAG = "MarmotX5WebViewClient"
@@ -58,6 +61,15 @@ class MarmotX5WebViewClient(
             injectLiveScripts(view, url)
             onPageLoaded(url)
         }
+    }
+
+    /**
+     * 渲染进程丢失（系统内核 API 26+ 经 X5 桥接）：返回 true 让宿主进程存活，
+     * 重建/退出由 Activity 侧决策。
+     */
+    @RequiresApi(Build.VERSION_CODES.O)
+    override fun onRenderProcessGone(view: WebView, detail: WebViewClient.RenderProcessGoneDetail): Boolean {
+        return onRenderGone(detail.didCrash())
     }
 
     private fun injectLiveScripts(view: WebView, url: String) {

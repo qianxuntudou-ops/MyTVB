@@ -22,6 +22,8 @@ import com.mytvb.feature.marmot.MarmotLiveData
  * @param jsBridge JS 桥（addJavascriptInterface 用，两者 API 一致）
  * @param onProgress 加载进度回调
  * @param onPageLoaded 页面加载完成回调
+ * @param onRenderProcessGone 渲染进程丢失回调（API 26+）：返回 true 表示宿主已接管（进程存活），
+ *   默认 { false } 维持系统默认行为（整个进程被系统连坐杀掉）
  */
 class WebEngine(
     private val context: Context,
@@ -30,7 +32,8 @@ class WebEngine(
     private val onProgress: (Int) -> Unit,
     private val onPageLoaded: (url: String) -> Unit,
     private val onShowCustomView: (android.view.View) -> Unit = {},
-    private val onHideCustomView: () -> Unit = {}
+    private val onHideCustomView: () -> Unit = {},
+    private val onRenderProcessGone: (didCrash: Boolean) -> Boolean = { false }
 ) {
     companion object {
         private const val TAG = "WebEngine"
@@ -151,6 +154,23 @@ class WebEngine(
         }
     }
 
+    /**
+     * 渲染进程丢失后的销毁：崩溃的 WebView 不能再走 [destroy] 的 `loadUrl("about:blank")`
+     * （渲染进程已没了，再 load 会白白拉起一个新渲染进程），这里只做剥离子 View + destroy。
+     */
+    fun destroyAfterRenderCrash() {
+        when (val v = view) {
+            is com.tencent.smtt.sdk.WebView -> runCatching {
+                v.removeAllViews()
+                v.destroy()
+            }
+            is android.webkit.WebView -> runCatching {
+                v.removeAllViews()
+                v.destroy()
+            }
+        }
+    }
+
     // ==================== 系统 WebView 创建 ====================
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -164,7 +184,7 @@ class WebEngine(
         android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
         android.webkit.WebView.setWebContentsDebuggingEnabled(true)
         wv.addJavascriptInterface(jsBridge, jsBridge.bridgeName)
-        wv.webViewClient = MarmotSystemWebViewClient(context, onProgress, onPageLoaded)
+        wv.webViewClient = MarmotSystemWebViewClient(context, onProgress, onPageLoaded, onRenderProcessGone)
         wv.webChromeClient = SystemChromeClient(onProgress, onPageLoaded)
         wv.requestFocus()
         return wv
@@ -180,7 +200,7 @@ class WebEngine(
         com.tencent.smtt.sdk.CookieManager.getInstance().setAcceptCookie(true)
         com.tencent.smtt.sdk.WebView.setWebContentsDebuggingEnabled(true)
         wv.addJavascriptInterface(jsBridge, jsBridge.bridgeName)
-        wv.webViewClient = MarmotX5WebViewClient(context, onProgress, onPageLoaded)
+        wv.webViewClient = MarmotX5WebViewClient(context, onProgress, onPageLoaded, onRenderProcessGone)
         wv.webChromeClient = X5ChromeClient(onProgress, onPageLoaded)
         // 对标参考 setWebChromeClientExtension：X5 视频全屏/播放必须设置此扩展，否则视频无法全屏
         runCatching { wv.setWebChromeClientExtension(createX5ChromeExtension()) }

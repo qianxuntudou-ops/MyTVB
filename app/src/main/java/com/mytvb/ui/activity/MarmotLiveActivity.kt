@@ -20,6 +20,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 
 import androidx.activity.OnBackPressedCallback
+import androidx.lifecycle.Lifecycle
 import com.google.gson.Gson
 import com.mytvb.feature.marmot.quality.CctvQualityProvider
 import com.mytvb.feature.marmot.quality.LiveQualityProvider
@@ -33,6 +34,7 @@ import com.mytvb.core.ui.base.ChoiceDialog
 import com.mytvb.core.ui.system.ViewUtils
 import com.mytvb.databinding.ActivityMarmotLiveBinding
 import com.mytvb.feature.cctv.CctvLiveQuality
+import com.mytvb.feature.cctv.CctvPlayerPrefs
 import com.mytvb.feature.player.settings.PlayerSettingsStore
 import com.mytvb.feature.player.PlayerPlaybackPolicy
 import com.mytvb.feature.player.session.PlaybackService
@@ -73,22 +75,14 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
     companion object {
         private const val TAG = "MarmotLiveActivity"
-        /** DataStore key：上次观看频道的 URL（下次进直播恢复）。 */
-        private const val KEY_LAST_CHANNEL_URL = "marmot_last_channel_url"
-        /** DataStore key：上次观看是否处于「我的收藏」上下文（退出重进保持收藏组内上下切台）。 */
-        private const val KEY_LAST_PLAY_CONTEXT_FAVORITES = "marmot_last_play_context_favorites"
-        /** DataStore key：收藏频道 URL 集合（「我的收藏」分组数据源，issue#165）。 */
-        private const val KEY_FAVORITE_CHANNEL_URLS = "marmot_favorite_channel_urls"
         /** 播放UI无操作自动隐藏延时（对齐普通视频播放器控制栏 5s）。 */
         private const val CONTROLLER_HIDE_DELAY_MS = 5_000L
         /** 掀盖后播放停滞监测：轮询间隔 / 判定卡顿阈值 / 单频道自动重载上限。 */
         private const val STALL_WATCH_INTERVAL_MS = 2_000L
         private const val STALL_RECOVER_THRESHOLD_MS = 8_000L
         private const val STALL_MAX_AUTO_RECOVERY = 3
-        /** DataStore key：「CCTV直播原生直拉」开关（存"开/关"，默认开）。 */
+        /** DataStore key：「CCTV直播原生直拉」开关（存"开/关"，默认开，仅主进程写、本页只读）。 */
         private const val KEY_CCTV_NATIVE_LIVE = "cctv_native_live"
-        // CCTV 直播用户手选画质（label 如 "1080P"，跨会话/跨频道；自动降档不回写）
-        private const val KEY_CCTV_LIVE_QUALITY = "cctv_live_quality"
         /** 原生直拉起播超时：无首帧先重试一次，再超时回退 WebView。 */
         private const val NATIVE_STARTUP_TIMEOUT_MS = 12_000L
 
@@ -197,6 +191,12 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
     private var webEngine: com.mytvb.feature.marmot.web.WebEngine? = null
 
+    /** 渲染进程崩溃节流：30 秒内第 3 次崩溃不再重建，提示后退出页面。 */
+    private val renderCrashThrottle = com.mytvb.core.common.app.RenderCrashThrottle()
+
+    /** 崩溃发生在后台：暂不重建（后台加载出声/再被回收），等回前台（onResume）再建。 */
+    private var webRebuildPending = false
+
     /** JS 桥回调实现。 */
     private val jsCallbacks = object : MarmotJsBridge.Callbacks {
         override fun onVideoQuality(rawData: String) {
@@ -243,6 +243,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun initView() {
+        // `:web` 独立进程不能写单进程 app_settings，首次使用前幂等迁移至独立 SP
+        CctvPlayerPrefs.ensureMigrated(this, appSettings)
         jsBridge = MarmotJsBridge(this, jsCallbacks)
         // BACK 兜底：手势返回等非按键路径统一走 handleBackKey，
         // 防止 OnBackPressedDispatcher 无回调时落到默认 fallback 直接 finish
@@ -314,6 +316,9 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 binding.fullscreenContainer.removeAllViews()
                 binding.fullscreenContainer.visibility = View.GONE
                 binding.webviewWrapper.visibility = View.VISIBLE
+            },
+            onRenderProcessGone = { didCrash ->
+                handleRenderProcessGone(didCrash)
             }
         )
         webEngine = engine
@@ -324,9 +329,78 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         engine.requestFocus()
     }
 
+    /**
+     * 摘除并销毁已失效的旧 WebView。渲染进程已没了，销毁走
+     * WebEngine.destroyAfterRenderCrash（不切 about:blank），避免再拉起渲染进程。
+     */
+    private fun detachWebEngine() {
+        val engine = webEngine ?: return
+        webEngine = null
+        binding.webviewWrapper.removeView(engine.view)
+        engine.removeJavascriptInterface(jsBridge.bridgeName)
+        engine.destroyAfterRenderCrash()
+    }
+
+    /**
+     * WebView 渲染进程丢失（系统 API 26+ 回调，主线程）统一处理：
+     * 返回 true 表示已接管，:web 进程不被系统连坐杀掉。重建/退出按
+     * 前后台与节流计数决策（短时间反复崩溃提示后退出，前台原地重建，后台等回前台）。
+     */
+    private fun handleRenderProcessGone(didCrash: Boolean): Boolean {
+        AppLog.e(TAG, "WebView 渲染进程丢失 didCrash=$didCrash")
+        if (isFinishing || isDestroyed) {
+            detachWebEngine()
+            return true
+        }
+        // 30 秒内已崩 3 次：再重建也是白崩（崩溃循环），提示后退出
+        if (!renderCrashThrottle.record(android.os.SystemClock.elapsedRealtime())) {
+            webRebuildPending = false
+            detachWebEngine()
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                AppToast.show(this@MarmotLiveActivity, R.string.cctv_web_render_gone_exit)
+                // 提示浮层挂在当前 Activity 上，立刻 finish 窗口随之关闭用户看不到，
+                // 延后到提示显示结束（AppToast LENGTH_SHORT=2000ms）再退出
+                mainHandler.postDelayed({
+                    if (!isFinishing && !isDestroyed) finish()
+                }, 2_000L)
+            } else {
+                finish()
+            }
+            return true
+        }
+        // 全屏自定义视图属于已失效的旧 WebView，一并清掉
+        binding.fullscreenContainer.removeAllViews()
+        binding.fullscreenContainer.visibility = View.GONE
+        detachWebEngine()
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            rebuildWebEngineAfterCrash()
+        } else {
+            // 后台不重建：避免后台加载出声或新 WebView 再被系统回收，等回前台再建
+            webRebuildPending = true
+        }
+        return true
+    }
+
+    /**
+     * 崩溃后原地重建 WebView 并按当前形态续播：
+     * - 原生播放/解析中：新 WebView 只收在后面，不打断原生播放；
+     * - 其余（currentVod 已就绪）：走 playCurrent（刷新按钮同款入口）按当前频道重载；
+     * - 数据尚未就绪：新 WebView 保持空白，等正常起播流程使用。
+     */
+    private fun rebuildWebEngineAfterCrash() {
+        initWebView()
+        if (nativeLiveJob?.isActive == true || isNativeLiveActive()) {
+            binding.webviewWrapper.visibility = View.GONE
+        } else if (currentVod != null) {
+            // 新页面要重走一次「自动切最高画质」
+            lastQualityAppliedUrl = null
+            playCurrent()
+        }
+    }
+
     override fun initData() {
         // 恢复上次用户手选的 CCTV 直播画质（无记录时 Provider 默认最高档 1080P）
-        cctvQualityProvider.restore(appSettings.getCachedString(KEY_CCTV_LIVE_QUALITY))
+        cctvQualityProvider.restore(CctvPlayerPrefs.getCctvLiveQuality(this))
         // 协程：加载频道 + 播放首个频道；云端更新在首播发起后转后台执行
         CoroutineScope(Dispatchers.Main).launch {
             // 云端更新 tv-web 不在首播路径上串行等待：频道表有 assets 内置种子兜底，
@@ -444,7 +518,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             // 之后任何一次收藏都会把空集合写回，历史收藏整体丢失（2026-12-01 实测踩到）。
             favoriteUrls.clear()
             favoriteUrls.addAll(withContext(Dispatchers.IO) {
-                appSettings.getStringSet(KEY_FAVORITE_CHANNEL_URLS)
+                CctvPlayerPrefs.getFavoriteChannelUrls(this@MarmotLiveActivity)
             })
             // 键迁移（一次性，写回后不再执行）：
             // ① 云端：历史 "cloud_组#频道名" → "cloud#频道名"（分组会改名，如 付费→凤凰）
@@ -468,7 +542,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             if (migratedFavorites != favoriteUrls) {
                 favoriteUrls.clear()
                 favoriteUrls.addAll(migratedFavorites)
-                appSettings.putStringSetBlocking(KEY_FAVORITE_CHANNEL_URLS, favoriteUrls)
+                CctvPlayerPrefs.setFavoriteChannelUrls(this@MarmotLiveActivity, favoriteUrls)
                 AppLog.i(TAG, "收藏键迁移: URL 键迁移 $urlKeyMigrated 个，共 ${favoriteUrls.size} 个键")
             }
             var favoriteMatched = 0
@@ -482,10 +556,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             rebuildFavoriteLive()
             // 3. 恢复上次观看频道：优先按保存的 URL 反查（白名单频道），否则回退首个频道
             val lastUrl = withContext(Dispatchers.IO) {
-                appSettings.getString(KEY_LAST_CHANNEL_URL, null)
+                CctvPlayerPrefs.getLastChannelUrl(this@MarmotLiveActivity)
             }
             val savedFavContext = withContext(Dispatchers.IO) {
-                appSettings.getBoolean(KEY_LAST_PLAY_CONTEXT_FAVORITES, false)
+                CctvPlayerPrefs.getLastPlayContextFavorites(this@MarmotLiveActivity)
             }
             currentVod = provinces.flatMap { it.vods }.firstOrNull { it.url == lastUrl }
                 ?: provinces.first().vods.first()
@@ -497,7 +571,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             val restoreFavContext = savedFavContext && favoriteLive.vods.any { it.url == currentVod?.url }
             playContextFavorites = restoreFavContext
             if (savedFavContext && !restoreFavContext) {
-                appSettings.putBooleanBlocking(KEY_LAST_PLAY_CONTEXT_FAVORITES, false)
+                CctvPlayerPrefs.setLastPlayContextFavorites(this@MarmotLiveActivity, false)
             }
             playCurrent()
             AppToast.show(this@MarmotLiveActivity, R.string.activity_remote_switch_channel_tip)
@@ -663,8 +737,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         showLiveName(vod.name)
         // 播放UI若还显示着（刷新按钮触发），同步刷新控制栏标题
         if (isControllerShowing) updateControllerTitle()
-        // 记录上次观看频道（IO 写入，不阻塞）
-        appSettings.putStringBlocking(KEY_LAST_CHANNEL_URL, vod.url)
+        // 记录上次观看频道
+        CctvPlayerPrefs.setLastChannelUrl(this, vod.url)
     }
 
     // ==================== CCTV 原生直拉流（issue#106 阶段二） ====================
@@ -1582,7 +1656,7 @@ $scriptTags
     private fun setPlayContextFavorites(enabled: Boolean) {
         if (playContextFavorites == enabled) return
         playContextFavorites = enabled
-        appSettings.putBooleanBlocking(KEY_LAST_PLAY_CONTEXT_FAVORITES, enabled)
+        CctvPlayerPrefs.setLastPlayContextFavorites(this, enabled)
     }
 
     /** 频道列表适配器（RecyclerView，对标截图样式）。 */
@@ -1675,7 +1749,7 @@ $scriptTags
         vod.favorite = !vod.favorite
         val fk = favoriteKey(vod)
         if (vod.favorite) favoriteUrls.add(fk) else favoriteUrls.remove(fk)
-        appSettings.putStringSetBlocking(KEY_FAVORITE_CHANNEL_URLS, favoriteUrls)
+        CctvPlayerPrefs.setFavoriteChannelUrls(this, favoriteUrls)
         rebuildFavoriteLive()
         if (playContextFavorites && favoriteLive.vods.isEmpty()) {
             setPlayContextFavorites(false)
@@ -1781,7 +1855,7 @@ $scriptTags
                 // CCTV 档位持久化：下次进直播（任意频道）沿用用户手选档；
                 // 存稳定 key（label）而非显示文案，避免切换语言后 restore 失配（issue#132）
                 cctvQualityProvider.storageKeyOf(item)?.let {
-                    appSettings.putStringBlocking(KEY_CCTV_LIVE_QUALITY, it)
+                    CctvPlayerPrefs.setCctvLiveQuality(this, it)
                 }
             }
             if (!switched) {
@@ -2286,6 +2360,8 @@ $scriptTags
 
     override fun onPause() {
         super.onPause()
+        // 公益广告会跳到主进程 PlayerActivity 并继续 tick，`:web` 侧后台不停表会双计
+        mainHandler.removeCallbacks(teenModeTicker)
         // 原生直拉 + 后台播放：保持拉流出声（直播无续播语义，靠前台服务保活）。
         // WebView 路径（nativePlayer == null）受内核限制，仍按原逻辑暂停。
         if (PlaybackSessionCoordinator.startBackgroundIfAttached(this, nativePlayer)) {
@@ -2298,12 +2374,20 @@ $scriptTags
 
     override fun onResume() {
         super.onResume()
+        // 恢复前台后重新挂起青少年模式观看计时（先移除防与 initView 首次 post 叠加）
+        mainHandler.removeCallbacks(teenModeTicker)
+        mainHandler.postDelayed(teenModeTicker, 15_000L)
         PlaybackService.stop(this)
         webEngine?.onResume()
         nativePlayer?.playWhenReady = true
         // 直播页存续即在看：无论原生直拉还是 WebView 播放都保持屏幕常亮
         // （对标 PlayerActivity/CctvPlayerActivity，缺失时手机按系统超时熄屏）
         ViewUtils.keepScreenOn(this, true)
+        // 后台期间发生过渲染崩溃：回前台再重建（见 handleRenderProcessGone）
+        if (webRebuildPending) {
+            webRebuildPending = false
+            rebuildWebEngineAfterCrash()
+        }
     }
 
     override fun onDestroy() {

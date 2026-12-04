@@ -114,6 +114,13 @@ android {
             )
             ndk {
                 abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+                // 可选追加 ABI（逗号分隔）：仅用于本地在 x86_64 模拟器上测 release 包，
+                // 如 ./gradlew assembleRelease -PextraAbis=x86_64；正式发版不传参，内容不变
+                findProperty("extraAbis")?.toString()
+                    ?.split(',')
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?.let { abiFilters += it }
             }
         }
     }

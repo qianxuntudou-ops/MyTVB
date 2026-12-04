@@ -308,8 +308,10 @@ object ImageLoader {
             try {
                 val fetched = withContext(imageIoDispatcher) { fetchBytes(url) }
                 val bytes = fetched.bytes
+                // loadBitmap 服务头像挂件（外圈透明）与进度条预览雪碧图（按原始像素坐标裁帧），
+                // 必须 ARGB_8888 且不采样，否则丢透明 / 裁帧坐标错位（targetMaxSide = 0）。
                 val bmp = withContext(Dispatchers.Default) {
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    decodeBitmap(bytes, url, rgb565 = false, targetMaxSide = 0)
                 }
                 if (bmp != null) {
                     cache.put(url, bmp)
@@ -390,6 +392,7 @@ object ImageLoader {
             fallbackUrl = if (optimizedUrl != normalizedUrl) normalizedUrl else null,
             priority = priority,
             deferUntilPreDraw = deferUntilPreDraw,
+            rgb565 = true,
             onSuccess = { bmp ->
                 if (onPortraitDetected != null) {
                     onPortraitDetected(bmp.height > bmp.width)
@@ -411,7 +414,8 @@ object ImageLoader {
         loadInto(imageView, optimizedUrl, placeholder, error,
             fallbackUrl = if (optimizedUrl != normalizedUrl) normalizedUrl else null,
             cornerRadius = radiusPx,
-            priority = priority
+            priority = priority,
+            rgb565 = true
         )
     }
 
@@ -436,6 +440,7 @@ object ImageLoader {
             source = source,
             slot = slot,
             targetCount = targetCount,
+            rgb565 = true,
             onSuccess = { bmp ->
                 if (onPortraitDetected != null) {
                     onPortraitDetected(bmp.height > bmp.width)
@@ -497,7 +502,7 @@ object ImageLoader {
             .map { buildVideoCoverUrl(it) }
             .filter { it.isNotBlank() }
             .toList()
-        finalUrls.forEach { prefetch(it) }
+        finalUrls.forEach { prefetch(it, rgb565 = true) }
     }
 
     fun prefetchSeriesCovers(context: Context, urls: List<String?>) {
@@ -508,7 +513,7 @@ object ImageLoader {
             .map { buildSeriesCoverUrl(it) }
             .filter { it.isNotBlank() }
             .toList()
-        finalUrls.forEach { prefetch(it) }
+        finalUrls.forEach { prefetch(it, rgb565 = true) }
     }
 
     fun invalidateImageQualityCache() {
@@ -595,7 +600,10 @@ object ImageLoader {
         onSuccess: ((Bitmap) -> Unit)? = null,
         onError: (() -> Unit)? = null,
         deferUntilPreDraw: Boolean = false,
-        keepCurrentDrawable: Boolean = false
+        keepCurrentDrawable: Boolean = false,
+        // RGB_565 只用于不透明封面（视频封面 / 系列竖封），省一半位图内存；
+        // 头像、表情、弹幕、评论图等可能带透明的入口保持默认 ARGB_8888。
+        rgb565: Boolean = false
     ) {
         val ctx = imageView.context
         if (ctx is Activity && ctx.isDestroyed) return
@@ -668,7 +676,8 @@ object ImageLoader {
                     onSuccess = onSuccess,
                     onError = onError,
                     deferUntilPreDraw = deferUntilPreDraw,
-                    keepCurrentDrawable = keepCurrentDrawable
+                    keepCurrentDrawable = keepCurrentDrawable,
+                    rgb565 = rgb565
                 )
             }
             return
@@ -688,7 +697,8 @@ object ImageLoader {
                     onSuccess = onSuccess,
                     onError = onError,
                     deferUntilPreDraw = false,
-                    keepCurrentDrawable = keepCurrentDrawable
+                    keepCurrentDrawable = keepCurrentDrawable,
+                    rgb565 = rgb565
                 )
             }
             return
@@ -697,7 +707,7 @@ object ImageLoader {
         val startMs = SystemClock.elapsedRealtime()
         val job = scope.launch {
             try {
-                val request = loadImageData(url, priority)
+                val request = loadImageData(url, priority, rgb565)
                 val awaitStartMs = SystemClock.elapsedRealtime()
                 val data = request.deferred.await()
                 val awaitMs = SystemClock.elapsedRealtime() - awaitStartMs
@@ -726,7 +736,7 @@ object ImageLoader {
                         onSuccess?.invoke(bmp)
                     } else {
                         AppLog.w(TAG) { "cover decode null: elapsed=${SystemClock.elapsedRealtime() - startMs}ms queue=${data.queueMs}ms fetch=${fetchMs}ms decode=${decodeMs}ms priority=${data.priority} diskCache=${data.diskCacheHit} url=${url.takeLast(50)}" }
-                        handleLoadError(imageView, url, errorRes, fallbackUrl, circleCrop, cornerRadius, priority, onSuccess, onError)
+                        handleLoadError(imageView, url, errorRes, fallbackUrl, circleCrop, cornerRadius, priority, onSuccess, onError, rgb565)
                     }
                 }
             } catch (t: Throwable) {
@@ -735,7 +745,7 @@ object ImageLoader {
                 }
                 val elapsed = SystemClock.elapsedRealtime() - startMs
                 AppLog.w(TAG, "cover error: elapsed=${elapsed}ms url=${url.takeLast(50)}", t)
-                handleLoadError(imageView, url, errorRes, fallbackUrl, circleCrop, cornerRadius, priority, onSuccess, onError)
+                handleLoadError(imageView, url, errorRes, fallbackUrl, circleCrop, cornerRadius, priority, onSuccess, onError, rgb565)
             }
         }
         inFlight[imageView] = job
@@ -751,7 +761,9 @@ object ImageLoader {
         slot: Int,
         targetCount: Int,
         onSuccess: ((Bitmap) -> Unit)? = null,
-        retriedFallback: Boolean = false
+        retriedFallback: Boolean = false,
+        // RGB_565 只用于不透明封面（loadFastVideoCover）；loadFastAvatar 走默认 ARGB_8888。
+        rgb565: Boolean = false
     ) {
         val ctx = imageView.context
         if (ctx is Activity && ctx.isDestroyed) return
@@ -803,7 +815,8 @@ object ImageLoader {
                     slot = slot,
                     targetCount = targetCount,
                     onSuccess = onSuccess,
-                    retriedFallback = retriedFallback
+                    retriedFallback = retriedFallback,
+                    rgb565 = rgb565
                 )
             }
             return
@@ -817,7 +830,7 @@ object ImageLoader {
                 val fetchMs = SystemClock.elapsedRealtime() - fetchStartMs
                 val decodeStartMs = SystemClock.elapsedRealtime()
                 val bmp = withContext(Dispatchers.Default) {
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    decodeBitmap(bytes, url, rgb565, autoDecodeMaxSide(url))
                 }
                 val decodeMs = SystemClock.elapsedRealtime() - decodeStartMs
                 if (bmp != null) {
@@ -848,7 +861,8 @@ object ImageLoader {
                         slot = slot,
                         targetCount = targetCount,
                         onSuccess = onSuccess,
-                        retriedFallback = true
+                        retriedFallback = true,
+                        rgb565 = rgb565
                     )
                 } else {
                     if ((imageView.getTag(R.id.tag_image_loader_url) as? String) == url) {
@@ -871,7 +885,8 @@ object ImageLoader {
                         slot = slot,
                         targetCount = targetCount,
                         onSuccess = onSuccess,
-                        retriedFallback = true
+                        retriedFallback = true,
+                        rgb565 = rgb565
                     )
                 } else {
                     if ((imageView.getTag(R.id.tag_image_loader_url) as? String) == url) {
@@ -1017,7 +1032,8 @@ object ImageLoader {
         cornerRadius: Float,
         priority: Priority,
         onSuccess: ((Bitmap) -> Unit)?,
-        onError: (() -> Unit)?
+        onError: (() -> Unit)?,
+        rgb565: Boolean = false
     ) {
         if (fallbackUrl != null) {
             loadInto(imageView, fallbackUrl, errorRes, errorRes,
@@ -1025,7 +1041,8 @@ object ImageLoader {
                 cornerRadius = cornerRadius,
                 priority = priority,
                 onSuccess = onSuccess,
-                onError = onError
+                onError = onError,
+                rgb565 = rgb565
             )
         } else {
             if ((imageView.getTag(R.id.tag_image_loader_url) as? String) == url) {
@@ -1106,12 +1123,12 @@ object ImageLoader {
         imageView.setTag(R.id.tag_image_loader_predraw_listener, null)
     }
 
-    private fun prefetch(url: String, priority: Priority = Priority.LOW) {
+    private fun prefetch(url: String, priority: Priority = Priority.LOW, rgb565: Boolean = false) {
         if (url.isBlank()) return
         if (cache.get(url) != null) return
         imageDataScope.launch {
             try {
-                val request = loadImageData(url, priority)
+                val request = loadImageData(url, priority, rgb565)
                 val data = request.deferred.await()
                 val bmp = data.bitmap
                 if (bmp != null) {
@@ -1127,8 +1144,9 @@ object ImageLoader {
         }
     }
 
-    private fun loadImageData(url: String, priority: Priority): ImageDataRequest {
-        val requestKey = "${priority.name}:$url"
+    private fun loadImageData(url: String, priority: Priority, rgb565: Boolean = false): ImageDataRequest {
+        // 去重 key 带上 rgb565：同 URL 不同解码配置不共享 in-flight 请求。
+        val requestKey = "${priority.name}:$url:rgb565=$rgb565"
         synchronized(imageDataInFlight) {
             imageDataInFlight[requestKey]?.takeIf { it.deferred.isActive }?.let {
                 return ImageDataRequest(it.deferred, priority = it.priority, reused = true)
@@ -1145,7 +1163,7 @@ object ImageLoader {
                 val bitmap = if (isGif) {
                     null
                 } else {
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    decodeBitmap(bytes, url, rgb565, autoDecodeMaxSide(url))
                 }
                 ImageData(
                     bytes = bytes,
@@ -1175,6 +1193,51 @@ object ImageLoader {
         Priority.HIGH -> highPriorityImageDispatcher
         Priority.NORMAL -> normalPriorityImageDispatcher
         Priority.LOW -> lowPriorityImageDispatcher
+    }
+
+    // 采样兜底：非 B 站图源 / 未带 CDN 尺寸后缀的 URL，解码最长边超过此值时按 2 的幂降采样。
+    private const val DECODE_MAX_SIDE_FALLBACK = 720
+
+    /**
+     * 解码采样目标上限：hdslb 等带 CDN 尺寸后缀（如 @480w_270h_1c）的图 CDN 已按需缩放，
+     * 不采样（返回 0）；其余 URL（非 B 站图源、回退的原始 URL）最长边兜底 720px。
+     */
+    private fun autoDecodeMaxSide(url: String): Int {
+        if (isBilibiliImageUrl(url) && hasCdnSizeSuffix(url)) return 0
+        return DECODE_MAX_SIDE_FALLBACK
+    }
+
+    /** URL 扩展名之后带 `@` 处理后缀（CDN 尺寸档位）即视为已按需缩放。 */
+    private fun hasCdnSizeSuffix(url: String): Boolean {
+        val base = url.substringBefore('?')
+        val extensionIndex = base.lastIndexOf('.')
+        if (extensionIndex == -1) return false
+        return base.indexOf('@', startIndex = extensionIndex + 1) != -1
+    }
+
+    /**
+     * 统一解码入口：
+     * - [rgb565]：只用于不透明封面（视频封面 / 系列竖封），省一半位图内存；
+     *   头像、表情、弹幕图等可能带透明的路径传 false 保持 ARGB_8888。
+     * - [targetMaxSide]：>0 时先 inJustDecodeBounds 取原始尺寸，最长边超限则按 2 的幂设
+     *   inSampleSize（向下取整，解码结果允许略小于目标，不追加额外缩放）；0 表示不采样。
+     */
+    private fun decodeBitmap(bytes: ByteArray, url: String, rgb565: Boolean, targetMaxSide: Int): Bitmap? {
+        val opts = BitmapFactory.Options()
+        if (rgb565) {
+            opts.inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        if (targetMaxSide > 0) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val longestSide = maxOf(bounds.outWidth, bounds.outHeight)
+            if (longestSide > targetMaxSide) {
+                var sampleSize = 1
+                while (longestSide / sampleSize > targetMaxSide) sampleSize = sampleSize shl 1
+                opts.inSampleSize = sampleSize
+            }
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
     // ---------- 网络 ----------
@@ -1334,7 +1397,11 @@ object ImageLoader {
 
     private fun buildImageOkHttpClient(): OkHttpClient {
         val mainClient = NetworkManager.getOkHttpClient()
-        val cacheDir = File(MyBLBLApplication.instance.cacheDir, "image_http_cache")
+        // :web 进程与主进程分用不同磁盘缓存目录，避免并发写同一个 OkHttp DiskLruCache 的 journal
+        val cacheDir = File(
+            MyBLBLApplication.instance.cacheDir,
+            if (MyBLBLApplication.isWebProcess()) "image_http_cache_web" else "image_http_cache",
+        )
         return OkHttpClient.Builder()
             .dns(mainClient.dns)
             .protocols(mainClient.protocols)
@@ -1588,7 +1655,10 @@ object ImageLoader {
 
     private fun maxCacheBytes(): Int {
         val maxMemory = Runtime.getRuntime().maxMemory().toInt()
-        return maxMemory / 16
+        // heap dump 实测：maxMemory/16（32MB）时占用 97.8% 而命中率仅约 22%，
+        // 且卡片控件实际显示尺寸远小于解码位图，缓存的边际收益低。降到 /24（约 21MB），
+        // 置换压力换更低的常驻内存。
+        return maxMemory / 24
     }
 }
 

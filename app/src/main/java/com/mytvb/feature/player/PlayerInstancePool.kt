@@ -1,6 +1,7 @@
 package com.mytvb.feature.player
 
 import android.content.Context
+import android.media.AudioDeviceInfo
 import android.media.MediaCrypto
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -15,12 +16,16 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RendererCapabilities
+import androidx.media3.exoplayer.analytics.PlayerId
+import androidx.media3.exoplayer.audio.AudioOffloadSupport
+import androidx.media3.exoplayer.audio.AudioOutputProvider
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
@@ -521,6 +526,9 @@ object PlayerInstancePool {
      * 修法：断言违例时 flush 重置 sink 状态后重试一次（flush 会释放残留 inputBuffer 并清空
      * 待写数据，代价为丢一小段音频，好于整轮崩溃重建）。二次失败则上抛走原错误链。
      */
+    // Kotlin `by` 委托只为抽象方法生成转发；AudioSink 的 default 方法（release()/setPlayerId/
+    // setClock/setOutputStreamOffsetUs 等，见下方逐个补齐）不转发会落回接口空实现，
+    // DefaultAudioSink.release() 永不执行 → AudioManager 设备回调不注销（heap dump 实证泄漏）。
     private class SkipSampleTolerantAudioSink(
         private val delegate: AudioSink
     ) : AudioSink by delegate {
@@ -541,6 +549,48 @@ object PlayerInstancePool {
                 delegate.flush()
                 delegate.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
             }
+        }
+
+        // ---- 以下为 AudioSink（media3 1.9.3）带 default 实现的方法，委托不自动转发，逐个显式转 ----
+
+        override fun setPlayerId(playerId: PlayerId?) {
+            delegate.setPlayerId(playerId)
+        }
+
+        override fun setClock(clock: Clock) {
+            delegate.setClock(clock)
+        }
+
+        override fun getFormatOffloadSupport(format: Format): AudioOffloadSupport {
+            return delegate.getFormatOffloadSupport(format)
+        }
+
+        override fun setPreferredDevice(audioDeviceInfo: AudioDeviceInfo?) {
+            delegate.setPreferredDevice(audioDeviceInfo)
+        }
+
+        override fun setVirtualDeviceId(virtualDeviceId: Int) {
+            delegate.setVirtualDeviceId(virtualDeviceId)
+        }
+
+        override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
+            delegate.setOutputStreamOffsetUs(outputStreamOffsetUs)
+        }
+
+        override fun setOffloadMode(offloadMode: Int) {
+            delegate.setOffloadMode(offloadMode)
+        }
+
+        override fun setOffloadDelayPadding(delayInFrames: Int, paddingInFrames: Int) {
+            delegate.setOffloadDelayPadding(delayInFrames, paddingInFrames)
+        }
+
+        override fun setAudioOutputProvider(audioOutputProvider: AudioOutputProvider) {
+            delegate.setAudioOutputProvider(audioOutputProvider)
+        }
+
+        override fun release() {
+            delegate.release()
         }
     }
 

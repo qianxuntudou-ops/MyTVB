@@ -5,7 +5,9 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import com.mytvb.core.common.log.AppLog
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.ConcurrentHashMap
@@ -163,6 +165,29 @@ object H5eWebViewDecryptor {
         android.webkit.WebView.getCurrentWebViewPackage() != null
     }.getOrDefault(true)
 
+    /**
+     * 离屏 WebView 渲染进程丢失兜底（回调在主线程）：返回 true 保住宿主进程。
+     *
+     * 字段清理口径与 [release] 一致，下一次 [ensureReady] 会自动重建 WebView 并重开会话；
+     * 在途/等待中的解密请求按失败收尾（逐个唤醒闭包内的 latch，等待方不会永久挂着）。
+     * 旧实例只剥离销毁，不能 loadUrl("about:blank")——渲染进程已没了，切空白页会白白
+     * 再拉起一个。不持对象锁：解密线程可能在锁内等重建 latch，持锁会让主线程跟着阻塞。
+     */
+    fun handleRenderProcessGone(wv: WebView): Boolean {
+        AppLog.e(TAG, "离屏解密 WebView 渲染进程丢失，销毁待重建")
+        pending.values.forEach { it("err:render process gone") }
+        pending.clear()
+        webView = null
+        initFailed = null
+        sessionBegun = false
+        mainHandler.post {
+            runCatching { wv.removeAllViews() }
+            runCatching { wv.destroy() }
+            AppLog.i(TAG, "崩溃的离屏解密 WebView 已销毁")
+        }
+        return true
+    }
+
     // ---- 内部 ----
 
     /** 轮询 H5EBridge 就绪（bundle 异步加载 + wasm instantiate）。 */
@@ -221,6 +246,13 @@ object H5eWebViewDecryptor {
         wv.layoutParams = android.view.ViewGroup.LayoutParams(1, 1)
         wv.layout(0, 0, 1, 1)
         wv.addJavascriptInterface(Bridge(), "H5eNative")
+        // 渲染进程崩溃兜底：返回 true 让宿主进程不被系统连坐杀掉（默认 false 会杀进程）
+        wv.webViewClient = object : WebViewClient() {
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?
+            ): Boolean = handleRenderProcessGone(view ?: wv)
+        }
         wv.loadUrl("file:///android_asset/h5e/h5e_decrypt.html")
         return wv
     }

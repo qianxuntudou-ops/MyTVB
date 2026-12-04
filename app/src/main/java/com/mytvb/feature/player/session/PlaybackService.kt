@@ -13,7 +13,9 @@ import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.collect.ImmutableList
+import com.mytvb.MyBLBLApplication
 import com.mytvb.R
+import com.mytvb.core.common.app.WebProcessReaper
 import com.mytvb.core.common.log.AppLog
 
 /**
@@ -25,7 +27,10 @@ import com.mytvb.core.common.log.AppLog
  * 启动时机：宿主进入后台且「后台播放」开关开启（见各宿主的 onStop/onPause）。
  * 前台播放不启动本服务，避免常驻通知。
  */
-class PlaybackService : MediaSessionService() {
+open class PlaybackService : MediaSessionService() {
+
+    /** 前台通知 ID：子类按进程覆写（主进程 4101 / :web 进程 4102），避免跨进程互相顶掉。 */
+    protected open val notificationId: Int = 4101
 
     private lateinit var notificationProvider: PlaybackNotificationProvider
 
@@ -33,7 +38,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         instance = this
         ensureChannel()
-        notificationProvider = PlaybackNotificationProvider(this)
+        notificationProvider = PlaybackNotificationProvider(this, notificationId)
         setMediaNotificationProvider(notificationProvider)
     }
 
@@ -53,7 +58,7 @@ class PlaybackService : MediaSessionService() {
         runCatching { addSession(session) }
             .onFailure { AppLog.w(TAG, "addSession failed", it) }
         runCatching {
-            startForeground(NOTIFICATION_ID, notificationProvider.buildNotification())
+            startForeground(notificationId, notificationProvider.buildNotification())
         }.onFailure { AppLog.w(TAG, "startForeground failed", it) }
         AppLog.i(TAG, "foreground started title=${PlaybackSessionCoordinator.nowPlaying?.title}")
         return super.onStartCommand(intent, flags, startId)
@@ -62,7 +67,7 @@ class PlaybackService : MediaSessionService() {
     fun refreshNotification() {
         if (PlaybackSessionCoordinator.currentSession() == null) return
         runCatching {
-            startForeground(NOTIFICATION_ID, notificationProvider.buildNotification())
+            startForeground(notificationId, notificationProvider.buildNotification())
         }
     }
 
@@ -80,6 +85,9 @@ class PlaybackService : MediaSessionService() {
         PlaybackSessionCoordinator.currentSession()?.let { runCatching { removeSession(it) } }
         if (instance === this) instance = null
         super.onDestroy()
+        // instance 已置空：此时若 :web 进程已无页面（后台播放停止且无页面），立即回收整个进程；
+        // 用同步版而非延迟版——进程随即进入缓存态可能被冻结，延迟退出会永远跑不到
+        WebProcessReaper.exitIfIdleNow(this)
     }
 
     private fun ensureChannel() {
@@ -98,16 +106,23 @@ class PlaybackService : MediaSessionService() {
     companion object {
         private const val TAG = "PlaybackService"
         const val CHANNEL_ID = "myblbl_playback"
-        const val NOTIFICATION_ID = 4101
 
         @Volatile
         private var instance: PlaybackService? = null
+
+        /** 本进程是否有运行中的播放服务（onCreate 赋值 / onDestroy 置空），供 :web 进程回收器判断 */
+        fun hasRunningInstance(): Boolean = instance != null
 
         /** 宿主进入后台且后台播放开启时调用；必须已有 MediaSession 且挂的正是当前 player。 */
         fun start(context: Context) {
             if (PlaybackSessionCoordinator.currentSession() == null) return
             val appContext = context.applicationContext
-            val intent = Intent(appContext, PlaybackService::class.java)
+            // :web 进程的 MediaSession 挂在本进程静态区，只有同进程的 CctvPlaybackService
+            // 能读到 currentSession()；主进程仍走 PlaybackService。
+            val serviceClass =
+                if (MyBLBLApplication.isWebProcess()) CctvPlaybackService::class.java
+                else PlaybackService::class.java
+            val intent = Intent(appContext, serviceClass)
             // 刻意用 startService 而非 startForegroundService：后者一旦被调用，AMS 就强制要求
             // 5 秒内 startForeground，而「切后台后立刻退出播放页」会把 session 提前解绑，
             // mediaPlayback 类型拿不到 active session 时 startForeground 必失败，最终进程崩溃
@@ -121,7 +136,13 @@ class PlaybackService : MediaSessionService() {
 
         fun stop(context: Context) {
             val appContext = context.applicationContext
-            runCatching { appContext.stopService(Intent(appContext, PlaybackService::class.java)) }
+            // 与 start() 一致按进程选择组件：stopService 若指定另一进程的组件，
+            // 会把那个进程正在运行的前台服务停掉（跨进程误停后台播放）。
+            // 对未启动的组件 stopService 是空操作。
+            val serviceClass =
+                if (MyBLBLApplication.isWebProcess()) CctvPlaybackService::class.java
+                else PlaybackService::class.java
+            runCatching { appContext.stopService(Intent(appContext, serviceClass)) }
         }
 
         fun refresh() {
@@ -135,7 +156,8 @@ class PlaybackService : MediaSessionService() {
  * 电视端通知栏不常驻，通知主要承担「前台服务载体 + 点击回播放页」。
  */
 private class PlaybackNotificationProvider(
-    private val context: Context
+    private val context: Context,
+    private val notificationId: Int
 ) : MediaNotification.Provider {
 
     override fun createNotification(
@@ -144,7 +166,7 @@ private class PlaybackNotificationProvider(
         actionFactory: MediaNotification.ActionFactory,
         onNotificationChangedCallback: MediaNotification.Provider.Callback
     ): MediaNotification =
-        MediaNotification(PlaybackService.NOTIFICATION_ID, buildNotification())
+        MediaNotification(notificationId, buildNotification())
 
     override fun handleCustomCommand(
         mediaSession: MediaSession,

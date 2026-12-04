@@ -18,6 +18,7 @@ import com.mytvb.core.ui.decoration.GridSpacingItemDecoration
 import com.mytvb.core.ui.focus.FocusAutoSwitch
 import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.databinding.DialogHongguoDetailBinding
+import com.mytvb.feature.hongguo.net.HongguoCoverUrl
 import com.mytvb.feature.hongguo.net.HongguoWeb
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -144,7 +145,8 @@ class HongguoDetailDialog(
         if (h.cover.isNotBlank()) {
             ImageLoader.load(
                 imageView = binding.imageCover,
-                url = h.cover,
+                // 左海报固定 px240 宽，480 档已 2 倍余量（shrink 只缩不放）
+                url = HongguoCoverUrl.rewrite(h.cover, 480),
                 placeholder = R.drawable.default_video,
                 error = R.drawable.default_video
             )
@@ -214,7 +216,8 @@ class HongguoDetailDialog(
                 ).filterNotNull().joinToString(" · ")
                 ImageLoader.load(
                     imageView = binding.imageCover,
-                    url = d.drama.cover,
+                    // 左海报固定 px240 宽，480 档已 2 倍余量（shrink 只缩不放）
+                    url = HongguoCoverUrl.rewrite(d.drama.cover, 480),
                     placeholder = R.drawable.default_video,
                     error = R.drawable.default_video
                 )
@@ -267,7 +270,8 @@ class HongguoDetailDialog(
         ).filterNotNull().joinToString(" · ")
         ImageLoader.load(
             imageView = binding.imageCover,
-            url = d.drama.cover.ifBlank { hint?.cover.orEmpty() },
+            // 左海报固定 px240 宽，480 档已 2 倍余量（shrink 只缩不放）
+            url = HongguoCoverUrl.rewrite(d.drama.cover.ifBlank { hint?.cover.orEmpty() }, 480),
             placeholder = R.drawable.default_video,
             error = R.drawable.default_video
         )

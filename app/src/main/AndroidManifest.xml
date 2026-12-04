@@ -81,19 +81,21 @@
             android:theme="@style/Theme.MyBLBL"
             tools:ignore="DiscouragedApi" />
 
-        <!-- CCTV 影视（央视片库点播，WebView 承载官方页面播放器 + 自研控制条） -->
+        <!-- CCTV 影视（央视片库点播，WebView 承载官方页面播放器 + 自研控制条，独立 :web 进程隔离内存） -->
         <activity
             android:name=".ui.activity.CctvVodPlayerActivity"
             android:exported="false"
+            android:process=":web"
             android:screenOrientation="sensorLandscape"
             android:configChanges="screenSize|orientation|keyboardHidden"
             android:theme="@style/Theme.MyBLBL"
             tools:ignore="DiscouragedApi" />
 
-        <!-- TV 直播（Marmot 引擎，WebView + tv-web 脚本） -->
+        <!-- TV 直播（Marmot 引擎，WebView + tv-web 脚本，独立 :web 进程隔离内存） -->
         <activity
             android:name=".ui.activity.MarmotLiveActivity"
             android:exported="false"
+            android:process=":web"
             android:screenOrientation="sensorLandscape"
             android:configChanges="screenSize|orientation|keyboardHidden|screenLayout|uiMode"
             android:theme="@style/Theme.MyBLBL"
@@ -140,6 +142,17 @@
             android:name=".feature.player.session.PlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
+            </intent-filter>
+        </service>
+
+        <!-- :web 进程的 CCTV 页面后台播放，声明与 PlaybackService 一致，仅进程不同 -->
+        <service
+            android:name=".feature.player.session.CctvPlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback"
+            android:process=":web">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>

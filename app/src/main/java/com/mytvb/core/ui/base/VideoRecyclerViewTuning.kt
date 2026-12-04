@@ -3,7 +3,12 @@ package com.mytvb.core.ui.base
 import androidx.recyclerview.widget.RecyclerView
 
 object VideoRecyclerViewTuning {
-    private const val DEFAULT_ITEM_VIEW_CACHE_SIZE = 8
+    /**
+     * mCachedViews 里的 holder 不触发 onViewRecycled，位图一直挂在已 detach 的卡片上；
+     * 每个 RecyclerView 最多滞留 8 张（旧值）封面对回收后的内存滞留贡献明显，
+     * 降到 2 已足够覆盖小幅来回滚动的复用（跨页复用靠 sharedVideoPool 承接）。
+     */
+    private const val DEFAULT_ITEM_VIEW_CACHE_SIZE = 2
 
     /**
      * 跨页共享池单桶上限。TV 一屏视频卡约 8~16 张，32 个 holder 足够覆盖两个整屏，

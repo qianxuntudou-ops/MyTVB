@@ -446,6 +446,7 @@
     <string name="cctv_vod_last_watched">上次观看</string>
     <string name="cctv_vod_empty">暂无内容</string>
     <string name="cctv_vod_load_failed">加载失败，请重试</string>
+    <string name="cctv_web_render_gone_exit">页面渲染异常，已退出，请重新进入</string>
     <string name="cctv_vod_episodes_loading">正在获取剧集…</string>
     <string name="cctv_vod_stream_loading">正在获取播放地址…</string>
     <string name="cctv_vod_stream_failed">播放地址获取失败</string>

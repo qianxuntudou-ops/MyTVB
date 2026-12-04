@@ -16,8 +16,9 @@ import org.koin.mp.KoinPlatform
  * 青少年模式 - 观看/休息时长计时器（单例）。
  *
  * 设计要点：
- * - `teen_accumulated_ms` 是**持久化的累计观看毫秒**，每段播放结束后立即写回 DataStore，
- *   关 APP / 杀进程 / 重启后继续累加。
+ * - 观看累计 / 公益广告累计 / 休息开始戳存独立小文件（[TeenWatchStateStore]），
+ *   主进程与 `:web` 进程每次读写都直接走磁盘，跨进程天然同步（app_settings 是单进程
+ *   DataStore，两个进程写会互相整文件覆盖，不能用）；关 APP / 杀进程 / 重启后继续累加。
  * - 播放段计时用 [SystemClock.elapsedRealtime]：只关心"实际播放了多久"，抗改系统时间。
  * - 休息判定用墙钟 [System.currentTimeMillis]：孩子改系统时间或杀进程都绕不过休息。
  * - 休息上限为 0 → 整个时间限制关闭（不计时也不拦截，青少年保护开关仍独立生效）。
@@ -26,17 +27,18 @@ object TeenModeTimer {
 
     private const val TAG = "TeenModeTimer"
 
+    // 设置项（上限 / 休息时长 / 公益广告开关与间隔）单进程只读，仍存 app_settings
     private const val KEY_WATCH_LIMIT_MIN = "teen_watch_limit_min"
     private const val KEY_REST_LIMIT_MIN = "teen_rest_limit_min"
-    private const val KEY_ACCUMULATED_MS = "teen_accumulated_ms"
-    private const val KEY_REST_START_MS = "teen_rest_start_ms"
     private const val KEY_PSAS_ENABLED = "teen_psas_enabled"
     private const val KEY_PSAS_INTERVAL_MIN = "teen_psas_interval_min"
-    private const val KEY_PSAS_ACCUMULATED_MS = "teen_psas_accumulated_ms"
 
     private val appSettings: AppSettingsDataStore get() = KoinPlatform.getKoin().get()
 
-    /** 当前播放段的起始 elapsedRealtime；null 表示未在播放。 */
+    /** 状态文件按需拿 context：每次读写直接落盘，不做进程内缓存。 */
+    private val appContext: Context get() = KoinPlatform.getKoin().get()
+
+    /** 当前播放段的起始 elapsedRealtime；null 表示未在播放（进程内概念，不需持久化）。 */
     private var segmentStartElapsedMs: Long? = null
 
     /** 是否处于休息状态。供 PlayerActivity 观察以达上限立即退出。 */
@@ -79,7 +81,8 @@ object TeenModeTimer {
 
     /** 休息开始墙钟戳（毫秒），未进入休息返回 0。供倒计时计算用。 */
     fun getRestStartMs(): Long {
-        return appSettings.getCachedLong(KEY_REST_START_MS, 0L)
+        // 直接读盘：主/`:web` 进程共用同一状态文件，天然同步
+        return TeenWatchStateStore.read(appContext).restStartMs
     }
 
     // ==================== 公益广告（PSAS）====================
@@ -98,7 +101,7 @@ object TeenModeTimer {
     /**
      * 检查是否触发公益广告：开关开 + 间隔>0 + 广告累计已达间隔 + 广告列表就绪。
      * 触发后清零「广告累计」（重新开始计），返回 true 让调用方启动公益广告。
-     * 独立于休息计时：用 KEY_PSAS_ACCUMULATED_MS，不影响休息的累计值。
+     * 独立于休息计时：用 psas_ms，不影响休息的累计值。
      */
     fun checkAndConsumePsasTrigger(): Boolean {
         if (!isPsasEnabled()) return false
@@ -107,11 +110,12 @@ object TeenModeTimer {
         val intervalMin = getPsasIntervalMin()
         if (intervalMin <= 0) return false
         val intervalMs = intervalMin.toLong() * 60_000L
-        val psasAccumulated = appSettings.getCachedInt(KEY_PSAS_ACCUMULATED_MS, 0)
-        if (psasAccumulated < intervalMs) return false
+        // 读→改→写在同一次同步调用里完成：先从文件读最新值再清零写回，两个进程互不覆盖
+        val state = TeenWatchStateStore.read(appContext)
+        if (state.psasMs < intervalMs) return false
         // 触发：清零广告累计，重新开始计
-        appSettings.putIntBlocking(KEY_PSAS_ACCUMULATED_MS, 0)
-        AppLog.i(TAG, "psas triggered, reset psas accumulated. psasAccumulated=$psasAccumulated intervalMs=$intervalMs")
+        TeenWatchStateStore.write(appContext, state.copy(psasMs = 0L))
+        AppLog.i(TAG, "psas triggered, reset psas accumulated. psasAccumulated=${state.psasMs} intervalMs=$intervalMs")
         return true
     }
 
@@ -170,21 +174,25 @@ object TeenModeTimer {
     private fun settleSegment(fromElapsedMs: Long) {
         val delta = (SystemClock.elapsedRealtime() - fromElapsedMs).coerceAtLeast(0L)
         if (delta <= 0L) return
-        val deltaInt = delta.toInt()
-        // 1) 休息累计
-        val accumulated = appSettings.getCachedInt(KEY_ACCUMULATED_MS, 0) + deltaInt
+        // 主进程与 `:web` 进程同一逻辑路径：直接读盘累加写回，天然跨进程同步
+        applyMillisAndPersist(normalMs = delta, psasMs = delta)
+    }
+
+    /** 落盘与达限判定：一次「读→改→写」内完成，不用缓存值，两个进程的进度互不覆盖。 */
+    private fun applyMillisAndPersist(normalMs: Long, psasMs: Long) {
+        // 先从文件读最新值（另一进程可能刚写过），再修改，再写回
+        val current = TeenWatchStateStore.read(appContext)
+        val accumulated = current.normalMs + normalMs
         val limitMs = getWatchLimitMs()
-        appSettings.putIntBlocking(KEY_ACCUMULATED_MS, accumulated)
-        // 2) 公益广告累计（独立计数器，和休息互不干扰）
-        val psasAccumulated = appSettings.getCachedInt(KEY_PSAS_ACCUMULATED_MS, 0) + deltaInt
-        appSettings.putIntBlocking(KEY_PSAS_ACCUMULATED_MS, psasAccumulated)
-        if (limitMs in 1..accumulated.toLong()) {
+        // 同步写回：观看累计 + 公益广告累计（独立计数器，和休息互不干扰）
+        var next = current.copy(normalMs = accumulated, psasMs = current.psasMs + psasMs)
+        if (limitMs in 1..accumulated) {
             // 达休息上限：写休息开始戳、触发休息状态，并清零广告累计（休息后重新计）
-            appSettings.putLongBlocking(KEY_REST_START_MS, System.currentTimeMillis())
-            appSettings.putIntBlocking(KEY_PSAS_ACCUMULATED_MS, 0)
+            next = next.copy(restStartMs = System.currentTimeMillis(), psasMs = 0L)
             _restingFlow.value = true
             AppLog.i(TAG, "watch limit reached, enter rest. accumulated=$accumulated")
         }
+        TeenWatchStateStore.write(appContext, next)
     }
 
     /**
@@ -195,17 +203,17 @@ object TeenModeTimer {
         if (!isTimeLimitEnabled()) {
             return false
         }
-        val restStart = appSettings.getCachedLong(KEY_REST_START_MS, 0L)
+        // 直接读盘：主/`:web` 进程共用同一状态文件，天然同步
+        val state = TeenWatchStateStore.read(appContext)
+        val restStart = state.restStartMs
         if (restStart <= 0L) {
             return false
         }
         val restLimitMs = getRestLimitMin().toLong() * 60_000L
         val elapsed = System.currentTimeMillis() - restStart
         if (elapsed >= restLimitMs) {
-            // 休息到期：清零累计、清休息戳、清计时段起点、清广告累计，恢复观看从头计时。
-            appSettings.removeBlocking(KEY_REST_START_MS)
-            appSettings.putIntBlocking(KEY_ACCUMULATED_MS, 0)
-            appSettings.putIntBlocking(KEY_PSAS_ACCUMULATED_MS, 0)
+            // 休息到期：用刚读到的最新状态清零累计与休息戳（一次同步写回），恢复观看从头计时。
+            TeenWatchStateStore.write(appContext, state.copy(normalMs = 0L, psasMs = 0L, restStartMs = 0L))
             segmentStartElapsedMs = null
             _restingFlow.value = false
             AppLog.i(TAG, "rest ended, reset accumulated. elapsed=$elapsed restLimitMs=$restLimitMs")
@@ -228,7 +236,8 @@ object TeenModeTimer {
 
     private fun remainingRestMin(): Int? {
         if (!isResting()) return null
-        val restStart = appSettings.getCachedLong(KEY_REST_START_MS, 0L)
+        // 直接读盘拿最新休息开始戳，保证两进程倒计时一致
+        val restStart = TeenWatchStateStore.read(appContext).restStartMs
         val restLimitMs = getRestLimitMin().toLong() * 60_000L
         val remainingMs = (restLimitMs - (System.currentTimeMillis() - restStart)).coerceAtLeast(0L)
         // 向上取整：剩余 30 秒也显示 1 分钟
@@ -240,9 +249,8 @@ object TeenModeTimer {
      * 例如把上限调大后，旧累计值可能已超新上限，会立刻误触发休息。
      */
     fun resetForLimitChange() {
-        appSettings.putIntBlocking(KEY_ACCUMULATED_MS, 0)
-        appSettings.putIntBlocking(KEY_PSAS_ACCUMULATED_MS, 0)
-        appSettings.removeBlocking(KEY_REST_START_MS)
+        // 重置改清独立状态文件（写全 0），不再清 app_settings 的旧累计 key
+        TeenWatchStateStore.write(appContext, TeenWatchStateStore.State(normalMs = 0L, psasMs = 0L, restStartMs = 0L))
         segmentStartElapsedMs = null
         _restingFlow.value = false
         AppLog.i(TAG, "reset for limit change")

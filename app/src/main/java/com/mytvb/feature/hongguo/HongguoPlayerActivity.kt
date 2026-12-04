@@ -1489,6 +1489,9 @@ class HongguoPlayerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // 后台超时/播放错误 finish 时面板可能仍开着，不关会滞留持 Activity context 的 Dialog 窗口；
+        // 重复 dismiss 安全（Dialog 未显示时为 no-op，dismiss 回调只清引用与回焦）。
+        rightPanel?.dismiss()
         super.onDestroy()
         backgroundTimeout?.let { android.os.Handler(mainLooper).removeCallbacks(it) }
         backgroundTimeout = null

@@ -8,11 +8,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.RequiresApi
 import com.mytvb.core.common.log.AppLog
 import java.io.ByteArrayInputStream
 import java.util.concurrent.atomic.AtomicInteger
@@ -166,6 +168,25 @@ class CmgWebSigner private constructor(private val context: android.content.Cont
                 }
                 return null
             }
+
+            /**
+             * 渲染进程丢失（API 26+）：接管返回 true，防止整个宿主进程被系统连坐杀掉。
+             * 在途请求按失败收尾。不能走 [finish]：它会 post 一发 about:blank，
+             * 给已崩溃的 WebView 再拉起一个渲染进程（destroy()/cancel() 只清状态不回调 sink，
+             * 故这里手动收尾）。
+             */
+            @RequiresApi(Build.VERSION_CODES.O)
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                AppLog.e(TAG, "签名 WebView 渲染进程丢失 didCrash=${detail.didCrash()}")
+                val sink = resultSink
+                resultSink = null
+                currentRequest = null
+                mainHandler.removeCallbacks(timeoutRunnable)
+                mainHandler.removeCallbacks(loadHomeRunnable)
+                sink?.invoke(null, "WebView 渲染进程丢失")
+                destroyWebViewQuietly()
+                return true
+            }
         }
         view.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(message: android.webkit.ConsoleMessage?): Boolean {
@@ -210,6 +231,15 @@ class CmgWebSigner private constructor(private val context: android.content.Cont
     /** 整体销毁（页面退出时）。 */
     fun destroy() {
         cancel()
+        destroyWebViewQuietly()
+    }
+
+    /**
+     * 只移除并销毁 WebView 本体（[destroy] 与渲染进程丢失回调共用）：
+     * 崩溃的 WebView 不能再 loadUrl("about:blank")——渲染进程已没了，
+     * 再 load 就是白白拉起一个新渲染进程。
+     */
+    private fun destroyWebViewQuietly() {
         webView?.let { view ->
             (view.parent as? ViewGroup)?.removeView(view)
             view.destroy()

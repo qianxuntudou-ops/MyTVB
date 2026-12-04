@@ -388,6 +388,7 @@
     <string name="cctv_vod_last_watched">上次觀看</string>
     <string name="cctv_vod_empty">暫無內容</string>
     <string name="cctv_vod_load_failed">載入失敗，請重試</string>
+    <string name="cctv_web_render_gone_exit">頁面渲染異常，已退出，請重新進入</string>
     <string name="cctv_vod_episodes_loading">正在取得劇集…</string>
     <string name="cctv_vod_stream_loading">正在取得播放連結…</string>
     <string name="cctv_vod_stream_failed">播放連結取得失敗</string>
