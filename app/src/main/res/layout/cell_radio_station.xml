@@ -26,37 +26,37 @@
         android:id="@+id/tv_station_name"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/px24"
+        android:layout_marginStart="@dimen/px8"
         android:layout_marginEnd="@dimen/px8"
         android:ellipsize="end"
         android:singleLine="true"
         android:textColor="?android:attr/textColorPrimary"
         android:textSize="@dimen/px28"
         app:layout_constraintBottom_toTopOf="@id/tv_station_program"
-        app:layout_constraintEnd_toStartOf="@id/iv_station_playing"
-        app:layout_constraintStart_toEndOf="@id/iv_station_logo"
+        app:layout_constraintEnd_toStartOf="@id/iv_station_favorite"
+        app:layout_constraintStart_toEndOf="@id/iv_station_playing"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintVertical_chainStyle="packed"
-        app:layout_goneMarginEnd="0dp" />
+        app:layout_goneMarginEnd="0dp"
+        app:layout_goneMarginStart="@dimen/px24" />
 
     <com.mytvb.core.ui.view.PlayingEqualizerView
         android:id="@+id/iv_station_playing"
         android:layout_width="@dimen/px30"
         android:layout_height="@dimen/px22"
-        android:layout_marginEnd="@dimen/px8"
+        android:layout_marginStart="@dimen/px8"
         android:clickable="false"
         android:contentDescription="@null"
         android:focusable="false"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@id/tv_station_name"
-        app:layout_constraintEnd_toStartOf="@id/iv_station_favorite"
+        app:layout_constraintStart_toEndOf="@id/iv_station_logo"
         app:layout_constraintTop_toTopOf="@id/tv_station_name" />
 
     <TextView
         android:id="@+id/tv_station_program"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/px24"
         android:layout_marginTop="@dimen/px4"
         android:layout_marginEnd="@dimen/px16"
         android:ellipsize="end"
@@ -66,7 +66,7 @@
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toStartOf="@id/iv_station_favorite"
-        app:layout_constraintStart_toEndOf="@id/iv_station_logo"
+        app:layout_constraintStart_toStartOf="@id/tv_station_name"
         app:layout_constraintTop_toBottomOf="@id/tv_station_name"
         app:layout_goneMarginEnd="0dp" />
 

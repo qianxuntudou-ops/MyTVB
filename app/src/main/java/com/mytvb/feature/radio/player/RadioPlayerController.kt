@@ -192,15 +192,6 @@ class RadioPlayerController(
         playInternal(station, 0)
     }
 
-    /** 手动切下一线路：无会话 / 单线路 / 播放器未初始化时不动作返回 false。 */
-    fun switchToNextSource(): Boolean {
-        val station = _state.value.station ?: return false
-        if (!playerInitialized || station.sources.size <= 1) return false
-        val next = (_state.value.sourceIndex + 1) % station.sources.size
-        playInternal(station, next)
-        return true
-    }
-
     /** 起播指定电台的 [startIndex] 线路。播放前若目录已超过签名安全窗口先续签。 */
     private fun playInternal(station: RadioStation, startIndex: Int) {
         val currentGeneration = ++generation

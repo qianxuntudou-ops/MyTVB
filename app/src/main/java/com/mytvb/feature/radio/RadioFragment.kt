@@ -1,15 +1,10 @@
 package com.mytvb.feature.radio
 
-import android.content.res.ColorStateList
-import android.graphics.Outline
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
-import android.widget.ImageView
-import androidx.core.widget.ImageViewCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
@@ -36,14 +31,11 @@ import com.mytvb.feature.radio.model.RadioCategory
 import com.mytvb.feature.radio.model.RadioGenre
 import com.mytvb.feature.radio.model.RadioProvince
 import com.mytvb.feature.radio.model.RadioStation
-import com.mytvb.feature.radio.player.RadioPlaybackState
 import com.mytvb.feature.radio.player.RadioPlaybackStatus
 import com.mytvb.feature.radio.player.RadioPlayerController
-import com.mytvb.feature.radio.ui.RadioEqualizerView
 import com.mytvb.feature.radio.ui.RadioGenreAdapter
 import com.mytvb.feature.radio.ui.RadioProvinceAdapter
 import com.mytvb.feature.radio.ui.RadioStationAdapter
-import com.mytvb.feature.radio.ui.resolveThemeColor
 import com.mytvb.ui.activity.MainActivity
 import com.mytvb.ui.fragment.main.MainNavigationViewModel
 import com.mytvb.ui.fragment.main.MainTabFocusTarget
@@ -57,7 +49,8 @@ import org.koin.mp.KoinPlatform
 
 /**
  * 网络收音机主页面（侧栏「广播」tab）：
- * 顶部五页签（中央广播 / 地方台 / 网络台 / 分类 / 我的收藏）+ 省份/分类筛选 chip + 三列电台列表 + 右侧播放面板。
+ * 顶部五页签（中央广播 / 地方台 / 网络台 / 分类 / 我的收藏）+ 省份/分类筛选 chip + 四列电台列表。
+ * OK 正在播的台 = 播放/暂停切换，长按 = 收藏；线路失败由 RadioFallbackPolicy 自动换线。
  */
 class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
 
@@ -77,6 +70,7 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
     private var stations: List<RadioStation> = emptyList()
     private var favoriteIds: Set<String> = emptySet()
     private var listStatus: ListStatus = ListStatus.LOADING
+    private var errorToastShown: Boolean = false
 
     private var lastFocusedPosition: Int = 0
     private var chipFocusSeq: Int = 0
@@ -94,7 +88,6 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
         onTopEdgeUp = ::focusAboveStationList,
         onLeftEdge = ::focusSidebar,
         onBottomEdgeDown = { true },
-        onRightEdge = ::focusPanelFromList,
     )
 
     private val provinceAdapter = RadioProvinceAdapter(
@@ -129,8 +122,6 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
         setupGenreList()
         setupStationList()
         setupRetryButton()
-        setupPanel()
-        renderPanel(playerController.state.value)
         observePlaybackState()
         observeNavigationEvents()
         val cachedRanks = RadioRankSource.instance.loadCached()
@@ -172,8 +163,7 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
         if (currentBinding.tabRadio.hasFocus()) {
             return false
         }
-        val inContentArea = currentBinding.radioPanel.root.hasFocus() ||
-            currentBinding.rvRadioStations.hasFocus() ||
+        val inContentArea = currentBinding.rvRadioStations.hasFocus() ||
             currentBinding.rvRadioProvinces.hasFocus() ||
             currentBinding.rvRadioGenres.hasFocus() ||
             currentBinding.emptyRadio.hasFocus()
@@ -185,7 +175,6 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
 
     override fun onDestroyView() {
         (activity as? MainActivity)?.setRadioSidebarPlaying(false)
-        _binding?.radioPanel?.eqPanel?.setMode(RadioEqualizerView.Mode.HIDDEN)
         chipFocusSeq++
         loadJob?.cancel()
         loadJob = null
@@ -285,115 +274,19 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
         }
     }
 
-    private fun setupPanel() {
-        val panel = binding.radioPanel
-        val radius = resources.getDimension(R.dimen.px28)
-        panel.ivPanelLogo.clipToOutline = true
-        panel.ivPanelLogo.outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, radius)
-            }
-        }
-
-        panel.chipPanelLine.setOnClickListener {
-            switchSourceManually()
-        }
-        panel.chipPanelLine.setOnKeyListener { _, keyCode, event ->
-            if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-            when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP -> focusStationListOrTopTab()
-                KeyEvent.KEYCODE_DPAD_DOWN -> panel.btnPanelPlay.requestFocus()
-                KeyEvent.KEYCODE_DPAD_LEFT -> focusStationListOrTopTab()
-                KeyEvent.KEYCODE_DPAD_RIGHT -> true
-                else -> false
-            }
-        }
-
-        panel.btnPanelFavorite.setOnClickListener {
-            playerController.state.value.station?.let(::toggleFavorite)
-        }
-        panel.btnPanelPrev.setOnClickListener {
-            switchStation(delta = -1)
-        }
-        panel.btnPanelPlay.setOnClickListener {
-            playerController.togglePlayPause()
-        }
-        panel.btnPanelNext.setOnClickListener {
-            switchStation(delta = 1)
-        }
-
-        val onButtonUp: () -> Boolean = {
-            if (panel.chipPanelLine.visibility == View.VISIBLE) {
-                panel.chipPanelLine.requestFocus()
-            } else {
-                focusStationListOrTopTab()
-            }
-        }
-        bindPanelButtonFocus(
-            button = panel.btnPanelFavorite,
-            onLeft = ::focusStationListOrTopTab,
-            onRight = { panel.btnPanelPrev.requestFocus() },
-            onUp = onButtonUp,
-        )
-        bindPanelButtonFocus(
-            button = panel.btnPanelPrev,
-            onLeft = { panel.btnPanelFavorite.requestFocus() },
-            onRight = { panel.btnPanelPlay.requestFocus() },
-            onUp = onButtonUp,
-        )
-        bindPanelButtonFocus(
-            button = panel.btnPanelPlay,
-            onLeft = { panel.btnPanelPrev.requestFocus() },
-            onRight = { panel.btnPanelNext.requestFocus() },
-            onUp = onButtonUp,
-        )
-        bindPanelButtonFocus(
-            button = panel.btnPanelNext,
-            onLeft = { panel.btnPanelPlay.requestFocus() },
-            onRight = { true },
-            onUp = onButtonUp,
-        )
-    }
-
-    private fun bindPanelButtonFocus(
-        button: View,
-        onLeft: () -> Boolean,
-        onRight: () -> Boolean,
-        onUp: () -> Boolean,
-    ) {
-        button.setOnKeyListener { _, keyCode, event ->
-            if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-            when (keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP -> onUp()
-                KeyEvent.KEYCODE_DPAD_LEFT -> onLeft()
-                KeyEvent.KEYCODE_DPAD_RIGHT -> onRight()
-                KeyEvent.KEYCODE_DPAD_DOWN -> true
-                else -> false
-            }
-        }
-    }
-
-    private fun switchSourceManually() {
-        val station = playerController.state.value.station ?: return
-        if (station.sources.size <= 1) {
-            AppToast.show(requireContext(), R.string.radio_switch_source_single)
-            return
-        }
-        if (playerController.switchToNextSource()) {
-            val next = playerController.state.value.sourceIndex
-            AppToast.show(
-                requireContext(),
-                getString(R.string.radio_switch_source_done, next + 1, station.sources.size),
-            )
-        }
-    }
-
     private fun observePlaybackState() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 playerController.state.collect { playbackState ->
                     if (_binding == null) return@collect
-                    renderPanel(playbackState)
+                    if (playbackState.status == RadioPlaybackStatus.ERROR) {
+                        if (!errorToastShown && isAdded && !isHidden) {
+                            errorToastShown = true
+                            AppToast.show(requireContext(), R.string.radio_play_failed)
+                        }
+                    } else {
+                        errorToastShown = false
+                    }
                     stationAdapter.updatePlayingStationId(
                         if (playbackState.isActive) playbackState.station?.id else null,
                         playbackState.status == RadioPlaybackStatus.PLAYING,
@@ -698,7 +591,6 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
         favoriteIds = favorites.mapTo(HashSet(favorites.size)) { it.id }
         stationAdapter.updateFavoriteIds(favoriteIds)
         applyStations(favorites)
-        renderPanel(playerController.state.value)
     }
 
     private suspend fun syncFavoriteIds() {
@@ -712,9 +604,6 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
         }
         favoriteIds = ids
         stationAdapter.updateFavoriteIds(ids)
-        if (_binding != null) {
-            renderPanel(playerController.state.value)
-        }
     }
 
     private suspend fun resolveSelectedProvince(provinceList: List<RadioProvince>): RadioProvince {
@@ -887,8 +776,14 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
             if (listStatus == ListStatus.ERROR && !hasData) View.VISIBLE else View.GONE
     }
 
+    /** OK 列表项：正在播的台切换播放/暂停，其余台从第 0 条线路起播。 */
     private fun playStation(station: RadioStation) {
-        playerController.play(station)
+        val state = playerController.state.value
+        if (state.station?.id == station.id) {
+            playerController.togglePlayPause()
+        } else {
+            playerController.play(station)
+        }
     }
 
     private fun toggleFavorite(station: RadioStation) {
@@ -915,7 +810,6 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
                 requireContext(),
                 if (added) R.string.radio_favorite_added else R.string.radio_favorite_removed,
             )
-            renderPanel(playerController.state.value)
 
             if (currentTab != expectedTab || loadGeneration != expectedGen) return@launch
 
@@ -943,156 +837,6 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
                 }
             }
         }
-    }
-
-    private fun switchStation(delta: Int) {
-        val list = stations
-        if (list.isEmpty()) return
-        val currentId = playerController.state.value.station?.id
-        val index = list.indexOfFirst { it.id == currentId }
-        val targetIndex = if (index >= 0) {
-            (index + delta + list.size) % list.size
-        } else if (delta > 0) {
-            0
-        } else {
-            list.lastIndex
-        }
-        playerController.play(list[targetIndex])
-    }
-
-    private fun renderPanel(state: RadioPlaybackState) {
-        val currentBinding = _binding ?: return
-        val panel = currentBinding.radioPanel
-        val context = panel.root.context
-        val secondaryTextColor = resolveThemeColor(context, android.R.attr.textColorSecondary)
-
-        val station = state.station
-        if (!state.isActive || station == null) {
-            ImageLoader.clear(panel.ivPanelLogo)
-            val pad = resources.getDimensionPixelSize(R.dimen.px40)
-            panel.ivPanelLogo.setPadding(pad, pad, pad, pad)
-            panel.ivPanelLogo.scaleType = ImageView.ScaleType.FIT_CENTER
-            panel.ivPanelLogo.setColorFilter(secondaryTextColor)
-            panel.ivPanelLogo.imageAlpha = EMPTY_LOGO_IMAGE_ALPHA
-            panel.ivPanelLogo.setImageResource(R.drawable.ic_radio_station_placeholder)
-
-            panel.tvPanelName.text = getString(R.string.radio_panel_empty)
-            panel.tvPanelProgram.visibility = View.GONE
-            panel.chipPanelLine.visibility = View.GONE
-            panel.eqPanel.setMode(RadioEqualizerView.Mode.HIDDEN)
-            panel.eqPanel.visibility = View.GONE
-            panel.panelControls.visibility = View.GONE
-            return
-        }
-
-        panel.ivPanelLogo.setPadding(0, 0, 0, 0)
-        panel.ivPanelLogo.imageAlpha = FULL_IMAGE_ALPHA
-        if (station.logo.isBlank()) {
-            ImageLoader.clear(panel.ivPanelLogo)
-            panel.ivPanelLogo.scaleType = ImageView.ScaleType.CENTER_INSIDE
-            panel.ivPanelLogo.setColorFilter(secondaryTextColor)
-            panel.ivPanelLogo.setImageResource(R.drawable.ic_radio_station_placeholder)
-        } else {
-            panel.ivPanelLogo.scaleType = ImageView.ScaleType.CENTER_CROP
-            panel.ivPanelLogo.clearColorFilter()
-            ImageLoader.load(
-                imageView = panel.ivPanelLogo,
-                url = station.logo,
-                placeholder = R.drawable.ic_radio_station_placeholder,
-                error = R.drawable.ic_radio_station_placeholder,
-            )
-        }
-
-        panel.tvPanelName.text = station.name
-        panel.panelControls.visibility = View.VISIBLE
-
-        when (state.status) {
-            RadioPlaybackStatus.PLAYING -> {
-                panel.eqPanel.visibility = View.VISIBLE
-                panel.eqPanel.setMode(RadioEqualizerView.Mode.PLAYING)
-            }
-            RadioPlaybackStatus.CONNECTING -> {
-                panel.eqPanel.visibility = View.VISIBLE
-                panel.eqPanel.setMode(RadioEqualizerView.Mode.CONNECTING)
-            }
-            RadioPlaybackStatus.PAUSED -> {
-                panel.eqPanel.visibility = View.VISIBLE
-                panel.eqPanel.setMode(RadioEqualizerView.Mode.PAUSED)
-            }
-            RadioPlaybackStatus.ERROR,
-            RadioPlaybackStatus.IDLE,
-            -> {
-                panel.eqPanel.setMode(RadioEqualizerView.Mode.HIDDEN)
-                panel.eqPanel.visibility = View.GONE
-            }
-        }
-
-        val programText = when {
-            state.buffering -> getString(R.string.radio_reconnecting)
-            state.status == RadioPlaybackStatus.CONNECTING -> getString(R.string.radio_connecting)
-            state.status == RadioPlaybackStatus.ERROR -> getString(R.string.radio_play_failed)
-            station.program.isNotBlank() -> getString(R.string.radio_now_playing, station.program)
-            else -> ""
-        }
-        if (programText.isNotBlank()) {
-            panel.tvPanelProgram.text = programText
-            panel.tvPanelProgram.visibility = View.VISIBLE
-        } else {
-            panel.tvPanelProgram.text = ""
-            panel.tvPanelProgram.visibility = View.GONE
-        }
-
-        if (station.sources.size > 1) {
-            val parts = ArrayList<String>(3)
-            parts.add(
-                getString(
-                    R.string.radio_line_format,
-                    state.sourceIndex + 1,
-                    station.sources.size,
-                ),
-            )
-            val source = state.currentSource
-            if (source != null) {
-                if (source.provider.isNotBlank()) {
-                    parts.add(source.provider)
-                }
-                if (source.format.isNotBlank()) {
-                    parts.add(source.format)
-                }
-            }
-            panel.chipPanelLine.text = parts.joinToString(SUBTITLE_SEPARATOR)
-            panel.chipPanelLine.visibility = View.VISIBLE
-        } else {
-            val chipHadFocus = panel.chipPanelLine.hasFocus()
-            panel.chipPanelLine.text = ""
-            panel.chipPanelLine.visibility = View.GONE
-            if (chipHadFocus) {
-                panel.btnPanelPlay.requestFocus()
-            }
-        }
-
-        val showPause = state.status == RadioPlaybackStatus.PLAYING ||
-            state.status == RadioPlaybackStatus.CONNECTING ||
-            (state.status == RadioPlaybackStatus.PAUSED && state.buffering)
-        panel.btnPanelPlay.setImageResource(
-            if (showPause) R.drawable.ic_radio_pause else R.drawable.ic_radio_play,
-        )
-        panel.btnPanelPlay.contentDescription = getString(
-            if (showPause) R.string.radio_pause else R.string.radio_play,
-        )
-
-        val isFav = station.id in favoriteIds
-        panel.btnPanelFavorite.setImageResource(
-            if (isFav) R.drawable.ic_radio_favorite_filled else R.drawable.ic_radio_favorite,
-        )
-        panel.btnPanelFavorite.contentDescription = getString(
-            if (isFav) R.string.radio_unfavorite else R.string.radio_favorite,
-        )
-        val favTintColor = resolveThemeColor(
-            context,
-            if (isFav) androidx.appcompat.R.attr.colorAccent else android.R.attr.textColorPrimary,
-        )
-        ImageViewCompat.setImageTintList(panel.btnPanelFavorite, ColorStateList.valueOf(favTintColor))
     }
 
     private fun focusTopTab(): Boolean {
@@ -1196,19 +940,6 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
         return false
     }
 
-    private fun focusStationListOrTopTab(): Boolean {
-        return focusStationList() || focusTopTab()
-    }
-
-    private fun focusPanelFromList(): Boolean {
-        val currentBinding = _binding ?: return true
-        val state = playerController.state.value
-        if (!state.isActive || state.station == null) {
-            return true
-        }
-        return currentBinding.radioPanel.btnPanelPlay.requestFocus()
-    }
-
     private fun focusStationList(): Boolean {
         val currentBinding = _binding ?: return false
         val count = stationAdapter.itemCount
@@ -1241,12 +972,9 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
         private const val TAB_GENRE = 3
         private const val TAB_FAVORITE = 4
 
-        private const val STATION_SPAN_COUNT = 3
+        private const val STATION_SPAN_COUNT = 4
         private const val KEY_LAST_PROVINCE = "radio_last_province"
         private const val KEY_LAST_GENRE = "radio_last_genre"
-        private const val SUBTITLE_SEPARATOR = " · "
-        private const val EMPTY_LOGO_IMAGE_ALPHA = 97
-        private const val FULL_IMAGE_ALPHA = 255
 
         /** 异步落焦后补焦的延迟,兜住 chip 刚获焦即被回收重排的窗口。 */
         private const val CHIP_REFOCUS_DELAY_MS = 48L

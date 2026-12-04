@@ -95,12 +95,6 @@
     <string name="radio_tab_online">网络台</string>
     <string name="radio_tab_genre">分类</string>
     <string name="radio_tab_favorite">我的收藏</string>
-    <string name="radio_line_format">线路 %1$d/%2$d</string>
-    <string name="radio_switch_source_done">已切换到线路 %1$d/%2$d</string>
-    <string name="radio_switch_source_single">当前电台只有 1 条线路</string>
-    <string name="radio_now_playing">正在播：%1$s</string>
-    <string name="radio_connecting">正在连接…</string>
-    <string name="radio_reconnecting">正在重新连接…</string>
     <string name="radio_play_failed">播放失败，请切换其它线路或电台</string>
     <string name="radio_empty">暂无电台</string>
     <string name="radio_empty_favorite">还没有收藏的电台，长按 OK 收藏</string>
@@ -109,12 +103,6 @@
     <string name="radio_favorite_added">已收藏</string>
     <string name="radio_favorite_removed">已取消收藏</string>
     <string name="radio_favorite">收藏</string>
-    <string name="radio_unfavorite">取消收藏</string>
-    <string name="radio_prev">上一台</string>
-    <string name="radio_next">下一台</string>
-    <string name="radio_play">播放</string>
-    <string name="radio_pause">暂停</string>
-    <string name="radio_panel_empty">选择一个电台开始播放</string>
     <string name="hongguo_entry">红果短剧入口</string>
     <string name="hongguo_recommend_gender">推荐受众</string>
     <string name="hongguo_search_source">搜索源</string>

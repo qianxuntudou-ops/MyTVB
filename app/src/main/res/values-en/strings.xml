@@ -69,12 +69,6 @@
     <string name="radio_tab_online">Online</string>
     <string name="radio_tab_genre">Categories</string>
     <string name="radio_tab_favorite">Favorites</string>
-    <string name="radio_line_format">Line %1$d/%2$d</string>
-    <string name="radio_switch_source_done">Switched to line %1$d/%2$d</string>
-    <string name="radio_switch_source_single">This station has only 1 line</string>
-    <string name="radio_now_playing">Now: %1$s</string>
-    <string name="radio_connecting">Connecting…</string>
-    <string name="radio_reconnecting">Reconnecting…</string>
     <string name="radio_play_failed">Playback failed, try another station</string>
     <string name="radio_empty">No stations</string>
     <string name="radio_empty_favorite">No favorites yet. Long-press OK to add</string>
@@ -83,12 +77,6 @@
     <string name="radio_favorite_added">Added to favorites</string>
     <string name="radio_favorite_removed">Removed from favorites</string>
     <string name="radio_favorite">Favorite</string>
-    <string name="radio_unfavorite">Unfavorite</string>
-    <string name="radio_prev">Previous station</string>
-    <string name="radio_next">Next station</string>
-    <string name="radio_play">Play</string>
-    <string name="radio_pause">Pause</string>
-    <string name="radio_panel_empty">Pick a station to start playing</string>
     <string name="hongguo_entry">Hongguo entry</string>
     <string name="hongguo_recommend_gender">Recommended for</string>
     <string name="hongguo_search_source">Search source</string>
