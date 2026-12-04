@@ -4,6 +4,7 @@ package com.mytvb.core.common.content
 
 import android.content.Context
 import android.util.AtomicFile
+import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.common.settings.AppSettingsDataStore
 import org.koin.mp.KoinPlatform
 import java.io.FileNotFoundException
@@ -17,7 +18,7 @@ import java.nio.ByteBuffer
  * （CCTV 直播页 MarmotLiveActivity）都会写，整文件写会互相覆盖；改为各进程每次
  * 读写都直接走本文件，天然同步、无进程间消息。
  *
- * 文件格式（filesDir/teen_watch_state，12 字节定长，依次三个 Long）：
+ * 文件格式（filesDir/teen_watch_state，24 字节定长，依次三个 Long，大端）：
  * - normal_ms：累计观看毫秒（达到观看上限的依据）
  * - psas_ms：公益广告累计毫秒（达到广告间隔的依据）
  * - rest_start_ms：休息开始墙钟戳，0 = 不在休息
@@ -34,8 +35,11 @@ object TeenWatchStateStore {
         val restStartMs: Long,
     )
 
+    private const val TAG = "TeenWatchStateStore"
     private const val FILE_NAME = "teen_watch_state"
-    private const val BYTES = 12
+
+    /** 文件定长 = State 的三个 Long。按字段数推导而不手写魔数，与 encode 保持一致。 */
+    private const val BYTES = 3 * Long.SIZE_BYTES
 
     // 旧版存在 app_settings 的 key，仅用于首次迁移读初值（不删旧 key）
     private const val LEGACY_KEY_ACCUMULATED_MS = "teen_accumulated_ms"
@@ -44,43 +48,51 @@ object TeenWatchStateStore {
 
     private val appSettings: AppSettingsDataStore get() = KoinPlatform.getKoin().get()
 
+    /** State → 文件字节（大端、依次三个 Long）。纯函数不碰 Android，格式由单测锁定。 */
+    internal fun encode(state: State): ByteArray =
+        ByteBuffer.allocate(BYTES)
+            .putLong(state.normalMs)
+            .putLong(state.psasMs)
+            .putLong(state.restStartMs)
+            .array()
+
+    /** 文件字节 → State；长度不符（损坏或旧格式）返回 null，由调用方兜底。 */
+    internal fun decode(bytes: ByteArray): State? {
+        if (bytes.size != BYTES) return null
+        val buf = ByteBuffer.wrap(bytes)
+        return State(buf.long, buf.long, buf.long)
+    }
+
     /** 读当前状态；文件不存在时从 app_settings 旧 key 迁移初值；解析失败或 IO 异常返回全 0 且不抛。读写都在调用线程同步完成。 */
     fun read(context: Context): State {
         return try {
             val bytes = AtomicFile(File(context.filesDir, FILE_NAME)).readFully()
-            if (bytes.size != BYTES) {
-                // 长度不符视为文件损坏，返回全 0，避免脏数据误触发休息
-                State(0L, 0L, 0L)
-            } else {
-                val buf = ByteBuffer.wrap(bytes)
-                State(buf.long, buf.long, buf.long)
-            }
+            // 长度不符视为文件损坏，返回全 0，避免脏数据误触发休息
+            decode(bytes) ?: State(0L, 0L, 0L)
         } catch (e: FileNotFoundException) {
             // 首次（文件不存在）：从 app_settings 旧 key 只读出初值并写入文件（迁移只读 DataStore、不删旧 key）
             migrateFromLegacy(context)
         } catch (e: Exception) {
             // 解析失败或 IO 异常：返回全 0 且不抛，青少年计时异常不应影响播放
+            AppLog.w(TAG, "read state failed", e)
             State(0L, 0L, 0L)
         }
     }
 
-    /** 写当前状态，AtomicFile 保证原子写（先写 .new 再改名，断电不留半个文件）；失败吞掉不抛。 */
+    /** 写当前状态，AtomicFile 保证原子写（先写 .bak 再改名，断电不留半个文件）；失败不抛但必须留日志：静默吞掉会让计时与公益广告悄悄失效。 */
     fun write(context: Context, state: State) {
         val atomic = AtomicFile(File(context.filesDir, FILE_NAME))
         try {
-            val buf = ByteBuffer.allocate(BYTES)
-            buf.putLong(state.normalMs)
-            buf.putLong(state.psasMs)
-            buf.putLong(state.restStartMs)
             val out = atomic.startWrite()
             try {
-                out.write(buf.array())
+                out.write(encode(state))
                 atomic.finishWrite(out)
             } catch (e: Exception) {
                 atomic.failWrite(out)
+                AppLog.w(TAG, "write state failed", e)
             }
         } catch (e: Exception) {
-            // 写失败静默：调用方（播放 tick 等）不应因磁盘异常中断
+            AppLog.w(TAG, "write state failed", e)
         }
     }
 

@@ -1,21 +1,19 @@
 package com.mytvb.ui.activity
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
-import android.webkit.JavascriptInterface
-import android.webkit.WebChromeClient
-import android.webkit.WebView
 import android.widget.LinearLayout
-import com.mytvb.core.ui.base.ScaledTextView
-import com.mytvb.core.ui.base.UiScale
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.mytvb.R
 import com.mytvb.core.common.log.AppLog
+import com.mytvb.core.ui.base.ScaledTextView
+import com.mytvb.core.ui.base.UiScale
 import com.mytvb.network.security.NetworkWebGateway
 import com.mytvb.network.session.SessionStateRepository
 import kotlinx.coroutines.Dispatchers
@@ -24,19 +22,47 @@ import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import org.json.JSONObject
 
+/**
+ * 登录风控（gaia vgate）流程壳：register / validate 请求在主进程发（要带主进程的 cookie 与网络栈），
+ * geetest 验证网页交给 :web 进程的 [GaiaVgateWebActivity]，主进程不再创建 WebView。
+ */
 class GaiaVgateActivity : AppCompatActivity() {
 
     private lateinit var status: TextView
-    private lateinit var webView: WebView
     private val sessionGateway: SessionStateRepository by inject()
     private val webGateway: NetworkWebGateway by inject()
+
+    /** register 拿到的 token，validate 时回传；页面重建后会丢，此时送来的验证结果一律作废 */
+    private var pendingToken: String? = null
+
+    private val geetestLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val token = pendingToken ?: return@registerForActivityResult
+        if (result.resultCode != RESULT_OK) {
+            if (result.data?.getBooleanExtra(GaiaVgateWebActivity.EXTRA_RENDER_GONE, false) == true) {
+                // 验证网页的渲染进程没了：留在本页提示，用户返回后重试
+                pendingToken = null
+                status.text = getString(R.string.activity_verify_page_crashed)
+            } else {
+                setResult(RESULT_CANCELED)
+                finish()
+            }
+            return@registerForActivityResult
+        }
+        submitValidate(
+            token = token,
+            validate = result.data?.getStringExtra(GaiaVgateWebActivity.EXTRA_VALIDATE).orEmpty().trim(),
+            seccode = result.data?.getStringExtra(GaiaVgateWebActivity.EXTRA_SECCODE).orEmpty().trim(),
+            challenge = result.data?.getStringExtra(GaiaVgateWebActivity.EXTRA_CHALLENGE).orEmpty().trim(),
+        )
+    }
 
     override fun attachBaseContext(newBase: Context) {
         UiScale.apply(newBase.resources, "gaia")
         super.attachBaseContext(newBase)
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -57,15 +83,6 @@ class GaiaVgateActivity : AppCompatActivity() {
             val pad = resources.getDimensionPixelSize(R.dimen.px20)
             setPadding(pad, pad, pad, pad)
         }
-        webView = WebView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
-            )
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.mediaPlaybackRequiresUserGesture = false
-            webChromeClient = WebChromeClient()
-        }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -76,7 +93,6 @@ class GaiaVgateActivity : AppCompatActivity() {
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             )
-            addView(webView)
         }
         setContentView(root)
 
@@ -85,14 +101,21 @@ class GaiaVgateActivity : AppCompatActivity() {
                 val reg = withContext(Dispatchers.IO) {
                     gaiaVgateRegister(vVoucher, sessionGateway, webGateway)
                 }
+                pendingToken = reg.token
                 status.text = getString(R.string.activity_verify_waiting)
-                val bridge = Bridge(token = reg.token)
-                webView.addJavascriptInterface(bridge, "Android")
-                webView.loadDataWithBaseURL(
-                    "https://api.bilibili.com/",
-                    geetestHtml(gt = reg.gt, challenge = reg.challenge),
-                    "text/html", "utf-8", null,
+                geetestLauncher.launch(
+                    Intent(this@GaiaVgateActivity, GaiaVgateWebActivity::class.java).apply {
+                        putExtra(GaiaVgateWebActivity.EXTRA_GT, reg.gt)
+                        putExtra(GaiaVgateWebActivity.EXTRA_CHALLENGE, reg.challenge)
+                    }
                 )
+                // 壳页与验证页是同一步操作的两个画面，去掉中间的切换动画
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+                } else {
+                    @Suppress("DEPRECATION")
+                    overridePendingTransition(0, 0)
+                }
             } catch (t: Throwable) {
                 AppLog.e(TAG, "register failed", t)
                 status.text = getString(R.string.risk_register_failed_format, t.message)
@@ -100,104 +123,33 @@ class GaiaVgateActivity : AppCompatActivity() {
         }
     }
 
-    override fun onDestroy() {
-        runCatching {
-            webView.removeJavascriptInterface("Android")
-            webView.destroy()
+    private fun submitValidate(token: String, validate: String, seccode: String, challenge: String) {
+        if (validate.isBlank() || seccode.isBlank() || challenge.isBlank()) {
+            setResult(RESULT_CANCELED)
+            finish()
+            return
         }
-        super.onDestroy()
-    }
-
-    private inner class Bridge(private val token: String) {
-        @JavascriptInterface
-        fun onGeetestResult(validate: String?, seccode: String?, geetestChallenge: String?) {
-            val v = validate.orEmpty().trim()
-            val s = seccode.orEmpty().trim()
-            val c = geetestChallenge.orEmpty().trim()
-            if (v.isBlank() || s.isBlank() || c.isBlank()) return
-
-            lifecycleScope.launch {
-                try {
-                    status.text = getString(R.string.activity_verify_success_submitting)
-                    val grisk = withContext(Dispatchers.IO) {
-                        gaiaVgateValidate(
-                            token = token,
-                            geetestChallenge = c,
-                            validate = v,
-                            seccode = s,
-                            sessionGateway = sessionGateway,
-                            webGateway = webGateway
-                        )
-                    }
-                    val out = Intent().putExtra(EXTRA_GAIA_VTOKEN, grisk)
-                    setResult(RESULT_OK, out)
-                    finish()
-                } catch (t: Throwable) {
-                    AppLog.e(TAG, "validate failed", t)
-                    status.text = getString(R.string.risk_submit_failed_format, t.message)
+        lifecycleScope.launch {
+            try {
+                status.text = getString(R.string.activity_verify_success_submitting)
+                val grisk = withContext(Dispatchers.IO) {
+                    gaiaVgateValidate(
+                        token = token,
+                        geetestChallenge = challenge,
+                        validate = validate,
+                        seccode = seccode,
+                        sessionGateway = sessionGateway,
+                        webGateway = webGateway
+                    )
                 }
+                val out = Intent().putExtra(EXTRA_GAIA_VTOKEN, grisk)
+                setResult(RESULT_OK, out)
+                finish()
+            } catch (t: Throwable) {
+                AppLog.e(TAG, "validate failed", t)
+                status.text = getString(R.string.risk_submit_failed_format, t.message)
             }
         }
-    }
-
-    private fun geetestHtml(gt: String, challenge: String): String {
-        val safeGt = gt.replace("'", "\\'")
-        val safeChallenge = challenge.replace("'", "\\'")
-        return """
-<!DOCTYPE html>
-<html>
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <script src="https://static.geetest.com/static/tools/gt.js"></script>
-  <style>
-    body { font-family: sans-serif; margin: 0; padding: 16px; background:#1a1a2e; color:#fff; font-size: 20px; }
-    #captcha { margin-top: 16px; }
-    #btnStart { margin-top: 16px; padding: 12px 20px; font-size: 20px; }
-  </style>
-</head>
-<body>
-    <div>${getString(R.string.activity_geetest_title)}</div>
-    <button id="btnStart" disabled>${getString(R.string.activity_geetest_start)}</button>
-  <div id="captcha"></div>
-  <script>
-    function start() {
-      if (typeof initGeetest !== 'function') {
-        document.body.innerHTML = '<div>${getString(R.string.activity_geetest_load_failed)}</div>';
-        return;
-      }
-      initGeetest({
-        gt: '$safeGt',
-        challenge: '$safeChallenge',
-        new_captcha: true,
-        product: 'bind',
-        offline: false,
-        https: true
-      }, function (captchaObj) {
-        captchaObj.appendTo('#captcha');
-        captchaObj.onReady(function () {
-          var btn = document.getElementById('btnStart');
-          if (btn) btn.disabled = false;
-        });
-        var btn = document.getElementById('btnStart');
-        if (btn) {
-          btn.addEventListener('click', function () {
-            captchaObj.verify();
-          });
-        }
-        captchaObj.onSuccess(function () {
-          var res = captchaObj.getValidate();
-          if (!res) return;
-          if (window.Android && window.Android.onGeetestResult) {
-            window.Android.onGeetestResult(res.geetest_validate, res.geetest_seccode, res.geetest_challenge);
-          }
-        });
-      });
-    }
-    start();
-  </script>
-</body>
-</html>
-        """.trimIndent()
     }
 
     companion object {

@@ -117,6 +117,16 @@
             android:theme="@style/Theme.MyBLBL"
             tools:ignore="DiscouragedApi" />
 
+        <!-- geetest 验证网页专用页，跑在 :web 进程，主进程的 GaiaVgateActivity 壳不再创建 WebView -->
+        <activity
+            android:name=".ui.activity.GaiaVgateWebActivity"
+            android:exported="false"
+            android:process=":web"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="screenSize|orientation|keyboardHidden"
+            android:theme="@style/Theme.MyBLBL"
+            tools:ignore="DiscouragedApi" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

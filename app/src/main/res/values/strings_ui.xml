@@ -83,6 +83,7 @@
     <string name="activity_loading_video">正在加载视频…</string>
     <string name="activity_verifying_request">正在请求验证…</string>
     <string name="activity_verify_waiting">请完成验证…</string>
+    <string name="activity_verify_page_crashed">验证页面异常，请返回后重试</string>
     <string name="activity_verify_success_submitting">验证成功，正在提交…</string>
     <string name="activity_geetest_title">人机验证</string>
     <string name="activity_geetest_start">开始验证</string>

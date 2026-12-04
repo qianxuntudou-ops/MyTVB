@@ -82,6 +82,7 @@
     <string name="activity_loading_video">正在載入影片…</string>
     <string name="activity_verifying_request">正在請求驗證…</string>
     <string name="activity_verify_waiting">請完成驗證…</string>
+    <string name="activity_verify_page_crashed">驗證頁面異常，請返回後重試</string>
     <string name="activity_verify_success_submitting">驗證成功，正在提交…</string>
     <string name="activity_geetest_title">人機驗證</string>
     <string name="activity_geetest_start">開始驗證</string>

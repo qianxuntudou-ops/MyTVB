@@ -21,7 +21,7 @@ import org.koin.mp.KoinPlatform
  *   DataStore，两个进程写会互相整文件覆盖，不能用）；关 APP / 杀进程 / 重启后继续累加。
  * - 播放段计时用 [SystemClock.elapsedRealtime]：只关心"实际播放了多久"，抗改系统时间。
  * - 休息判定用墙钟 [System.currentTimeMillis]：孩子改系统时间或杀进程都绕不过休息。
- * - 休息上限为 0 → 整个时间限制关闭（不计时也不拦截，青少年保护开关仍独立生效）。
+ * - 休息上限或观看上限为 0 → 整个时间限制关闭（不计时也不拦截，青少年保护开关仍独立生效）。
  */
 object TeenModeTimer {
 
@@ -55,9 +55,10 @@ object TeenModeTimer {
         refreshRestingState()
     }
 
-    /** 时间限制总开关：休息上限 > 0 才启用计时与拦截。 */
+    /** 时间限制总开关：休息上限与观看上限都 > 0 才启用计时与拦截。
+     *  观看上限不限（0）时永不进休息，不累计也不写状态文件（公益广告也不再按累计时长触发）。 */
     fun isTimeLimitEnabled(): Boolean {
-        return getRestLimitMin() > 0
+        return getRestLimitMin() > 0 && getWatchLimitMin() > 0
     }
 
     /** 当前观看上限（毫秒），0 表示不限。 */

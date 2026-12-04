@@ -102,6 +102,9 @@ android {
         debug {
             ndk {
                 abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+                // 本地模拟器测 ARM 转译用（X5 内核只有 arm 核心包）：./gradlew assembleDebug -PdebugAbis=arm64-v8a 只保留指定 ABI
+                findProperty("debugAbis")?.toString()?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+                    ?.let { abiFilters.retainAll(it.toSet()) }
             }
         }
 

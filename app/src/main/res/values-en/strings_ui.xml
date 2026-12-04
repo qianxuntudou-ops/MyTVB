@@ -80,6 +80,7 @@
     <string name="activity_loading_video">Loading video…</string>
     <string name="activity_verifying_request">Requesting verification…</string>
     <string name="activity_verify_waiting">Complete the verification…</string>
+    <string name="activity_verify_page_crashed">Verification page error. Go back and try again</string>
     <string name="activity_verify_success_submitting">Verified, submitting…</string>
     <string name="activity_geetest_title">CAPTCHA</string>
     <string name="activity_geetest_start">Start verification</string>
