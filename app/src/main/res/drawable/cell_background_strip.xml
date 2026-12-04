@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 素底+左缘主题色条焦点块（issue#179 方案B）：结构同 cell_background，仅 focused 态换
+     focus_fill_edge（中性 tint 底 + 左缘主题色条）。适用范围按用户裁决逐步扩大：
+     评论面板条目（item_comment）、关注 UP 列表行（cell_follow_user）、设置页左侧页签
+     （fragment_settings）；首页视频卡片等共用 cell_background 不动（保持原焦点样式） -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android" android:exitFadeDuration="@android:integer/config_shortAnimTime">
+    <!-- 按压态（issue#179 方案B）：与焦点同款素底+左条，不整块变色（按下视觉连续，TV 端惯例） -->
+    <item android:state_pressed="true" android:drawable="@drawable/press_fill_edge" />
+    <item
+        android:state_focused="true"
+        android:drawable="@drawable/focus_fill_edge"/>
+    <item android:state_selected="true">
+        <shape>
+            <solid android:color="?attr/fourthBackgroundColor"/>
+            <corners android:radius="@dimen/px15"/>
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <solid android:color="@android:color/transparent"/>
+            <corners android:radius="@dimen/px15"/>
+        </shape>
+    </item>
+</selector>

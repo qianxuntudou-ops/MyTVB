@@ -10,6 +10,7 @@
         <item name="subBackgroundColor">@color/subBackgroundColorBlue</item>
         <item name="tabBarHighlight">@color/tab_highlightBlue</item>
         <item name="tabBarNormal">@color/tab_normalBlue</item>
+        <item name="focusEdgeColor">@color/focusEdgeBlue</item>
         <item name="thirdBackgroundColor">@color/thirdBackgroundColorBlue</item>
         <item name="dialogCardImage">@drawable/dialog_card_image_empty</item>
     </style>
@@ -25,6 +26,8 @@
         <item name="tabBarHighlight">@color/tab_highlightClassic</item>
         <item name="tabBarNormal">@color/divideColorPink</item>
         <item name="thirdBackgroundColor">@color/thirdBackgroundColorClassic</item>
+        <!-- 焦点块方案B（issue#179）：底继承基座白10%，条用品牌粉实色（原实色粉整卡刺眼，白字难辨） -->
+        <item name="focusEdgeColor">@color/biliPink</item>
         <!-- 经典主题补按钮描边：弹窗白底/页面壁纸底上给按钮勾出边界，
              焦点框配合实色粉焦点底可辨（issue#156） -->
         <item name="buttonStrokeColor">@color/buttonStrokeDark</item>
@@ -165,6 +168,7 @@
         <item name="subBackgroundColor">@color/subBackgroundColorPurple</item>
         <item name="tabBarHighlight">@color/tab_highlightPurple</item>
         <item name="tabBarNormal">@color/tab_normalPurple</item>
+        <item name="focusEdgeColor">@color/focusEdgePurple</item>
         <item name="thirdBackgroundColor">@color/thirdBackgroundColorPurple</item>
         <item name="dialogCardImage">@drawable/dialog_card_image_empty</item>
     </style>
@@ -176,6 +180,7 @@
         <item name="subBackgroundColor">@color/subBackgroundColorRed</item>
         <item name="tabBarHighlight">@color/tab_highlightRed</item>
         <item name="tabBarNormal">@color/tab_normalRed</item>
+        <item name="focusEdgeColor">@color/focusEdgeRed</item>
         <item name="thirdBackgroundColor">@color/thirdBackgroundColorRed</item>
         <item name="dialogCardImage">@drawable/dialog_card_image_empty</item>
     </style>
@@ -213,6 +218,10 @@
              弹窗壳 dialog_background 改走 attr 后黑主题弹窗变纯黑不可读（用户实测）；
              归位到 thirdBackgroundColor(#454545)，与 issue#144 前静态 #3D3D3D 同语义 -->
         <item name="thirdBackgroundColor">@color/thirdBackgroundColor</item>
+        <!-- 焦点块方案B（issue#179）：基座默认 = 黑主题（白10%底 + 紫条），蓝/紫/红/经典覆写条色 -->
+        <item name="focusFillColor">@color/focusFillDark</item>
+        <item name="focusFillPressedColor">@color/focusFillDarkPressed</item>
+        <item name="focusEdgeColor">@color/focusEdgeDark</item>
         <item name="buttonStrokeColor">@color/buttonStrokeDark</item>
         <!-- 时钟胶囊底板白系：基座各主题（黑/蓝/紫/红/经典壁纸）页面底都是深色，
              白/粉浅底在 WhiteTheme 覆写 -->
@@ -282,6 +291,10 @@
         <item name="tabBarNormal">@color/tab_normalLight</item>
         <item name="tabBarSelected">@color/textColorLight</item>
         <item name="thirdBackgroundColor">@color/backgroundColorLight</item>
+        <!-- 焦点块方案B（issue#179）：浅底用黑6% tint + 粉条（PinkTheme 继承 LightTheme 一并生效） -->
+        <item name="focusFillColor">@color/focusFillLight</item>
+        <item name="focusFillPressedColor">@color/focusFillLightPressed</item>
+        <item name="focusEdgeColor">@color/biliPink</item>
         <item name="buttonStrokeColor">@color/divideColorLight</item>
         <item name="dialogCardImage">@drawable/dialog_card_image_empty</item>
         <!-- 时钟胶囊底板黑系：白/粉浅底页面（LightTheme/PinkTheme 继承） -->

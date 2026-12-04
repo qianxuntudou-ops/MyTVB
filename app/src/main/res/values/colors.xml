@@ -103,6 +103,17 @@
          #aaFB7299 仅差一档透明度，焦点落点肉眼无法分辨（issue#156）；提为实色粉对齐
          白主题做法（colorControlHighlight=biliPink 实色），消费方均为焦点态指示器 -->
     <color name="highlightClassic">#FB7299</color>
+    <!-- 焦点块样式（issue#179 方案B）：中性 tint 底 + 左缘主题色条，六主题经
+         focusFillColor/focusEdgeColor 引用；文字颜色不随焦点变化，对比度全部 ≥5.5:1 -->
+    <color name="focusFillDark">#1AFFFFFF</color>
+    <color name="focusFillLight">#0F000000</color>
+    <!-- 按压态：焦点底加深一档（issue#179 方案B，按下有压实感、松手回焦点态） -->
+    <color name="focusFillDarkPressed">#38FFFFFF</color>
+    <color name="focusFillLightPressed">#24000000</color>
+    <color name="focusEdgeBlue">#7F97D2</color>
+    <color name="focusEdgeDark">#BB86FC</color>
+    <color name="focusEdgePurple">#73647C</color>
+    <color name="focusEdgeRed">#A04058</color>
     <color name="highlighted_text_material_dark">#6680cbc4</color>
     <color name="highlighted_text_material_light">#66009688</color>
     <color name="material_deep_teal_200">#80cbc4</color>

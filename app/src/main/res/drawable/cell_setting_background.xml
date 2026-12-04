@@ -1,29 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 配色走主题 attr（issue#144：写死深色值导致白主题下右侧设置行不跟随变色） -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android" android:exitFadeDuration="@android:integer/config_shortAnimTime">
-    <item android:state_pressed="true">
-        <shape>
-            <solid android:color="?attr/colorPrimary"/>
-            <corners android:radius="@dimen/px15"/>
-        </shape>
-    </item>
-    <item android:state_focused="true">
-        <layer-list>
-            <item>
-                <shape>
-                    <solid android:color="?attr/thirdBackgroundColor"/>
-                    <corners android:radius="@dimen/px15"/>
-                </shape>
-            </item>
-            <item android:left="@dimen/px8" android:top="@dimen/px14" android:bottom="@dimen/px14">
-                <shape>
-                    <solid android:color="?attr/colorPrimary"/>
-                    <corners android:radius="@dimen/px6"/>
-                    <size android:width="@dimen/px6"/>
-                </shape>
-            </item>
-        </layer-list>
-    </item>
+    <!-- 按压态（issue#179 方案B）：与焦点同款素底+左条，不整块变色（按下视觉连续，TV 端惯例） -->
+    <item android:state_pressed="true" android:drawable="@drawable/press_fill_edge" />
+    <!-- 焦点态（issue#179 方案B）：与评论面板/关注列表同款素底+左缘主题色条（focus_fill_edge），
+         2026-12-04 用户要求设置右侧行与列表焦点样式统一 -->
+    <item
+        android:state_focused="true"
+        android:drawable="@drawable/focus_fill_edge"/>
     <item>
         <shape>
             <solid android:color="?attr/subBackgroundColor"/>

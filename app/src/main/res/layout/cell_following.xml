@@ -5,23 +5,22 @@
     android:id="@+id/click_view"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:stateListAnimator="@animator/scale_focus_press"
     android:background="@drawable/list_background"
     android:clickable="true"
     android:focusable="true"
     android:gravity="center_vertical"
     android:orientation="horizontal">
 
-    <View
-        android:id="@+id/indicator"
-        android:layout_width="@dimen/px7"
-        android:layout_height="@dimen/px80"
-        android:background="?attr/colorAccent" />
+    <!-- 原选中指示竖条（indicator/colorAccent）已删：焦点态左条由 list_background 的
+         focus_fill_edge 承担（issue#179 方案B），selected 态仅灰底不再叠竖线（2026-12-04 用户反馈）；
+         头像 marginStart px13→px20 补偿原竖条占位 -->
 
     <com.mytvb.core.ui.image.AvatarBadgeView
         android:id="@+id/image_avatar"
         android:layout_width="@dimen/px50"
         android:layout_height="@dimen/px50"
-        android:layout_marginStart="@dimen/px13"
+        android:layout_marginStart="@dimen/px20"
         android:layout_marginTop="@dimen/px15"
         android:layout_marginBottom="@dimen/px15"
         app:srcCompat="@drawable/default_avatar" />

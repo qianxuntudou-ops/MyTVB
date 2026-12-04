@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 焦点块公共层（issue#179 方案B）：中性 tint 底（focusFillColor）+ 左缘主题色条（focusEdgeColor），
+     六主题各赋值（见 styles）。cell_background 与 bg_setting_choice 的 focused 态统一引用本层，
+     文字保持各主题原色不叠高饱和实色底 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <solid android:color="?attr/focusFillColor"/>
+            <corners android:radius="@dimen/px15"/>
+        </shape>
+    </item>
+    <item
+        android:width="@dimen/px8"
+        android:gravity="start">
+        <shape>
+            <solid android:color="?attr/focusEdgeColor"/>
+            <corners
+                android:topLeftRadius="@dimen/px15"
+                android:bottomLeftRadius="@dimen/px15"/>
+        </shape>
+    </item>
+</layer-list>

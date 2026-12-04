@@ -214,10 +214,11 @@ internal class CommentPanelDialog(
         // 都要看得清背后视频，只保留右缘面板本体（仅本面板，不动全局 Dialog 主题）
         window?.setDimAmount(0f)
         show()
-        // 宽度钳 92% 屏宽，高度贴满全屏（上下不留空隙）
+        // 宽度钳 92% 屏宽，高度贴满全屏（上下不留空隙）。
+        // px640（issue#179）：1080p 电视上占 33.3%，视频区 1280px 恰好 16:9 满宽
         val dm = activity.resources.displayMetrics
         val width = minOf(
-            activity.resources.getDimensionPixelSize(R.dimen.px740),
+            activity.resources.getDimensionPixelSize(R.dimen.px640),
             (dm.widthPixels * 0.92f).toInt()
         )
         window?.setLayout(width, WindowManager.LayoutParams.MATCH_PARENT)

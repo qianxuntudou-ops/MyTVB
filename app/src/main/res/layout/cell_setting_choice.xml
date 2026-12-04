@@ -5,6 +5,7 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:minHeight="@dimen/px80"
+    android:stateListAnimator="@animator/scale_focus_press"
     android:background="@drawable/bg_setting_choice"
     android:clickable="true"
     android:focusable="true"

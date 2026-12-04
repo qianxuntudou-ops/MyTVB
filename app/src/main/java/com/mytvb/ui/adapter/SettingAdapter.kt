@@ -200,15 +200,12 @@ class SettingAdapter(
             binding.iconArrow.alpha = if (isFocused) 1f else 0.6f
             binding.tvInfo.alpha = if (isFocused) 1f else 0.8f
             if (isFocused) {
-                binding.clickView.setBackgroundResource(R.drawable.cell_background)
+                // 焦点态（issue#179 方案B）：素底+左缘主题色条，与设置左页签/评论面板同款
+                binding.clickView.setBackgroundResource(R.drawable.cell_background_strip)
             } else {
                 binding.clickView.setBackgroundResource(slotBackground(slot))
             }
-            binding.clickView.animate()
-                .scaleX(if (isFocused) 1.02f else 1f)
-                .scaleY(if (isFocused) 1.02f else 1f)
-                .setDuration(120L)
-                .start()
+            // 焦点/按压缩放由布局的 stateListAnimator（scale_focus_press）统一驱动，代码侧不再缩放
         }
 
         /** 非聚焦态按组内位置取拼接背景：单条组保持原独立卡片样式。 */

@@ -6,6 +6,9 @@
             <corners android:radius="@dimen/px15"/>
         </shape>
     </item>
+    <!-- 焦点态保持全局原样（colorControlHighlight）；issue#179 方案B 的素底+左条新焦点
+         只用于评论面板，见 cell_background_comment.xml —— 勿把新焦点放回本文件，
+         首页视频卡片等共用场景不接受左条样式（2026-12-04 用户反馈） -->
     <item android:state_focused="true">
         <shape>
             <solid android:color="?attr/colorControlHighlight"/>

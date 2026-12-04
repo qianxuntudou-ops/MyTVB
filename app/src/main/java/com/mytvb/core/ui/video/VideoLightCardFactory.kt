@@ -697,7 +697,21 @@ class VideoCardTextLayerView @JvmOverloads constructor(
     // 聚焦卡整卡铺 ?attr/colorControlHighlight 彩色底，文字恒白保证对比（对齐主钮白字惯例）
     private val focusedTextColor = 0xFFFFFFFF.toInt()
     private val lightTheme = isLightTheme(context)
+    // 聚焦底是否为亮实色（经典/白/粉的 colorControlHighlight=#FB7299 实色粉；蓝黑紫红为半透明紫）：
+    // 亮实色聚焦底上推荐理由/已关注橙字不可读 → 聚焦切「白字+暗胶囊底」（经典主题实测 issue#179 追注）
+    private val highlightSolidLight = run {
+        val tv = TypedValue()
+        if (!context.theme.resolveAttribute(androidx.appcompat.R.attr.colorControlHighlight, tv, true)) false
+        else {
+            val c = tv.data
+            val alpha = c ushr 24 and 0xFF
+            val lum = (0.299 * (c shr 16 and 0xFF) + 0.587 * (c shr 8 and 0xFF) + 0.114 * (c and 0xFF)) / 255.0
+            alpha == 0xFF && lum > 0.5
+        }
+    }
     private var assets = TextLayerAssets.get(context, metrics, ownerTextColor)
+    // assets 当前 tint（UP图标跟随UP主行文字色：聚焦恒白/未聚焦主题色，applyFocusTextColor 切换）
+    private var assetsTint = ownerTextColor
     private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = defaultTitleColor
         textSize = metrics.titleTextSize
@@ -839,6 +853,7 @@ class VideoCardTextLayerView @JvmOverloads constructor(
         titlePaint.color = titleColor
         ownerPaint.color = ownerColor
         assets = TextLayerAssets.get(context, metrics, ownerColor)
+        assetsTint = ownerColor
         invalidate()
     }
 
@@ -850,6 +865,7 @@ class VideoCardTextLayerView @JvmOverloads constructor(
         ownerPaint.textSize = next.ownerTextSize
         badgeTextPaint.textSize = next.badgeTextSize
         assets = TextLayerAssets.get(context, next, ownerTextColor)
+        assetsTint = ownerTextColor
         setTitleScrollEnabled(false)
         clearTitleCache()
         invalidate()
@@ -945,18 +961,28 @@ class VideoCardTextLayerView @JvmOverloads constructor(
         // 走 isCardFocused()，同样 O(1)，覆盖复用/时序导致的漏通知
         val nextTitle = if (focused) focusedTextColor else titleColor
         val nextOwner = if (focused) focusedTextColor else ownerTextColor
-        // UP行标签（推荐理由/已关注）仅浅色主题聚焦时切换：亮/粉底上橙字不可读（白主题实测）→
-        // 白字+暗胶囊底；深色主题聚焦底上橙字本就可读（用户实测），保持原色不变（issue#161 追加）
-        val badgeNeedsFocusSwap = focused && lightTheme
+        // UP行标签（推荐理由/已关注）仅聚焦底亮实色时切换：亮/粉底上橙字不可读（白主题实测、
+        // 经典主题壁纸聚焦同款实色粉底同病，2026-12-04 用户反馈）→ 白字+暗胶囊底；
+        // 深色主题聚焦底（半透明紫）上橙字本就可读（用户实测），保持原色不变（issue#161 追加）
+        val badgeNeedsFocusSwap = focused && (lightTheme || highlightSolidLight)
         val nextBadgeText = if (badgeNeedsFocusSwap) focusedTextColor else badgeAccentColor
         val nextBadgeFill = if (badgeNeedsFocusSwap) badgeFillColorFocused else badgeFillColorNormal
+        // UP图标跟随UP主行文字色：白/粉等浅色主题聚焦时粉底上原深色图标不协调 → 聚焦恒白、
+        // 未聚焦回主题色（用户反馈 2026-12-04）；get 按 tintColor 缓存，切换仅查缓存无位图重建
+        val nextAssetsTint = nextOwner
+        val assetsTintChanged = assetsTint != nextAssetsTint
         if (titlePaint.color != nextTitle || ownerPaint.color != nextOwner ||
-            badgeTextPaint.color != nextBadgeText || badgeFillPaint.color != nextBadgeFill
+            badgeTextPaint.color != nextBadgeText || badgeFillPaint.color != nextBadgeFill ||
+            assetsTintChanged
         ) {
             titlePaint.color = nextTitle
             ownerPaint.color = nextOwner
             badgeTextPaint.color = nextBadgeText
             badgeFillPaint.color = nextBadgeFill
+            if (assetsTintChanged) {
+                assetsTint = nextAssetsTint
+                assets = TextLayerAssets.get(context, metrics, nextAssetsTint)
+            }
             invalidate()
         }
     }

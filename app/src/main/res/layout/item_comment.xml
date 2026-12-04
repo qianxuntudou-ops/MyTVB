@@ -2,8 +2,9 @@
 <androidx.appcompat.widget.LinearLayoutCompat xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/click_view"
     android:orientation="vertical"
-    android:background="@drawable/cell_background"
-    android:padding="@dimen/px20"
+    android:stateListAnimator="@animator/scale_focus_press"
+    android:background="@drawable/cell_background_strip"
+    android:padding="@dimen/px16"
     android:focusable="true"
     android:clickable="true"
     android:layout_width="match_parent"
@@ -108,14 +109,13 @@
             </androidx.appcompat.widget.LinearLayoutCompat>
         </androidx.appcompat.widget.LinearLayoutCompat>
     </androidx.appcompat.widget.LinearLayoutCompat>
-    <!-- 正文（大表情 ImageSpan 渲染，默认 6 行省略）；正文/图片/回复均与用户名左对齐（头像 70+15 缩进） -->
+    <!-- 正文（大表情 ImageSpan 渲染，默认 6 行省略）；正文/图片/回复均与头像左对齐（issue#179 取消原 px85 缩进） -->
     <androidx.appcompat.widget.AppCompatTextView
         android:textSize="@dimen/px24"
         android:textColor="?android:attr/textColorPrimary"
         android:id="@+id/tv_message"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/px85"
         android:layout_marginTop="@dimen/px12"
         android:maxLines="6"
         android:ellipsize="end"/>
@@ -128,7 +128,6 @@
         android:clickable="true"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/px85"
         android:layout_marginTop="@dimen/px6"
         android:visibility="gone"/>
     <!-- 图片评论缩略图（最多 3 张，触摸点击开查看器；焦点模式走整卡点击） -->
@@ -138,26 +137,26 @@
         android:id="@+id/row_pictures"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/px85"
         android:layout_marginTop="@dimen/px12"
         android:visibility="gone">
+        <!-- 缩略图 px180×3+px12 间距（issue#179）：窄面板内三图完整（3×180+2×12=564 ≤ 可用 584） -->
         <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/iv_picture_1"
             android:scaleType="centerCrop"
-            android:layout_width="@dimen/px200"
-            android:layout_height="@dimen/px150"/>
+            android:layout_width="@dimen/px180"
+            android:layout_height="@dimen/px135"/>
         <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/iv_picture_2"
             android:scaleType="centerCrop"
-            android:layout_width="@dimen/px200"
-            android:layout_height="@dimen/px150"
-            android:layout_marginStart="@dimen/px15"/>
+            android:layout_width="@dimen/px180"
+            android:layout_height="@dimen/px135"
+            android:layout_marginStart="@dimen/px12"/>
         <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/iv_picture_3"
             android:scaleType="centerCrop"
-            android:layout_width="@dimen/px200"
-            android:layout_height="@dimen/px150"
-            android:layout_marginStart="@dimen/px15"/>
+            android:layout_width="@dimen/px180"
+            android:layout_height="@dimen/px135"
+            android:layout_marginStart="@dimen/px12"/>
     </androidx.appcompat.widget.LinearLayoutCompat>
     <!-- 点赞行（官方：正文下方动作条，👍数字在最左；有赞数才显示） -->
     <androidx.appcompat.widget.LinearLayoutCompat
@@ -165,7 +164,6 @@
         android:orientation="horizontal"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/px85"
         android:layout_marginTop="@dimen/px12">
         <androidx.appcompat.widget.AppCompatImageView
             android:id="@+id/iv_like"
@@ -195,7 +193,6 @@
         android:paddingBottom="@dimen/px2"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/px85"
         android:layout_marginTop="@dimen/px10"
         android:text="@string/player_comment_up_liked"
         android:visibility="gone"/>
@@ -207,7 +204,6 @@
         android:padding="@dimen/px15"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/px85"
         android:layout_marginTop="@dimen/px12"
         android:visibility="gone">
         <androidx.appcompat.widget.AppCompatTextView

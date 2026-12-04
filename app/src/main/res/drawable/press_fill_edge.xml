@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 按压态公共层（issue#179 方案B）：焦点底加深一档（focusFillPressedColor）+ 左缘主题色条
+     （focusEdgeColor），与焦点态 focus_fill_edge 仅底色深浅不同——按下有压实感、松手即回，
+     不再整块变色（原 colorPrimary/colorControlHighlight 整块爆色已弃）。
+     cell_background_strip / bg_setting_choice / cell_setting_background / list_background
+     的 pressed 态统一引用本层 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <solid android:color="?attr/focusFillPressedColor"/>
+            <corners android:radius="@dimen/px15"/>
+        </shape>
+    </item>
+    <item
+        android:width="@dimen/px8"
+        android:gravity="start">
+        <shape>
+            <solid android:color="?attr/focusEdgeColor"/>
+            <corners
+                android:topLeftRadius="@dimen/px15"
+                android:bottomLeftRadius="@dimen/px15"/>
+        </shape>
+    </item>
+</layer-list>

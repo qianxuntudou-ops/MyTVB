@@ -168,7 +168,7 @@ class DynamicUpAdapter(
 
         fun bind(item: FollowingModel, isSelected: Boolean) {
             binding.root.isSelected = isSelected
-            binding.indicator.visibility = if (isSelected) android.view.View.VISIBLE else android.view.View.INVISIBLE
+            // 选中指示竖条已随布局删除（issue#179 方案B：焦点左条由 list_background 承担，selected 仅灰底）
             // 关注接口本身下发 vip（大会员），头像框 pendant 仍只有空间接口才有
             val isVip = item.vip != null && item.vip.vipStatus == 1 && item.vip.vipType > 0
             val displayName = if (item.mid == 0L) {

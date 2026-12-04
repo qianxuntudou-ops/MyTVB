@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 焦点/按压缩放（issue#179 方案B）：挂 android:stateListAnimator 于 strip 类条目/页签/按钮——
+     焦点 1.02、按压 1.04（配合 press_fill_edge 底色加深一档，按压反馈明确）、默认 1.0；
+     100ms 可打断（emil 动画惯例）。挂用后的代码侧焦点缩放已删（SettingAdapter） -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true">
+        <set>
+            <objectAnimator
+                android:propertyName="scaleX"
+                android:valueTo="1.04"
+                android:duration="100" />
+            <objectAnimator
+                android:propertyName="scaleY"
+                android:valueTo="1.04"
+                android:duration="100" />
+        </set>
+    </item>
+    <item android:state_focused="true">
+        <set>
+            <objectAnimator
+                android:propertyName="scaleX"
+                android:valueTo="1.02"
+                android:duration="100" />
+            <objectAnimator
+                android:propertyName="scaleY"
+                android:valueTo="1.02"
+                android:duration="100" />
+        </set>
+    </item>
+    <item>
+        <set>
+            <objectAnimator
+                android:propertyName="scaleX"
+                android:valueTo="1.0"
+                android:duration="100" />
+            <objectAnimator
+                android:propertyName="scaleY"
+                android:valueTo="1.0"
+                android:duration="100" />
+        </set>
+    </item>
+</selector>
