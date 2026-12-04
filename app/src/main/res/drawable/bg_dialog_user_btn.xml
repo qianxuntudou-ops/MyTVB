@@ -1,14 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 用户信息弹窗双按钮（我的空间/退出登录）：常态本就是主题色块（buttonBackgroundColor），
+     焦点若同为主题色系则与常态亮度接近、遥控上分不清（issue#179 验收反馈）——
+     焦点/按压在主题色实底上叠白描边勾出边界，配合 1.02 缩放（布局挂 scale_focus_press）。
+     白描边在浅底主题（白/粉卡片）上弱化，但底色差异+缩放仍可辨 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_focused="true">
         <shape>
             <solid android:color="?attr/colorAccent" />
+            <stroke
+                android:width="@dimen/px3"
+                android:color="@color/white" />
             <corners android:radius="@dimen/px20" />
         </shape>
     </item>
     <item android:state_pressed="true">
         <shape>
             <solid android:color="?attr/colorAccent" />
+            <stroke
+                android:width="@dimen/px3"
+                android:color="@color/white" />
             <corners android:radius="@dimen/px20" />
         </shape>
     </item>

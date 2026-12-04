@@ -103,17 +103,33 @@
          #aaFB7299 仅差一档透明度，焦点落点肉眼无法分辨（issue#156）；提为实色粉对齐
          白主题做法（colorControlHighlight=biliPink 实色），消费方均为焦点态指示器 -->
     <color name="highlightClassic">#FB7299</color>
-    <!-- 焦点块样式（issue#179 方案B）：中性 tint 底 + 左缘主题色条，六主题经
-         focusFillColor/focusEdgeColor 引用；文字颜色不随焦点变化，对比度全部 ≥5.5:1 -->
+    <!-- 焦点块样式（issue#179 方案B）：tint 底 + 左缘主题色条，六主题经
+         focusFillColor/focusEdgeColor 引用；文字颜色不随焦点变化。
+         黑/白主题用中性 tint（白10%/黑6%）；带色主题（蓝/经典/紫/红/粉）壁纸同色系，
+         中性 tint 在其上不可见、与选中态混淆（issue#179 验收反馈）——雾底改用主题色
+         半透明（36~40%），壁纸上一眼可见且与「选中=暗实色胶囊」拉开明暗色相双维度；
+         左条同步提亮一档（雾浓后条仍可辨）。文字对比按雾底合成色核算仍 ≥4:1 -->
     <color name="focusFillDark">#1AFFFFFF</color>
     <color name="focusFillLight">#0F000000</color>
+    <color name="focusFillBlue">#667F97D2</color>
+    <color name="focusFillClassic">#5CFB7299</color>
+    <color name="focusFillPurple">#66A78BB8</color>
+    <color name="focusFillRed">#66C4526E</color>
+    <!-- 粉主题（浅粉壁纸+深字）：粉雾会撞壁纸色相，用黑18%雾更稳；条用深粉与浅粉壁纸区分 -->
+    <color name="focusFillPink">#2E000000</color>
+    <color name="focusEdgePink">#E9618D</color>
     <!-- 按压态：焦点底加深一档（issue#179 方案B，按下有压实感、松手回焦点态） -->
     <color name="focusFillDarkPressed">#38FFFFFF</color>
     <color name="focusFillLightPressed">#24000000</color>
-    <color name="focusEdgeBlue">#7F97D2</color>
+    <color name="focusFillBluePressed">#8C7F97D2</color>
+    <color name="focusFillClassicPressed">#7DFB7299</color>
+    <color name="focusFillPurplePressed">#8CA78BB8</color>
+    <color name="focusFillRedPressed">#8CC4526E</color>
+    <color name="focusFillPinkPressed">#40000000</color>
+    <color name="focusEdgeBlue">#A3BCE8</color>
     <color name="focusEdgeDark">#BB86FC</color>
-    <color name="focusEdgePurple">#73647C</color>
-    <color name="focusEdgeRed">#A04058</color>
+    <color name="focusEdgePurple">#A78BB8</color>
+    <color name="focusEdgeRed">#C4526E</color>
     <color name="highlighted_text_material_dark">#6680cbc4</color>
     <color name="highlighted_text_material_light">#66009688</color>
     <color name="material_deep_teal_200">#80cbc4</color>

@@ -10,6 +10,8 @@
         <item name="subBackgroundColor">@color/subBackgroundColorBlue</item>
         <item name="tabBarHighlight">@color/tab_highlightBlue</item>
         <item name="tabBarNormal">@color/tab_normalBlue</item>
+        <item name="focusFillColor">@color/focusFillBlue</item>
+        <item name="focusFillPressedColor">@color/focusFillBluePressed</item>
         <item name="focusEdgeColor">@color/focusEdgeBlue</item>
         <item name="thirdBackgroundColor">@color/thirdBackgroundColorBlue</item>
         <item name="dialogCardImage">@drawable/dialog_card_image_empty</item>
@@ -26,8 +28,14 @@
         <item name="tabBarHighlight">@color/tab_highlightClassic</item>
         <item name="tabBarNormal">@color/divideColorPink</item>
         <item name="thirdBackgroundColor">@color/thirdBackgroundColorClassic</item>
-        <!-- 焦点块方案B（issue#179）：底继承基座白10%，条用品牌粉实色（原实色粉整卡刺眼，白字难辨） -->
+        <!-- 焦点块方案B（issue#179）：粉系壁纸吸掉中性白雾、与选中暗紫胶囊混淆——
+             雾底改品牌粉36%，条用品牌粉实色提亮（原实色粉整卡刺眼，白字难辨） -->
+        <item name="focusFillColor">@color/focusFillClassic</item>
+        <item name="focusFillPressedColor">@color/focusFillClassicPressed</item>
         <item name="focusEdgeColor">@color/biliPink</item>
+        <!-- 页签焦点底：colorControlHighlight 实色粉与选中页签同色（issue#156/#179 相撞），
+             改粉雾36%+1.02缩放，与列表焦点同语言 -->
+        <item name="tabFocusHighlight">@color/focusFillClassic</item>
         <!-- 经典主题补按钮描边：弹窗白底/页面壁纸底上给按钮勾出边界，
              焦点框配合实色粉焦点底可辨（issue#156） -->
         <item name="buttonStrokeColor">@color/buttonStrokeDark</item>
@@ -158,6 +166,13 @@
         <item name="tabBarHighlight">@color/tab_highlightPink</item>
         <item name="tabBarNormal">@color/fourthBackgroundColor</item>
         <item name="thirdBackgroundColor">@color/thirdBackgroundColorPink</item>
+        <!-- 焦点块方案B（issue#179）：浅粉壁纸撞粉条——黑18%雾+深粉条（黑6%白系雾太弱，
+             验收反馈分不清焦点与选中） -->
+        <item name="focusFillColor">@color/focusFillPink</item>
+        <item name="focusFillPressedColor">@color/focusFillPinkPressed</item>
+        <item name="focusEdgeColor">@color/focusEdgePink</item>
+        <!-- 页签焦点底：colorControlHighlight=biliPink 实粉撞浅粉选中块，改黑18%雾 -->
+        <item name="tabFocusHighlight">@color/focusFillPink</item>
         <item name="dialogCardImage">@drawable/dialog_card_image_empty</item>
     </style>
     <style name="PurpleTheme" parent="@style/Theme.Blbl">
@@ -168,6 +183,8 @@
         <item name="subBackgroundColor">@color/subBackgroundColorPurple</item>
         <item name="tabBarHighlight">@color/tab_highlightPurple</item>
         <item name="tabBarNormal">@color/tab_normalPurple</item>
+        <item name="focusFillColor">@color/focusFillPurple</item>
+        <item name="focusFillPressedColor">@color/focusFillPurplePressed</item>
         <item name="focusEdgeColor">@color/focusEdgePurple</item>
         <item name="thirdBackgroundColor">@color/thirdBackgroundColorPurple</item>
         <item name="dialogCardImage">@drawable/dialog_card_image_empty</item>
@@ -180,6 +197,8 @@
         <item name="subBackgroundColor">@color/subBackgroundColorRed</item>
         <item name="tabBarHighlight">@color/tab_highlightRed</item>
         <item name="tabBarNormal">@color/tab_normalRed</item>
+        <item name="focusFillColor">@color/focusFillRed</item>
+        <item name="focusFillPressedColor">@color/focusFillRedPressed</item>
         <item name="focusEdgeColor">@color/focusEdgeRed</item>
         <item name="thirdBackgroundColor">@color/thirdBackgroundColorRed</item>
         <item name="dialogCardImage">@drawable/dialog_card_image_empty</item>
@@ -222,6 +241,8 @@
         <item name="focusFillColor">@color/focusFillDark</item>
         <item name="focusFillPressedColor">@color/focusFillDarkPressed</item>
         <item name="focusEdgeColor">@color/focusEdgeDark</item>
+        <!-- 圆形页签焦点底：基座（黑/蓝/紫/红）= 半透明紫，与 colorControlHighlight 等值原样 -->
+        <item name="tabFocusHighlight">@color/colorAccent2</item>
         <item name="buttonStrokeColor">@color/buttonStrokeDark</item>
         <!-- 时钟胶囊底板白系：基座各主题（黑/蓝/紫/红/经典壁纸）页面底都是深色，
              白/粉浅底在 WhiteTheme 覆写 -->
@@ -295,6 +316,8 @@
         <item name="focusFillColor">@color/focusFillLight</item>
         <item name="focusFillPressedColor">@color/focusFillLightPressed</item>
         <item name="focusEdgeColor">@color/biliPink</item>
+        <!-- 页签焦点底：colorControlHighlight=biliPink 实粉与选中页签 biliPink 完全同色，改黑6%雾 -->
+        <item name="tabFocusHighlight">@color/focusFillLight</item>
         <item name="buttonStrokeColor">@color/divideColorLight</item>
         <item name="dialogCardImage">@drawable/dialog_card_image_empty</item>
         <!-- 时钟胶囊底板黑系：白/粉浅底页面（LightTheme/PinkTheme 继承） -->

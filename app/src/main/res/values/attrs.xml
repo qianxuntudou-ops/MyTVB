@@ -55,6 +55,11 @@
     <!-- 按压态底色：焦点底加深一档（深底白10%→22%、浅底黑6%→14%），按压有压实感不爆色 -->
     <attr name="focusFillPressedColor" format="color|reference" />
     <attr name="focusEdgeColor" format="color|reference" />
+    <!-- 圆形页签焦点底（tab_round_background focused 态）：不能复用 colorControlHighlight——
+         经典/白主题该值为 issue#156 定的实色（highlightClassic/biliPink），与选中态
+         tabBarHighlight（同为实色粉）完全同色，焦点落点与选中页签无法分辨（issue#179）。
+         深底主题维持半透明紫不变，实色撞色主题改用各自的焦点雾底 -->
+    <attr name="tabFocusHighlight" format="color|reference" />
 
     <declare-styleable name="FlexboxLayout">
         <attr name="alignItems" />

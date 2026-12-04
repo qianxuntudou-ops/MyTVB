@@ -7,8 +7,11 @@
         </shape>
     </item>
     <item android:state_focused="true">
+        <!-- 焦点底走 tabFocusHighlight（issue#179）：原 colorControlHighlight 在经典/白/粉主题
+             是实色粉、与选中态 tabBarHighlight 完全同色，焦点与选中无法分辨；
+             深底主题该 attr = 半透明紫原样不变。配布局挂 scale_focus_press（1.02） -->
         <shape>
-            <solid android:color="?attr/colorControlHighlight"/>
+            <solid android:color="?attr/tabFocusHighlight"/>
             <corners android:radius="@dimen/px35"/>
         </shape>
     </item>
