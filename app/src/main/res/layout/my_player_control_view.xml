@@ -81,9 +81,10 @@
                 android:shadowDy="1.3"
                 android:shadowRadius="1.6"
                 app:layout_constraintTop_toTopOf="parent"/>
+            <!-- 控制栏浮层恒深底,详细信息行恒白;原 ?attr/textColorPrimary 白/粉主题解析成黑字看不清(issue#176) -->
             <TextView
                 android:textSize="@dimen/px28"
-                android:textColor="?android:attr/textColorPrimary"
+                android:textColor="@color/white"
                 android:ellipsize="marquee"
                 android:id="@+id/text_sub_title"
                 android:layout_width="match_parent"
