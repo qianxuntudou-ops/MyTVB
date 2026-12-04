@@ -1,13 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android"
     android:exitFadeDuration="@android:integer/config_shortAnimTime">
-    <item android:state_focused="true">
-        <shape android:shape="rectangle">
-            <solid android:color="#CC4682B4" />
-            <corners android:radius="@dimen/px9" />
-            <stroke android:width="@dimen/px5" android:color="#FFFFFFFF" />
-        </shape>
-    </item>
+<item android:state_focused="true" android:drawable="@drawable/focus_fill_edge" />
     <item android:state_selected="true">
         <shape android:shape="rectangle">
             <solid android:color="#884682B4" />
@@ -15,12 +9,7 @@
             <stroke android:width="@dimen/px2" android:color="#80FFFFFF" />
         </shape>
     </item>
-    <item android:state_pressed="true">
-        <shape android:shape="rectangle">
-            <solid android:color="#AA4682B4" />
-            <corners android:radius="@dimen/px9" />
-        </shape>
-    </item>
+<item android:state_pressed="true" android:drawable="@drawable/press_fill_edge" />
     <item>
         <shape android:shape="rectangle">
             <solid android:color="#40000000" />

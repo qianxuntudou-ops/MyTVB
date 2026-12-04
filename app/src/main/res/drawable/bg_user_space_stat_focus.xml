@@ -2,12 +2,7 @@
 <!-- 全屏页头部统计（关注数/粉丝数）：焦点态与列表 tab 同款紫色圆角块，非焦点透明 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android"
     android:exitFadeDuration="@android:integer/config_shortAnimTime">
-    <item android:state_focused="true">
-        <shape>
-            <solid android:color="?attr/colorControlHighlight" />
-            <corners android:radius="@dimen/px15" />
-        </shape>
-    </item>
+<item android:state_focused="true" android:drawable="@drawable/focus_fill_edge" />
     <item>
         <shape>
             <solid android:color="@android:color/transparent" />

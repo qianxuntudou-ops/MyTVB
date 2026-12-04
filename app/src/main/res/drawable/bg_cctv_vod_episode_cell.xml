@@ -2,18 +2,8 @@
 <!-- 央视影视详情选集格子：默认半透明暗底色块（整片描边太吵），聚焦/按压紫色实底 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android"
     android:exitFadeDuration="@android:integer/config_shortAnimTime">
-    <item android:state_pressed="true">
-        <shape>
-            <solid android:color="?attr/colorPrimary" />
-            <corners android:radius="@dimen/px15" />
-        </shape>
-    </item>
-    <item android:state_focused="true">
-        <shape>
-            <solid android:color="?attr/colorControlHighlight" />
-            <corners android:radius="@dimen/px15" />
-        </shape>
-    </item>
+<item android:state_pressed="true" android:drawable="@drawable/press_fill_edge" />
+<item android:state_focused="true" android:drawable="@drawable/focus_fill_edge" />
     <item android:state_selected="true">
         <shape>
             <solid android:color="?attr/fourthBackgroundColor" />

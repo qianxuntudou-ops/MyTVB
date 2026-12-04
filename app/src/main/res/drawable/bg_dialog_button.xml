@@ -2,13 +2,13 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android" android:exitFadeDuration="@android:integer/config_shortAnimTime">
     <item android:state_focused="true">
         <shape>
-            <solid android:color="?attr/colorControlHighlight" />
+            <solid android:color="?attr/focusFillColor" />
             <corners android:radius="@dimen/px15" />
         </shape>
     </item>
     <item android:state_pressed="true">
         <shape>
-            <solid android:color="?attr/colorPrimary" />
+            <solid android:color="?attr/focusFillPressedColor" />
             <corners android:radius="@dimen/px15" />
         </shape>
     </item>
