@@ -369,7 +369,7 @@ object H5eWebViewDecryptor {
         fun pullChunk(id: Int, offset: Int, length: Int): String {
             val session = segments[id] ?: run {
                 // 会话不存在：多半是等待超时/释放后会话已被移除，而 JS 还在拉输入
-                AppLog.w(TAG, "pullChunk 无会话 id=$id offset=$offset 现存会话=${segments.keys}")
+                AppLog.i(TAG, "pullChunk 无会话（续播 seek 取消后的预期行为） id=$id offset=$offset 现存会话=${segments.keys}")
                 return "err:no-session"
             }
             val input = session.input

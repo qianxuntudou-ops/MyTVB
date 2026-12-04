@@ -139,14 +139,17 @@ object ImageLoader {
         error: Int = 0,
         priority: Priority = Priority.NORMAL,
         // 解码最长边上限（px），0 = 沿用 autoDecodeMaxSide 的 720 兜底；非 B 站图源无 CDN 尺寸档位，按显示尺寸传此参数降采样
-        decodeMaxSide: Int = 0
+        decodeMaxSide: Int = 0,
+        // 照片类不透明封面可设 true 把内存减半，带透明的图不要用
+        rgb565: Boolean = false
     ) {
         val optimizedUrl = buildOptimizedCommonImageUrl(url)
         val normalizedUrl = normalizeUrl(url)
         loadInto(imageView, optimizedUrl, placeholder, error,
             fallbackUrl = if (optimizedUrl != normalizedUrl) normalizedUrl else null,
             priority = priority,
-            decodeMaxSide = decodeMaxSide
+            decodeMaxSide = decodeMaxSide,
+            rgb565 = rgb565
         )
     }
 
