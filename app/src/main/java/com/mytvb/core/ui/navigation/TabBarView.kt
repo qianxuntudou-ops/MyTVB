@@ -66,6 +66,8 @@ class TabBarView @JvmOverloads constructor(
         buttonSetting = view.findViewById(R.id.button_setting)
         imageAvatar = view.findViewById(R.id.image_avatar)
         ivRadioPlaying = view.findViewById(R.id.iv_radio_playing)
+        // 波形恒用紫 accent 资源色:粉/经典主题的 attr colorAccent 是 B 站粉,叠在粉色侧栏上看不清
+        ivRadioPlaying.setBarColor(context.getColor(R.color.colorAccent))
 
         val typedValueSelected = TypedValue()
         context.theme.resolveAttribute(R.attr.tabBarSelected, typedValueSelected, true)

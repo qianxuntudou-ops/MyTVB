@@ -116,6 +116,8 @@ class RadioStationAdapter(
         private val primaryTextColor = resolveThemeColor(binding.root.context, android.R.attr.textColorPrimary)
         private val secondaryTextColor = resolveThemeColor(binding.root.context, android.R.attr.textColorSecondary)
         private val accentColor = resolveThemeColor(binding.root.context, androidx.appcompat.R.attr.colorAccent)
+        // 播放动效条恒用紫 accent 资源色:粉/经典主题的 attr colorAccent 是 B 站粉,与卡片底同色系看不清
+        private val playingBarColor = ContextCompat.getColor(binding.root.context, R.color.colorAccent)
         private val focusedTextColor = resolveThemeColor(
             binding.root.context,
             com.google.android.material.R.attr.colorOnPrimary,
@@ -246,7 +248,7 @@ class RadioStationAdapter(
                     if (isPlaying) accentColor else primaryTextColor,
                 )
                 binding.tvStationProgram.setTextColor(secondaryTextColor)
-                binding.ivStationPlaying.setBarColor(accentColor)
+                binding.ivStationPlaying.setBarColor(playingBarColor)
                 ImageViewCompat.setImageTintList(
                     binding.ivStationFavorite,
                     ColorStateList.valueOf(accentColor),
