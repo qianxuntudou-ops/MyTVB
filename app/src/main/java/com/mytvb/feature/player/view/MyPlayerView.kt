@@ -109,9 +109,7 @@ class MyPlayerView @JvmOverloads constructor(
         private const val KEYCODE_SYSTEM_NAVIGATION_LEFT_COMPAT = 282
         private const val KEYCODE_SYSTEM_NAVIGATION_RIGHT_COMPAT = 283
         private const val STARTUP_BUFFERING_INDICATOR_DELAY_MS = 700L
-        // 评论面板分屏（issue#150）：小窗宽度占比与过渡时长（时长对齐评论面板右缘抽屉动画 200ms）。
-        // 占比 0.61：评论面板宽≈38.5% 屏宽（px740/1920 基准，UiScale 等比），仅留 ~0.5% 缝隙
-        private const val COMMENT_SPLITSCREEN_WIDTH_RATIO = 0.61f
+        // 评论面板分屏（issue#150）：小窗过渡时长对齐评论面板右缘抽屉动画 200ms
         private const val COMMENT_SPLITSCREEN_ANIM_DURATION_MS = 200L
         // 对齐 blbl DEFAULT_BUFFERING_OVERLAY_SHOW_DELAY_MS：播放中 BUFFERING 满 1s
         // 才弹遮罩，seek 后几百 ms 的正常缓冲不打扰画面（原 150ms 近乎立弹）
@@ -2464,7 +2462,14 @@ class MyPlayerView @JvmOverloads constructor(
         val host = parent as? ViewGroup ?: return
         val fullW = width
         val fullH = height
-        val smallW = (fullW * COMMENT_SPLITSCREEN_WIDTH_RATIO).toInt().coerceAtLeast(1)
+        // 左窗宽 = 屏宽 - 评论面板宽（与 CommentPanelDialog.showPanel 同款 min(px640, 92% 屏宽)公式），
+        // 再让出一条 px5 中缝，画面与面板不完全贴死（issue#179：面板打开必分屏，视频区跟随重排）
+        val panelW = minOf(
+            context.resources.getDimensionPixelSize(R.dimen.px640),
+            (fullW * 0.92f).toInt()
+        )
+        val gapW = context.resources.getDimensionPixelSize(R.dimen.px5)
+        val smallW = (fullW - panelW - gapW).coerceAtLeast(1)
         val smallH = (smallW * 9f / 16f).toInt().coerceAtLeast(1)
         val offsetY = (fullH - smallH) / 2
         commentSplitscreenActive = true
