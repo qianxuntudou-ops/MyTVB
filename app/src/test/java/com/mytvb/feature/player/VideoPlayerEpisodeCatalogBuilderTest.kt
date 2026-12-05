@@ -67,11 +67,11 @@ class VideoPlayerEpisodeCatalogBuilderTest {
 
         assertEquals(3, episodes.size)
         assertEquals(1001L, episodes[0].cid)
-        assertEquals("Archive A · P1", episodes[0].title)
-        assertEquals("Archive A · P1", episodes[0].panelTitle)
+        assertEquals("P1 · P1 title · Archive A", episodes[0].title)
+        assertEquals("P1 · P1 title · Archive A", episodes[0].panelTitle)
         assertEquals("共 2 P", episodes[0].subtitle)
         assertEquals(1002L, episodes[1].cid)
-        assertEquals("Archive A · P2", episodes[1].title)
+        assertEquals("P2 · P2 title · Archive A", episodes[1].title)
         assertEquals(2001L, episodes[2].cid)
         assertEquals("Archive B", episodes[2].title)
     }
