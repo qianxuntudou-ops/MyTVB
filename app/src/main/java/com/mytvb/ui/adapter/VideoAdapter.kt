@@ -239,6 +239,8 @@ class VideoAdapter(
 
     override fun onContentViewRecycled(holder: VideoViewHolder) {
         holder.clearImage()
+        // 回池的空 holder 不应钉住旧 VideoModel
+        holder.clearBoundVideo()
         holder.boundAdapter = null
     }
 
@@ -255,6 +257,10 @@ class VideoAdapter(
 
         internal fun clearImage() {
             ImageLoader.clear(views.imageView)
+        }
+
+        internal fun clearBoundVideo() {
+            currentVideo = null
         }
 
         private var currentVideo: VideoModel? = null
