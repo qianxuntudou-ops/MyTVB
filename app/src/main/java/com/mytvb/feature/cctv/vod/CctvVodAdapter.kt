@@ -97,7 +97,10 @@ class CctvVodAdapter(
                 url = album.coverUrl,
                 placeholder = R.drawable.default_video,
                 error = R.drawable.default_video,
-                decodeMaxSide = 480
+                // 央视图源无 CDN 尺寸档位，decodeMaxSide=480 按统一卡片显示宽兜底；
+                // 海报是照片类不透明图，RGB_565 解码再省一半内存
+                decodeMaxSide = 480,
+                rgb565 = true
             )
         }
 

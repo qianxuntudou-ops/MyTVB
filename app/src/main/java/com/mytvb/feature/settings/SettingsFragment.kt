@@ -448,7 +448,13 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
                 stored(UiScale.KEY_UI_SCALE, R.string.ui_scale, "100"),
                 stored(UiTextScale.KEY_UI_TEXT_SCALE, R.string.ui_text_size, "标准"),
                 stored(UiCardSize.KEY_UI_CARD_SIZE, R.string.ui_card_size, "标准"),
-                stored(KEY_IMAGE_QUALITY, R.string.image_quality, "中尺寸")
+                // 未手动设置过时实际生效档位由设备内存决定（ImageLoader.deviceDefaultImageQualityLevel），
+                // 默认显示必须与之一致，否则出现「显示中尺寸、实际低尺寸」的错位
+                stored(
+                    KEY_IMAGE_QUALITY,
+                    R.string.image_quality,
+                    if (ImageLoader.deviceDefaultImageQualityLevel() == 0) "低尺寸" else "中尺寸"
+                )
             ))
         )
 

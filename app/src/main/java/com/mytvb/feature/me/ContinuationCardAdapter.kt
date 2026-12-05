@@ -41,7 +41,15 @@ class ContinuationCardAdapter(
     ) : RecyclerView.ViewHolder(binding.root) {
 
         fun bind(item: HistoryVideoModel) {
-            ImageLoader.load(binding.ivCover, item.cover)
+            // iv_cover 是 250×150dip 的 16:9 视频封面：与首页卡片同款链路（CDN 16:9 质量档 + RGB_565）；
+            // placeholder/error 传 0 保持原 load() 的灰块占位观感（0 走 ImageLoader 内置灰色 ColorDrawable）
+            ImageLoader.loadVideoCover(
+                binding.ivCover,
+                item.cover,
+                placeholder = 0,
+                error = 0,
+                priority = ImageLoader.Priority.NORMAL
+            )
             binding.tvTitle.text = item.title
             binding.tvProgress.text =
                 binding.root.context.getString(

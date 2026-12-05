@@ -170,6 +170,12 @@ internal class VideoCommentsAdapter(
     private companion object {
         private const val TYPE_ITEM = 0
         private const val TYPE_SECTION = 1
+
+        /** 评论头像挂件显示 px80 外框，解码上限 = 80×2（px，仅降采样保透明）。 */
+        private const val COMMENT_PENDANT_DECODE_MAX_SIDE = 160
+
+        /** 粉丝团徽显示 px24；取显示×4（96）避开 2 的幂降采样把 400px 原图砍到 25px 的坑。 */
+        private const val FAN_MEDAL_DECODE_MAX_SIDE = 96
     }
 
     /** 楼中楼小节行（粗分隔线 + "相关回复共N条"），不可聚焦不可点击，焦点自动跳过。 */
@@ -316,7 +322,13 @@ internal class VideoCommentsAdapter(
             binding.tvUpLiked.visibility = if (item.isUpLiked) View.VISIBLE else View.GONE
             if (item.avatarPendantUrl != null) {
                 binding.ivAvatarPendant.visibility = View.VISIBLE
-                ImageLoader.loadOriginal(binding.ivAvatarPendant, item.avatarPendantUrl)
+                // 挂件原图 400~800px（ARGB_8888 全尺寸 0.6~2.5MB/张），显示只有 px80 外框：
+                // decodeMaxSide = 80×2 = 160 仅解码侧降采样（装扮图不改 URL、不加 CDN 后缀，保透明走 8888）
+                ImageLoader.loadOriginal(
+                    binding.ivAvatarPendant,
+                    item.avatarPendantUrl,
+                    decodeMaxSide = COMMENT_PENDANT_DECODE_MAX_SIDE
+                )
             } else {
                 binding.ivAvatarPendant.visibility = View.GONE
                 ImageLoader.clear(binding.ivAvatarPendant)
@@ -327,7 +339,14 @@ internal class VideoCommentsAdapter(
             if (fanMedal != null) {
                 binding.ivFanMedal.visibility = View.VISIBLE
                 if (fanMedal.iconUrl != null) {
-                    ImageLoader.loadOriginal(binding.ivFanMedal, fanMedal.iconUrl)
+                    // 团徽显示 px24：decodeMaxSide 传 96（显示×4）而非×2——decodeMaxSide 是 2 的幂
+                    // 向下取整降采样，48 会把 400px 原图砍到 25px（比显示还小，触发改码降糊教训）；
+                    // 96 使 400/800px 原图都稳定降到 100px（显示的 4 倍余量）
+                    ImageLoader.loadOriginal(
+                        binding.ivFanMedal,
+                        fanMedal.iconUrl,
+                        decodeMaxSide = FAN_MEDAL_DECODE_MAX_SIDE
+                    )
                 } else {
                     ImageLoader.clear(binding.ivFanMedal)
                     binding.ivFanMedal.background = GradientDrawable().apply {

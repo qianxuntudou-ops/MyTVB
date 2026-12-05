@@ -462,6 +462,10 @@ class SeekOverlayView @JvmOverloads constructor(
             context = context,
             url = frame.imageUrl,
             applyBilibiliHeaders = true,
+            // 雪碧图是 jpg 视频帧截图（不透明），RGB_565 单张减半内存；
+            // decodeMaxSide 保持 0：单帧 160×90 级别小于预览卡显示尺寸（558×315dip 级别），
+            // 降采样只会更糊，且采样会让裁帧原始坐标错位
+            rgb565 = true,
             onSuccess = { resource ->
                 if (requestToken != previewRequestToken || !swipePreviewActive) {
                     return@loadBitmap

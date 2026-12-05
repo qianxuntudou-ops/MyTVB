@@ -158,6 +158,9 @@ class TimelineThumbPreviewView @JvmOverloads constructor(
             context = context,
             url = url,
             applyBilibiliHeaders = true,
+            // 雪碧图是 jpg 视频帧截图（不透明），RGB_565 单张减半内存（整张 1600×900 约 5.5MB→2.8MB）；
+            // decodeMaxSide 保持 0：裁帧按原始像素坐标，采样会错位
+            rgb565 = true,
             onSuccess = { sprite ->
                 if (token != requestToken) return@loadBitmap
                 spriteCache.put(url, sprite)
@@ -190,6 +193,8 @@ class TimelineThumbPreviewView @JvmOverloads constructor(
                 context = context,
                 url = normalized,
                 applyBilibiliHeaders = true,
+                // 与 fetchSprite 同款：jpg 雪碧图 RGB_565，不采样（裁帧坐标）
+                rgb565 = true,
                 onSuccess = { sprite ->
                     if (snapshot === data) spriteCache.put(normalized, sprite)
                 },

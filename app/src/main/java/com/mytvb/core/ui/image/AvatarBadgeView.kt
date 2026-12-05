@@ -21,6 +21,9 @@ class AvatarBadgeView @JvmOverloads constructor(
         const val BADGE_YELLOW_V = 1
         const val BADGE_BLUE_V = 2
         const val BADGE_VIP = 3
+
+        /** 挂件解码最长边封顶（px）：显示宽 ×2 封顶；布局未完成时的兜底值也用 320。 */
+        private const val PENDANT_DECODE_MAX_SIDE_FALLBACK = 320
     }
 
     private var badgeDrawable: Drawable? = null
@@ -91,9 +94,19 @@ class AvatarBadgeView @JvmOverloads constructor(
             if (hadPendant) invalidate()
             return
         }
+        // 挂件原图 400~800px（ARGB_8888 全尺寸单张 0.6~2.5MB），而本 view 各处显示只有头像大小
+        // （关注 px70 / 搜索用户 px90 / 动态 UP px50 等）。按显示宽 ×2 降采样（留透明环细节余量），
+        // 封顶 320；bind 时 width 尚未布局，取 layoutParams.width，再取不到用 320 兜底
+        // （等于只对超大原图做一次 2 的幂降采样）。挂件带透明必须保持 ARGB_8888。
+        val displayPx = if (width > 0) {
+            width
+        } else {
+            layoutParams?.width?.takeIf { it > 0 } ?: PENDANT_DECODE_MAX_SIDE_FALLBACK
+        }
         ImageLoader.loadBitmap(
             context,
             url,
+            decodeMaxSide = (displayPx * 2).coerceAtMost(PENDANT_DECODE_MAX_SIDE_FALLBACK),
             onSuccess = { bmp ->
                 if (url != pendantUrl) return@loadBitmap
                 pendantDrawable = android.graphics.drawable.BitmapDrawable(resources, bmp)

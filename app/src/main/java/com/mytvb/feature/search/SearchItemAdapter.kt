@@ -309,10 +309,13 @@ class SearchItemAdapter(
                 binding.textViewOwner.text = ownerName
             }
 
-            ImageLoader.load(
+            ImageLoader.loadVideoCover(
                 imageView = binding.imageView,
-                url = normalizeUrl(item.cover.ifBlank { item.pic }),
-                placeholder = R.color.thirdBackgroundColor
+                url = item.cover.ifBlank { item.pic },
+                placeholder = R.color.thirdBackgroundColor,
+                error = R.color.thirdBackgroundColor,
+                // 原通用 load 为 NORMAL：保持优先级不因换加载入口而变化
+                priority = ImageLoader.Priority.NORMAL
             )
         }
     }
@@ -331,10 +334,14 @@ class SearchItemAdapter(
             binding.textBadge.visibility = if (item.type.contains("media")) View.VISIBLE else View.GONE
             binding.textBadge.text = item.type.removePrefix("media_").ifBlank { "PGC" }
 
-            ImageLoader.load(
+            // cell_movie 封面是 3:4 竖版：走系列竖封同款链路（CDN 3:4 档 + RGB_565 + px15 圆角裁剪，
+            // 与 init 里的 px15 outline 半径一致，显示效果不变）
+            ImageLoader.loadSeriesCover(
                 imageView = binding.imageView,
-                url = normalizeUrl(item.cover.ifBlank { item.pic }),
-                placeholder = R.color.thirdBackgroundColor
+                url = item.cover.ifBlank { item.pic },
+                placeholder = R.color.thirdBackgroundColor,
+                error = R.color.thirdBackgroundColor,
+                priority = ImageLoader.Priority.NORMAL
             )
         }
     }

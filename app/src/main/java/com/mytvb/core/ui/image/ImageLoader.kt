@@ -1,6 +1,7 @@
 package com.mytvb.core.ui.image
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -56,6 +57,9 @@ object ImageLoader {
 
     @Volatile
     private var cachedImageQualityLevel: Int? = null
+
+    @Volatile
+    private var cachedDeviceDefaultQualityLevel: Int? = null
     private var imageQualityFlowStarted = false
     private val imageQualityScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -191,18 +195,20 @@ object ImageLoader {
         )
     }
 
-    /** 原始尺寸加载（评论图片查看器等全屏场景），不做图床尺寸后缀优化。 */
+    /** 原始尺寸加载（评论图片查看器等全屏场景），不做图床尺寸后缀优化；decodeMaxSide > 0 时仅解码侧降采样。 */
     fun loadOriginal(
         imageView: ImageView,
         url: String?,
-        priority: Priority = Priority.VISIBLE_HIGH
+        priority: Priority = Priority.VISIBLE_HIGH,
+        decodeMaxSide: Int = 0
     ) {
         loadInto(
             imageView = imageView,
             url = normalizeUrl(url),
             placeholderRes = 0,
             errorRes = 0,
-            priority = priority
+            priority = priority,
+            decodeMaxSide = decodeMaxSide
         )
     }
 
@@ -310,6 +316,11 @@ object ImageLoader {
         context: Context,
         url: String,
         applyBilibiliHeaders: Boolean = true,
+        // 只用于不透明图（雪碧图 jpg）：RGB_565 省一半内存；挂件等带透明 PNG 保持默认 ARGB_8888
+        rgb565: Boolean = false,
+        // 解码最长边上限（px），0 = 不采样。雪碧图按原始像素坐标裁帧必须 0（采样会让坐标错位）；
+        // 头像挂件等只整图显示的场景可按显示尺寸传值降采样
+        decodeMaxSide: Int = 0,
         onSuccess: (Bitmap) -> Unit,
         onFailed: () -> Unit = {}
     ): SimpleDisposable {
@@ -317,10 +328,8 @@ object ImageLoader {
             try {
                 val fetched = withContext(imageIoDispatcher) { fetchBytes(url) }
                 val bytes = fetched.bytes
-                // loadBitmap 服务头像挂件（外圈透明）与进度条预览雪碧图（按原始像素坐标裁帧），
-                // 必须 ARGB_8888 且不采样，否则丢透明 / 裁帧坐标错位（targetMaxSide = 0）。
                 val bmp = withContext(Dispatchers.Default) {
-                    decodeBitmap(bytes, url, rgb565 = false, targetMaxSide = 0)
+                    decodeBitmap(bytes, url, rgb565 = rgb565, targetMaxSide = decodeMaxSide)
                 }
                 if (bmp != null) {
                     cache.put(url, bmp)
@@ -1636,7 +1645,27 @@ object ImageLoader {
         if (level >= 0) {
             return level.coerceIn(0, 2).also { cachedImageQualityLevel = it }
         }
-        return 1.also { cachedImageQualityLevel = it }
+        // 两个设置 key 都不存在 = 用户从未手动设置过图片质量：默认档由设备内存决定
+        return deviceDefaultImageQualityLevel().also { cachedImageQualityLevel = it }
+    }
+
+    /**
+     * 低内存设备的默认图片质量档：总内存 ≤ 2GB 默认低尺寸(0)，否则中尺寸(1)。
+     * totalMem 运行期不变，首次计算后缓存（区别于 [cachedImageQualityLevel]——
+     * 那份缓存会在用户改设置时被 flow/invalidate 清掉，这份不会）。
+     */
+    internal fun deviceDefaultImageQualityLevel(): Int {
+        cachedDeviceDefaultQualityLevel?.let { return it }
+        val totalMem = runCatching {
+            val am = MyBLBLApplication.instance.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val info = ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(info)
+            info.totalMem
+        }.getOrDefault(-1L)
+        val level = defaultImageQualityLevelForTotalMem(totalMem)
+        cachedDeviceDefaultQualityLevel = level
+        AppLog.i(TAG, "device default image quality level=$level totalMem=${totalMem / (1024L * 1024L)}MB")
+        return level
     }
 
     @Synchronized
@@ -1707,3 +1736,11 @@ class SimpleDisposable(private val job: Job) {
         job.cancel()
     }
 }
+
+/**
+ * 设备默认图片质量档（可单测的纯函数，放 object 外避免单元测试触发 ImageLoader 的
+ * Android 类初始化）：总内存 ≤ 2GB（2×1024³ 字节，恰好等于也算低端）默认低尺寸(0)，
+ * 否则中尺寸(1)。totalMem ≤ 0（读取失败/未知）保守回中尺寸，不因读不到内存误降大内存设备。
+ */
+internal fun defaultImageQualityLevelForTotalMem(totalMemBytes: Long): Int =
+    if (totalMemBytes > 0 && totalMemBytes <= 2L * 1024L * 1024L * 1024L) 0 else 1
