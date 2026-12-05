@@ -307,10 +307,9 @@ class LivePlayerFragment : Fragment() {
             }
         })
 
-        // 初始化直播弹幕：启用弹幕，启动引擎（不等待数据）。
-        // roomId 供控制器识别换直播间（变化才清弹幕位图缓存）。
+        // 初始化直播弹幕：启用弹幕，启动引擎（不等待数据）
         binding.playerView.setDanmakuEnabled(true)
-        binding.playerView.startLiveDanmaku(roomId)
+        binding.playerView.startLiveDanmaku()
 
         // SC（醒目留言）独立于弹幕开关，默认开
         binding.playerView.setLiveSuperChatEnabled(PlayerSettingsStore.load(requireContext()).showLiveSuperChat)

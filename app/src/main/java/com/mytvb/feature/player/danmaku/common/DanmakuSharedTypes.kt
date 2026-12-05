@@ -28,11 +28,7 @@ internal interface DanmakuController {
 }
 
 internal interface LiveDanmakuController {
-    /**
-     * 进入直播模式。[roomId] 用于识别"换直播间"（控制器内部对比去重，
-     * 同一直播间重复调用不触发位图缓存清空）。
-     */
-    fun startLive(roomId: Long)
+    fun startLive()
     fun addLiveDanmaku(dm: DmModel)
 }
 
