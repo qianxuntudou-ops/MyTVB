@@ -281,6 +281,15 @@ internal class DanmakuPlayer(
         actionHandler.obtainMessage(MSG_OP_SET, list).sendToTarget()
     }
 
+    /**
+     * 换视频（bvid/cid 变化）或换直播间清空弹幕位图缓存（共享表 + 位图池），主线程调用。
+     * 实际清理在 cache 线程（CacheManager MSG_CLEAR）执行；点播路径调用方须先经
+     * setDanmakus(emptyList) 移除在屏弹幕——仍在使用的位图由引用计数保证不会被 recycle。
+     */
+    fun clearBitmapCache(reason: String) {
+        cacheManager.clear(reason = reason)
+    }
+
     fun appendDanmakus(list: List<Danmaku>, maxItems: Int, alreadySorted: Boolean) {
         val payload = AppendPayload(list = list, maxItems = maxItems, alreadySorted = alreadySorted)
         actionHandler.obtainMessage(MSG_OP_APPEND, payload).sendToTarget()

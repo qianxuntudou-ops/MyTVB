@@ -3606,12 +3606,12 @@ class MyPlayerView @JvmOverloads constructor(
         activeDanmakuController()?.appendData(data, filterContext)
     }
 
-    fun startLiveDanmaku() {
+    fun startLiveDanmaku(roomId: Long) {
         syncDanmakuSettings()
         setupDanmakuEngine()
         // 每次进入直播都重锚独立时钟（含切房间），配合 startLive 清空时间线。
         liveDanmakuClockBaseMs = SystemClock.elapsedRealtime()
-        activeLiveDanmakuController()?.startLive()
+        activeLiveDanmakuController()?.startLive(roomId)
     }
 
     fun addLiveDanmaku(dm: DmModel) {

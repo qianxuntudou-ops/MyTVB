@@ -66,6 +66,16 @@ internal fun estimatedArgb8888Bytes(width: Int, height: Int): Long =
         .times(height.coerceAtLeast(1).toLong())
         .coerceAtMost(Long.MAX_VALUE / 4L) * 4L
 
+/** ALPHA_8 位图字节估算：1 字节/像素。 */
+internal fun estimatedAlpha8Bytes(width: Int, height: Int): Long =
+    width.coerceAtLeast(1).toLong()
+        .times(height.coerceAtLeast(1).toLong())
+        .coerceAtMost(Long.MAX_VALUE / 2L)
+
+/** 双层纯文字（描边 + 填充各一张 ALPHA_8）合计字节估算：宽 × 高 × 2。 */
+internal fun estimatedDualAlpha8Bytes(width: Int, height: Int): Long =
+    estimatedAlpha8Bytes(width, height) * 2L
+
 internal fun resolveDanmakuBitmapBudgetBytes(
     screenWidth: Int,
     screenHeight: Int,

@@ -742,7 +742,19 @@ internal class DanmakuEngine(
                 // x 量化到 0.5px：部分 TV GPU 对任意浮点坐标的位图采样/合成走慢路径，
                 // 0.5px 步进视觉不可感知（滚动速度 ~0.35px/ms，即每 ~1.4ms 移动一格）。
                 val drawX = (x * 2f).roundToInt() * 0.5f
-                canvas.drawBitmap(entry.bitmap, drawX, yTop, bitmapPaint)
+                val fillBmp = entry.fillBitmap
+                if (fillBmp != null && !fillBmp.isRecycled) {
+                    // 双层纯文字（描边/填充各一张 ALPHA_8）：先描边后填充，同 drawX/yTop。
+                    // ALPHA_8 只存 alpha 通道，颜色由 paint.color 提供；透明度仍走
+                    // bitmapPaint.alpha 统一乘 opacity（"烘焙不透明"口径不变）。
+                    // paint.color 对 ARGB 位图绘制无影响，无需为单层条目恢复。
+                    bitmapPaint.color = entry.strokeColor
+                    canvas.drawBitmap(entry.bitmap, drawX, yTop, bitmapPaint)
+                    bitmapPaint.color = entry.fillColor
+                    canvas.drawBitmap(fillBmp, drawX, yTop, bitmapPaint)
+                } else {
+                    canvas.drawBitmap(entry.bitmap, drawX, yTop, bitmapPaint)
+                }
                 cachedDrawn++
                 continue
             }

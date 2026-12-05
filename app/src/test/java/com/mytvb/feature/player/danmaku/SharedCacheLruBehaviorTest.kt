@@ -5,13 +5,13 @@ import org.junit.Test
 
 /**
  * 复现 CacheManager.sharedCacheStore 的 LRU 用法：
- * accessOrder=true 的 LinkedHashMap 子类 + removeEldestEntry 上限 256。
- * 断言：插入 2000 个 key 后 map 大小必须被卡在 ~256，否则"预算只进不出"。
+ * accessOrder=true 的 LinkedHashMap 子类 + removeEldestEntry 上限 96。
+ * 断言：插入 2000 个 key 后 map 大小必须被卡在 ~96，否则"预算只进不出"。
  */
 class SharedCacheLruBehaviorTest {
 
     private companion object {
-        const val MAX_SHARED_CACHE = 256
+        const val MAX_SHARED_CACHE = 96
     }
 
     @Test

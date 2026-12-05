@@ -136,6 +136,8 @@ class BlblDanmakuController(
     private val liveEmissionBuffer = ArrayList<DmModel>(32)
     private var liveMode: Boolean = false
     private var livePaused: Boolean = false
+    /** 最近一次进入的直播间 id：识别"换直播间"（变化才清位图缓存），清空后立即更新。 */
+    private var lastLiveRoomId: Long = -1L
 
     /**
      * 引擎数据是否已被 stop 清空（切后台）。stop() 置 true；重新喂数据后置 false。
@@ -261,7 +263,7 @@ class BlblDanmakuController(
         }
     }
 
-    override fun startLive() {
+    override fun startLive(roomId: Long) {
         prepareJob?.cancel()
         prepareGeneration.incrementAndGet()
         rawItems = emptyList()
@@ -276,11 +278,22 @@ class BlblDanmakuController(
         dataStopped = false
         resumeDataRequested = false
         viewProvider()?.setDanmakus(emptyList())
+        // 换直播间（roomId 变化）清空弹幕位图缓存（共享表+池），走 CacheManager.clear
+        // 的 MSG_CLEAR 路径，reason=live_room_change。同一直播间内的重连/切清晰度/切线路
+        // 不经过本方法（startLiveDanmaku 仅在直播页创建时调用一次），不会触发清空。
+        // 在屏旧弹幕保持现有滚动退场：其位图由引用计数保护，退场归零后自然归池复用。
+        // 注意：当前宿主结构下换直播间本就是新 MyPlayerView/DanmakuView/CacheManager
+        // 实例（旧实例 view detach 时已 release 清空），此判断同时是防御——若未来出现
+        // 同实例换房路径，缓存不会跨直播间残留。
+        if (roomId != lastLiveRoomId) {
+            viewProvider()?.clearBitmapCache("live_room_change")
+            lastLiveRoomId = roomId
+        }
         viewProvider()?.invalidate()
     }
 
     override fun addLiveDanmaku(dm: DmModel) {
-        if (!liveMode) startLive()
+        if (!liveMode) startLive(lastLiveRoomId)
         if (livePaused) return
         val snapshot = lastSnapshot ?: return
         if (!snapshot.enabled) return
@@ -441,6 +454,12 @@ class BlblDanmakuController(
         rawItems = emptyList()
         appliedFilterContext = DanmakuFilterContext.EMPTY
         stop()
+        // 换视频（宿主仅在 PlaybackRequest.replaceInPlace=false 时走本方法，对应 bvid/cid
+        // 变化；同视频清晰度/线路切换 replaceInPlace=true 不会到达这里）。上面的 stop() 已
+        // setDanmakus(emptyList) 移除在屏弹幕，此处再清位图缓存存量（共享表+池）：旧视频
+        // 的缓存不再占预算直到被新弹幕慢慢挤出。同视频分段加载走 appendData，不经过本
+        // 方法，不会触发清空。
+        viewProvider()?.clearBitmapCache("video_change")
         renderingStopped = false
         dataStopped = false
         resumeDataRequested = false

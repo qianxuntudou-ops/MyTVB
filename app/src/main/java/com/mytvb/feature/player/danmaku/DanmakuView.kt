@@ -231,6 +231,16 @@ class DanmakuView @JvmOverloads constructor(
         invalidate()
     }
 
+    /**
+     * 换视频（bvid/cid 变化）或换直播间时清空位图缓存（共享表 + 位图池），主线程调用。
+     * [reason] 进入清空诊断日志（bitmap cache CLEARED reason=...）。调用前引擎应已收到
+     * setDanmakus(emptyList) 移除在屏弹幕（直播路径允许在屏弹幕自然退场）；仍被
+     * item/快照持有的位图由引用计数保证不回收。同视频分段加载不得调用。
+     */
+    fun clearBitmapCache(reason: String) {
+        player.clearBitmapCache(reason)
+    }
+
     fun appendDanmakus(list: List<Danmaku>, maxItems: Int = 0, alreadySorted: Boolean = false) {
         if (list.isEmpty()) return
         player.appendDanmakus(list, maxItems = maxItems, alreadySorted = alreadySorted)
@@ -525,6 +535,11 @@ class DanmakuView @JvmOverloads constructor(
                 append(" q=").append(p.cacheQueueDepth)
                 append(" pool=").append(String.format(Locale.US, "%.1f", poolMb)).append('/').append(String.format(Locale.US, "%.0f", poolMaxMb)).append("MB")
                 append(" bitmap=").append(String.format(Locale.US, "%.1f", bitmapMb)).append('/').append(String.format(Locale.US, "%.0f", bitmapMaxMb)).append("MB#").append(p.bitmapCount)
+                // 池命中诊断（自引擎创建累计）：新建/复用/入池/回收。
+                // reused 增长=逐出位图成功归池并被新弹幕复用；putToPool 持续 > reused
+                // 增长且 pool≈0 = 进池即被腾挪回收（池上限或预算压力过大）。
+                append(" bmpStat=").append(p.bitmapCreated).append('/').append(p.bitmapReused)
+                    .append('/').append(p.bitmapPutToPool).append('/').append(p.bitmapRecycled)
                 append(" actMs=").append(String.format(Locale.US, "%.2f", sample.actMs))
                 append(" age=").append(actAgeMs).append("ms")
                 append(" drawMs=").append(String.format(Locale.US, "%.2f", perfLastDrawMs))

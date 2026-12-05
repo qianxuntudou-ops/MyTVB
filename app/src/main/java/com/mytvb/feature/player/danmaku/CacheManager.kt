@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -22,6 +23,7 @@ import com.mytvb.feature.player.danmaku.common.BiliDanmakuStyle
 import com.mytvb.feature.player.danmaku.common.BitmapMemoryBudget
 import com.mytvb.feature.player.danmaku.common.DanmakuInlineParser
 import com.mytvb.feature.player.danmaku.common.VipDanmakuTextureCache
+import com.mytvb.feature.player.danmaku.common.estimatedAlpha8Bytes
 import com.mytvb.feature.player.danmaku.common.estimatedArgb8888Bytes
 import com.mytvb.feature.player.danmaku.common.reclaimUntilBitmapBudgetFits
 import com.mytvb.feature.player.danmaku.common.resolveDanmakuBitmapBudgetBytes
@@ -57,6 +59,14 @@ internal class CacheManager(
     companion object {
         private const val TAG = "DanmakuCache"
 
+        /**
+         * 纯文字双层（描边/填充各一张 ALPHA_8）总开关：置 false 切回单张 ARGB_8888，
+         * 供 debug 构建在设备上做像素对比（改常量重编 debug 包即生效）。
+         * release 构建保持 true：R8 内联常量后单张纯文字分支成为死代码被删除，线上只有双层。
+         * 双层另要求 API 26+（见 [dualLayerTextEnabled]），低版本保持单张 ARGB_8888 现状。
+         */
+        private const val DUAL_LAYER_TEXT_BITMAPS = true
+
         /** 高赞图标着色（对齐 blbl / 官方的高赞弹幕点赞图标金色）。 */
         private val HIGH_LIKE_ICON_COLOR = Color.parseColor("#F6C343")
 
@@ -68,12 +78,26 @@ internal class CacheManager(
 
         private const val CACHE_POOL_MAX_COUNT: Int = 72
 
+        /**
+         * 位图池独立字节上限闸：min(弹幕预算的 25%, 8MB)。
+         * 此前池的 maxBytes = 整个弹幕预算，逐出路径改走"先入池"后，高密度手机
+         * （36MB 预算）池最多可吃满全部预算，挤占共享缓存表。给池一个独立上限，
+         * 超限照旧拒收（tryPut 返回 false）并 recycle。
+         */
+        private const val POOL_MAX_BYTES_CAP: Long = 8L * 1024 * 1024
+
         // 洪峰段快照每帧重建、每次 lease ~同屏数条引用：acquire 可达 ~8500/s（50fps×170），
         // 本 drain 是唯一的释放出口——24/帧（1200/s）会让释放持续欠账数十万条，
         // 旧位图 refcount 永远 >0 → 预算无法回收 → 建图失败 → 弹幕变稀。
         // 单条出队成本极低（重活由 cache 线程在 MSG_FLUSH_RELEASED 执行），放大到 256/帧。
         private const val MAX_RELEASE_PER_DRAIN = 256
-        private const val MAX_SHARED_CACHE = 256
+
+        /**
+         * 共享缓存表条数上限 96：离线 LRU 模拟（BV1pAxf6iE3C 9600 条弹幕、按实际缓存键）
+         * 显示相对 256 上限重画仅多 1.3%（64 多 2.1%、128 多 0.9%），每秒重画峰值与上限
+         * 无关；同屏弹幕实测 12~34 条，256 条远超工作集，压缩后显著降低缓存驻留内存。
+         */
+        private const val MAX_SHARED_CACHE = 96
 
         // FNV-1a 64-bit（与 akdanmaku sharedCacheKey 同算法）
         private const val FNV_OFFSET = -3750763034362895579L
@@ -97,8 +121,21 @@ internal class CacheManager(
             screenHeight = appContext.resources.displayMetrics.heightPixels,
         )
     )
+
+    /**
+     * 纯文字双层生效条件：总开关 + API 26+（ALPHA_8 在 API 26 起才走标准纹理路径，
+     * 更低版本保持单张 ARGB_8888 现状，行为与历史版本完全一致）。
+     */
+    private val dualLayerTextEnabled =
+        DUAL_LAYER_TEXT_BITMAPS && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+
+    init {
+        // debug 自检（DualLayerSelfCheck）导出目录；release/开关关时内部直接返回。
+        DualLayerSelfCheck.initExportDir(runCatching { appContext.externalCacheDir }.getOrNull())
+    }
+
     private val pool = BitmapPool(
-        maxBytes = bitmapBudget.maxBytes,
+        maxBytes = minOf(bitmapBudget.maxBytes / 4, POOL_MAX_BYTES_CAP),
         maxCount = CACHE_POOL_MAX_COUNT,
         onEvict = ::recycleBitmap,
     )
@@ -108,16 +145,18 @@ internal class CacheManager(
      * accessOrder=true 实现 LRU，超 MAX_SHARED_CACHE 时淘汰最久未访问条目。
      * 只在 CacheHandler 线程访问（buildCache/查询/淘汰），无需加锁。
      * 淘汰时 release 表持有的那份引用；bitmap 是否回收由引用计数决定（item 可能还在用）。
+     * 归零后走 recycleEntryBitmap：先归还位图池（换视频/长视频逐出后新弹幕可复用），
+     * 池满才 recycle。
      */
     private val sharedCacheStore = object : java.util.LinkedHashMap<Long, SharedCacheEntry>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, SharedCacheEntry>?): Boolean {
             if (size <= MAX_SHARED_CACHE) return false
             eldest?.value?.let { entry ->
                 sharedTableSize.decrementAndGet()
-                // 释放共享表持有的那份引用。若此时已无 item 引用，bitmap 立刻可回收；
+                // 释放共享表持有的那份引用。若此时已无 item 引用，bitmap 立刻可归还池/回收；
                 // 若仍有 item 在用，bitmap 等最后一个 item release 时才回收。
                 if (entry.release()) {
-                    recycleBitmap(entry.bitmap)
+                    recycleEntryBitmap(entry)
                 }
             }
             return true
@@ -312,22 +351,32 @@ internal class CacheManager(
         recycleEntryBitmap(entry)
     }
 
-    /** 已归零条目的实际回收（入池或 recycle）；isRecycled 防重入。 */
+    /**
+     * 已归零条目的实际回收（先入池，池拒收才 recycle）；isRecycled 防重入。
+     * 表逐出路径（LRU 回调/硬上限驱逐/脏条目剔除/表清空/pending 排空）统一出口，
+     * 调用方必须在 entry.release() 返回 true（引用归零）后才可进入本方法。
+     * 注意预算腾挪（ensureBitmapCapacity 的 evictShared）不走这里：池内位图仍计入
+     * 预算，入池腾不出额度，必须直接 recycleBitmap。
+     */
     private fun recycleEntryBitmap(entry: SharedCacheEntry) {
         if (entry.isRecycled) return
-        val bmp = entry.bitmap
-        if (bmp.isRecycled) return
-        val pooled = pool.tryPut(bmp)
-        if (!pooled) {
-            recycleBitmap(bmp)
-        } else {
-            bitmapPutToPool.incrementAndGet()
-        }
+        val pooledLayers = recycleEntryBitmapLayers(entry, pool, ::recycleBitmap)
+        repeat(pooledLayers) { bitmapPutToPool.incrementAndGet() }
     }
 
-    fun clear() {
-        handler.removeCallbacksAndMessages(null)
-        handler.sendEmptyMessage(MSG_CLEAR)
+    /**
+     * 清空位图缓存（共享表 + 位图池），换视频（bvid/cid 变化）时调用。
+     * [reason] 仅用于诊断日志。同视频分段加载（appendData，bvid/cid 不变）不得调用。
+     *
+     * 不能 removeCallbacksAndMessages(null)：会把已归零条目的回收消息（MSG_RECYCLE_ZERO /
+     * MSG_FLUSH_RELEASED）一并丢弃，其 bitmap 预算记账（bitmapBudget）从此无人 release，
+     * 多次换视频后预算虚高挤压建图（弹幕变稀）。这里只移除在建建图请求（作废旧视频的
+     * 在途缓存请求，queueDepth 由 MSG_CLEAR 归零兜底）；归零回收消息保留，随后在本消息
+     * 之前依次消化。清理动作全部在 cache 线程（MSG_CLEAR）执行。
+     */
+    fun clear(reason: String) {
+        handler.removeMessages(MSG_BUILD_CACHE)
+        handler.obtainMessage(MSG_CLEAR, reason).sendToTarget()
     }
 
     fun release() {
@@ -360,10 +409,37 @@ internal class CacheManager(
                 MSG_CLEAR -> {
                     recycleFlushPosted.set(false)
                     queueDepth.set(0)
+                    val reason = msg.obj as? String ?: "clear"
+                    // 清空前的存量取样（仅日志开启时才遍历求和）：表条目数/字节 + 池存量。
+                    val tableEntriesBefore = sharedCacheStore.size
+                    val tableBytesBefore =
+                        if (AppLog.isEnabled) {
+                            // 双层条目两层都计入（stroke + fill ALPHA_8）。
+                            sharedCacheStore.values.sumOf { entry ->
+                                entry.layers.sumOf { layer ->
+                                    runCatching { layer.allocationByteCount.toLong() }.getOrDefault(0L)
+                                }
+                            }
+                        } else {
+                            0L
+                        }
+                    val poolBefore = if (AppLog.isEnabled) pool.snapshot() else null
                     clearSharedCacheStore()
-                    releaseAllPendingEntries()
+                    // 与 MSG_RELEASE 不同：换视频时 action 线程仍在生产 releaseRing、主线程
+                    // 仍在 drainReleasedBitmaps 消费，本线程不得并发 drainAll（pollEntry 非原子，
+                    // 双消费者会把同一条目 release 两次 → 引用计数错乱）。在途延迟释放交给
+                    // 主线程 drain → MSG_FLUSH_RELEASED 正常收尾；这里只同步消费已进入
+                    // recycleQueue 的部分（与主线程 add/remove 互斥，安全）。
                     flushRecycleQueueSync()
                     pool.clear()
+                    if (AppLog.isEnabled && (tableEntriesBefore > 0 || (poolBefore?.count ?: 0) > 0)) {
+                        AppLog.i(
+                            TAG,
+                            "bitmap cache CLEARED reason=$reason " +
+                                "table=$tableEntriesBefore/${tableBytesBefore / 1024}KB " +
+                                "pool=${poolBefore?.count ?: 0}/${(poolBefore?.bytes ?: 0L) / 1024}KB"
+                        )
+                    }
                 }
                 MSG_RELEASE -> {
                     removeCallbacksAndMessages(null)
@@ -429,7 +505,7 @@ internal class CacheManager(
             sharedCacheStore.remove(key)
             sharedTableSize.decrementAndGet()
             if (shared.release()) {
-                recycleBitmap(shared.bitmap)
+                recycleEntryBitmap(shared)
             }
         }
 
@@ -451,10 +527,44 @@ internal class CacheManager(
         val boxHeight = ceil(textHeightPx + outlinePad * 2f).toInt().coerceAtLeast(1)
         val boxWidth = ceil(req.textWidthPx.coerceAtLeast(outlinePad * 2f)).toInt().coerceAtLeast(1)
 
+        val rgb = danmaku.color and 0xFFFFFF
+        // 描边规则不变：亮字配黑描边，暗字配白描边。
+        // 缓存图按原始不透明样式烘焙，播放透明度由 drawBitmap 统一施加，保证缓存路径和直绘路径一致。
+        stroke.color = BiliDanmakuStyle.resolveStrokeColor(rgb, opacityAlpha = 255)
+        fill.color = (0xFF shl 24) or rgb
+
+        val baseline = outlinePad - fontMetrics.ascent
+        val text = danmaku.text
+        val drawStrokeEnabled = strokeWidth > 0.01f
+
+        // ---- 双层纯文字分支：描边/填充各一张 ALPHA_8（2B/px，替代 ARGB_8888 的 4B/px）----
+        // 仅限非 VIP 渐变且 segments == null（无表情/高赞内联段）。注意 segments == null
+        // 有两种来源（VIP 渐变走整行贴图 / 无内联段），必须显式排除 vipGradient；
+        // 含表情段、高赞图标、VIP 渐变的行整张保持 ARGB_8888，走下面的单层路径。
+        if (dualLayerTextEnabled && !danmaku.vipGradient && segments == null) {
+            val entry = buildDualLayerEntry(
+                text = text,
+                outlinePad = outlinePad,
+                baseline = baseline,
+                drawStrokeEnabled = drawStrokeEnabled,
+                boxWidth = boxWidth,
+                boxHeight = boxHeight,
+            ) ?: run {
+                publishResult(req, null)
+                return
+            }
+            if (sharedCacheStore[key] == null) sharedTableSize.incrementAndGet()
+            sharedCacheStore[key] = entry
+            enforceSharedCacheBound()
+            publishResult(req, entry)
+            return
+        }
+
+        // ---- 单层路径（VIP/内联段/低版本/开关关闭）----
         val bmp =
-            pool.acquire(minWidth = boxWidth, minHeight = boxHeight)
+            pool.acquire(minWidth = boxWidth, minHeight = boxHeight, config = Bitmap.Config.ARGB_8888)
                 ?.also { bitmapReused.incrementAndGet() }
-                ?: createBitmapWithinBudget(boxWidth, boxHeight)
+                ?: createBitmapWithinBudget(boxWidth, boxHeight, Bitmap.Config.ARGB_8888, estimatedArgb8888Bytes(boxWidth, boxHeight))
                     ?.also { bitmapCreated.incrementAndGet() }
                 ?: run {
                     publishResult(req, null)
@@ -466,15 +576,6 @@ internal class CacheManager(
 
         val canvas = Canvas(bmp)
 
-        val rgb = danmaku.color and 0xFFFFFF
-        // 描边规则不变：亮字配黑描边，暗字配白描边。
-        // 缓存图按原始不透明样式烘焙，播放透明度由 drawBitmap 统一施加，保证缓存路径和直绘路径一致。
-        stroke.color = BiliDanmakuStyle.resolveStrokeColor(rgb, opacityAlpha = 255)
-        fill.color = (0xFF shl 24) or rgb
-
-        val baseline = outlinePad - fontMetrics.ascent
-        val text = danmaku.text
-        val drawStrokeEnabled = strokeWidth > 0.01f
         if (text.isNotBlank()) {
             val vipDrawn = if (danmaku.vipGradient) {
                 // VIP 弹幕：完全复刻 B 站，用 colorful_src 贴图。贴图未加载时返回 false。
@@ -520,6 +621,65 @@ internal class CacheManager(
         }.onFailure {
             AppLog.w(TAG, "cache result dispatch failed", it)
         }
+    }
+
+    /**
+     * 纯文字双层烘焙（cache 线程）：描边一张 ALPHA_8、填充一张 ALPHA_8，
+     * 两张同尺寸/同坐标/同 outlinePad 与 baseline（与单层路径的先描边后填充两遍
+     * drawText 完全同参）。内存口径：ARGB_8888 4B/px → 双层合计 2B/px（约省一半）；
+     * 两张各自走预算预留与 allocationByteCount 校正。
+     * ALPHA_8 只存 alpha 通道，绘制时 paint.color 分别取描边色/填充色，透明度由
+     * drawBitmap 的 bitmapPaint.alpha 统一乘 opacity（"烘焙不透明、绘制统一乘"口径不变）。
+     * 成功返回的条目已持有表引用（acquire），调用方直接入表。
+     */
+    private fun buildDualLayerEntry(
+        text: String,
+        outlinePad: Float,
+        baseline: Float,
+        drawStrokeEnabled: Boolean,
+        boxWidth: Int,
+        boxHeight: Int,
+    ): SharedCacheEntry? {
+        val estimateBytes = estimatedAlpha8Bytes(boxWidth, boxHeight)
+        val strokeBmp =
+            pool.acquire(minWidth = boxWidth, minHeight = boxHeight, config = Bitmap.Config.ALPHA_8)
+                ?.also { bitmapReused.incrementAndGet() }
+                ?: createBitmapWithinBudget(boxWidth, boxHeight, Bitmap.Config.ALPHA_8, estimateBytes)
+                    ?.also { bitmapCreated.incrementAndGet() }
+                ?: return null
+        runCatching { strokeBmp.eraseColor(0x00000000) }
+        val fillBmp =
+            pool.acquire(minWidth = boxWidth, minHeight = boxHeight, config = Bitmap.Config.ALPHA_8)
+                ?.also { bitmapReused.incrementAndGet() }
+                ?: createBitmapWithinBudget(boxWidth, boxHeight, Bitmap.Config.ALPHA_8, estimateBytes)
+                    ?.also { bitmapCreated.incrementAndGet() }
+                ?: run {
+                    // 填充层失败：回滚描边层（预算记账与 recycle 都由 recycleBitmap 处理）。
+                    recycleBitmap(strokeBmp)
+                    return null
+                }
+        runCatching { fillBmp.eraseColor(0x00000000) }
+
+        // 与单层纯文字分支同参烘焙（描边关闭时描边层保持全透明，行为与单层一致；
+        // 空白文本两层都不画，同单层的透明整图）。
+        if (text.isNotBlank()) {
+            if (drawStrokeEnabled) {
+                Canvas(strokeBmp).drawText(text, outlinePad, baseline, stroke)
+            }
+            Canvas(fillBmp).drawText(text, outlinePad, baseline, fill)
+        }
+        // stroke.color/fill.color 此刻为不透明烘焙色（buildCache 已设置），随条目保存，
+        // 绘制侧直接作为 paint.color 使用。
+        // debug 自检（release 不可达）：同输入走现有单层画法，逐像素对比双层结果。
+        DualLayerSelfCheck.compareWithSingleLayer(
+            text, boxWidth, boxHeight, strokeBmp, fillBmp, stroke.color, fill.color,
+        ) { bmp -> drawTextSegments(Canvas(bmp), text, null, outlinePad, baseline, 0f, drawStrokeEnabled) }
+        return SharedCacheEntry(
+            bitmap = strokeBmp,
+            fillBitmap = fillBmp,
+            strokeColor = stroke.color,
+            fillColor = fill.color,
+        ).also { it.acquire() }
     }
 
     /**
@@ -623,7 +783,7 @@ internal class CacheManager(
         icon.draw(canvas)
     }
 
-    /** 清空共享表，释放每项表持有的引用（item 引用不受影响）。 */
+    /** 清空共享表，释放每项表持有的引用（item 引用不受影响）。归零位图先归还池再 recycle。 */
     private fun clearSharedCacheStore() {
         if (sharedCacheStore.isEmpty()) return
         val entries = sharedCacheStore.values.toList()
@@ -631,7 +791,7 @@ internal class CacheManager(
         sharedTableSize.set(0)
         for (entry in entries) {
             if (entry.release()) {
-                recycleBitmap(entry.bitmap)
+                recycleEntryBitmap(entry)
             }
         }
     }
@@ -642,7 +802,8 @@ internal class CacheManager(
      * 为什么不用 removeEldestEntry 回调：真机实测该回调驱动的淘汰未生效
      * （表一度涨到 1600+ 条、recycled=0、36MB 预算被撑爆 → 建图全部失败 →
      * 弹幕一批批变稀）。这里在插入后按访问序主动驱逐，把上限变成硬约束；
-     * 被驱逐条目若仍有 item/快照 lease 持有，bitmap 等最后一个引用释放时才回收。
+     * 被驱逐条目若仍有 item/快照 lease 持有，bitmap 等最后一个引用释放时才回收；
+     * 归零后先归还位图池（新弹幕可复用），池满才 recycle。
      */
     private fun enforceSharedCacheBound() {
         var evicted = 0
@@ -654,7 +815,7 @@ internal class CacheManager(
             sharedTableSize.decrementAndGet()
             evicted++
             if (eldest.value.release()) {
-                recycleBitmap(eldest.value.bitmap)
+                recycleEntryBitmap(eldest.value)
             }
         }
         if (evicted > 0 && buildCounter++ % 32 == 0) {
@@ -671,19 +832,28 @@ internal class CacheManager(
         while (true) {
             val pending = releaseOverflowQueue.poll() ?: break
             val entry = pending.entry
-            if (!entry.isRecycled && entry.release()) recycleBitmap(entry.bitmap)
+            if (!entry.isRecycled && entry.release()) recycleEntryBitmap(entry)
         }
         releaseRing.drainAll { entry ->
-            if (!entry.isRecycled && entry.release()) recycleBitmap(entry.bitmap)
+            if (!entry.isRecycled && entry.release()) recycleEntryBitmap(entry)
         }
     }
 
-    private fun createBitmapWithinBudget(width: Int, height: Int): Bitmap? {
-        val estimateBytes = estimatedArgb8888Bytes(width, height)
-        if (!ensureBitmapCapacity(estimateBytes)) return null
+    /**
+     * 预算内新建位图。[estimatedBytes] 按请求 config 的像素字节数传入
+     * （ARGB_8888 用 [estimatedArgb8888Bytes]，ALPHA_8 用 [estimatedAlpha8Bytes]），
+     * 预留 → 创建 → allocationByteCount 校正，双层条目两张各自走一遍。
+     */
+    private fun createBitmapWithinBudget(
+        width: Int,
+        height: Int,
+        config: Bitmap.Config,
+        estimatedBytes: Long,
+    ): Bitmap? {
+        if (!ensureBitmapCapacity(estimatedBytes)) return null
         val reservation = Any()
-        if (!bitmapBudget.trySetBytes(reservation, estimateBytes)) return null
-        val bitmap = runCatching { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888) }.getOrNull()
+        if (!bitmapBudget.trySetBytes(reservation, estimatedBytes)) return null
+        val bitmap = runCatching { Bitmap.createBitmap(width, height, config) }.getOrNull()
             ?: run {
                 bitmapBudget.release(reservation)
                 return null
@@ -831,102 +1001,6 @@ internal class CacheManager(
         }
     }
 
-    private class BitmapPool(
-        private val maxBytes: Long,
-        private val maxCount: Int,
-        private val onEvict: (Bitmap) -> Unit,
-    ) {
-        private val pool = ArrayDeque<Bitmap>()
-        private var pooledBytes: Long = 0L
-
-        @Synchronized
-        fun acquire(minWidth: Int, minHeight: Int): Bitmap? {
-            if (pool.isEmpty()) return null
-            val it = pool.iterator()
-            while (it.hasNext()) {
-                val b = it.next()
-                if (b.isRecycled) {
-                    it.remove()
-                    continue
-                }
-                if (!isReusable(b, minWidth, minHeight)) continue
-                it.remove()
-                pooledBytes -= b.allocationByteCount.toLong().coerceAtLeast(0L)
-                return b
-            }
-            return null
-        }
-
-        @Synchronized
-        fun tryPut(bitmap: Bitmap): Boolean {
-            if (bitmap.isRecycled) return true
-            val bytes = bitmap.allocationByteCount.toLong().coerceAtLeast(0L)
-            if (bytes <= 0L) return false
-            if (bytes > maxBytes) return false
-            if (pool.size >= maxCount) return false
-            if (pooledBytes + bytes > maxBytes) return false
-            pool.addLast(bitmap)
-            pooledBytes += bytes
-            return true
-        }
-
-        @Synchronized
-        fun clear() {
-            val it = pool.iterator()
-            while (it.hasNext()) {
-                val b = it.next()
-                it.remove()
-                onEvict(b)
-            }
-            pooledBytes = 0L
-        }
-
-        @Synchronized
-        fun evictOne(): Bitmap? {
-            if (pool.isEmpty()) return null
-            var largest: Bitmap? = null
-            var largestBytes = Long.MIN_VALUE
-            for (bitmap in pool) {
-                val bytes = bitmap.allocationByteCount.toLong().coerceAtLeast(0L)
-                if (bytes > largestBytes) {
-                    largest = bitmap
-                    largestBytes = bytes
-                }
-            }
-            val bitmap = largest ?: return null
-            pool.remove(bitmap)
-            pooledBytes = (pooledBytes - largestBytes.coerceAtLeast(0L)).coerceAtLeast(0L)
-            return bitmap
-        }
-
-        @Synchronized
-        fun snapshot(): PoolSnapshot =
-            PoolSnapshot(
-                count = pool.size,
-                bytes = pooledBytes,
-                maxBytes = maxBytes,
-            )
-
-        private fun isReusable(bitmap: Bitmap, minWidth: Int, minHeight: Int): Boolean {
-            if (bitmap.config != Bitmap.Config.ARGB_8888) return false
-            if (bitmap.width < minWidth || bitmap.height < minHeight) return false
-            val dw = bitmap.width - minWidth
-            val dh = bitmap.height - minHeight
-            // 宽度窗口 48px 时池几乎永不命中（弹幕位图宽度随文本长度 100~2000px 不等，
-            // 池化形同虚设，日志表现为 putToPool>0 而 poolCount≈0）。位图借出后会
-            // eraseColor 清底并按本次 metrics 重绘，多出的右侧/底部只是透明像素，
-            // 视觉无差异；放宽到 512px 换取实际复用（单次最多多占 ~300KB 纹理）。
-            // 高度由字号决定、会话内基本恒定，保留 24px 容差即可。
-            return dw <= 512 && dh <= 24
-        }
-    }
-
-    internal data class PoolSnapshot(
-        val count: Int,
-        val bytes: Long,
-        val maxBytes: Long,
-    )
-
     internal data class StatsSnapshot(
         val bitmapCreated: Long,
         val bitmapReused: Long,
@@ -938,4 +1012,134 @@ internal class CacheManager(
         val bitmapCount: Int = 0,
         val sharedTableSize: Int = 0,
     )
+}
+
+/** 位图池水位快照（诊断日志用）。 */
+internal data class PoolSnapshot(
+    val count: Int,
+    val bytes: Long,
+    val maxBytes: Long,
+)
+
+/**
+ * 条目各层逐张归还位图池（config/上限校验照旧），池拒收的层回调 [recycle] 真回收。
+ * 双层条目两张同生共死，逐层处理不能漏一张；已 recycled 的层跳过（防重入）。
+ * 调用方必须保证 [entry] 已 release 归零（无 item/快照持有）。
+ * 返回成功入池的层数（供 CacheManager 的 bitmapPutToPool 计数）。
+ */
+internal fun recycleEntryBitmapLayers(
+    entry: SharedCacheEntry,
+    pool: BitmapPool,
+    recycle: (Bitmap) -> Unit,
+): Int {
+    var pooledCount = 0
+    for (layer in entry.layers) {
+        if (layer.isRecycled) continue
+        if (pool.tryPut(layer)) {
+            pooledCount++
+        } else {
+            recycle(layer)
+        }
+    }
+    return pooledCount
+}
+
+/**
+ * 弹幕位图复用池（单队列，ARGB_8888 与 ALPHA_8 混存、按请求 config 过滤命中）。
+ * 所有方法在 pool 实例锁上同步，跨线程调用安全；热路径调用方是 cache 线程。
+ * pool 内位图仍计入 BitmapMemoryBudget 预算（预算腾挪时先 evictOne 回收池位图）。
+ */
+internal class BitmapPool(
+    private val maxBytes: Long,
+    private val maxCount: Int,
+    private val onEvict: (Bitmap) -> Unit,
+) {
+    private val pool = ArrayDeque<Bitmap>()
+    private var pooledBytes: Long = 0L
+
+    @Synchronized
+    fun acquire(minWidth: Int, minHeight: Int, config: Bitmap.Config): Bitmap? {
+        if (pool.isEmpty()) return null
+        val it = pool.iterator()
+        while (it.hasNext()) {
+            val b = it.next()
+            if (b.isRecycled) {
+                it.remove()
+                continue
+            }
+            // 按请求 config 过滤（ALPHA_8 与 ARGB_8888 互不复用：像素布局不兼容）。
+            if (b.config != config) continue
+            if (!isReusable(b, minWidth, minHeight)) continue
+            it.remove()
+            pooledBytes -= b.allocationByteCount.toLong().coerceAtLeast(0L)
+            return b
+        }
+        return null
+    }
+
+    @Synchronized
+    fun tryPut(bitmap: Bitmap): Boolean {
+        if (bitmap.isRecycled) return true
+        val config = bitmap.config
+        // 只收烘焙路径会产生的两种 config；其余拒收走 recycle。
+        if (config != Bitmap.Config.ARGB_8888 && config != Bitmap.Config.ALPHA_8) return false
+        val bytes = bitmap.allocationByteCount.toLong().coerceAtLeast(0L)
+        if (bytes <= 0L) return false
+        if (bytes > maxBytes) return false
+        if (pool.size >= maxCount) return false
+        if (pooledBytes + bytes > maxBytes) return false
+        pool.addLast(bitmap)
+        pooledBytes += bytes
+        return true
+    }
+
+    @Synchronized
+    fun clear() {
+        val it = pool.iterator()
+        while (it.hasNext()) {
+            val b = it.next()
+            it.remove()
+            onEvict(b)
+        }
+        pooledBytes = 0L
+    }
+
+    @Synchronized
+    fun evictOne(): Bitmap? {
+        if (pool.isEmpty()) return null
+        var largest: Bitmap? = null
+        var largestBytes = Long.MIN_VALUE
+        for (bitmap in pool) {
+            val bytes = bitmap.allocationByteCount.toLong().coerceAtLeast(0L)
+            if (bytes > largestBytes) {
+                largest = bitmap
+                largestBytes = bytes
+            }
+        }
+        val bitmap = largest ?: return null
+        pool.remove(bitmap)
+        pooledBytes = (pooledBytes - largestBytes.coerceAtLeast(0L)).coerceAtLeast(0L)
+        return bitmap
+    }
+
+    @Synchronized
+    fun snapshot(): PoolSnapshot =
+        PoolSnapshot(
+            count = pool.size,
+            bytes = pooledBytes,
+            maxBytes = maxBytes,
+        )
+
+    private fun isReusable(bitmap: Bitmap, minWidth: Int, minHeight: Int): Boolean {
+        // config 匹配已由 acquire 按请求过滤，此处只校尺寸窗口。
+        if (bitmap.width < minWidth || bitmap.height < minHeight) return false
+        val dw = bitmap.width - minWidth
+        val dh = bitmap.height - minHeight
+        // 宽度窗口 48px 时池几乎永不命中（弹幕位图宽度随文本长度 100~2000px 不等，
+        // 池化形同虚设，日志表现为 putToPool>0 而 poolCount≈0）。位图借出后会
+        // eraseColor 清底并按本次 metrics 重绘，多出的右侧/底部只是透明像素，
+        // 视觉无差异；放宽到 512px 换取实际复用（单次最多多占 ~300KB 纹理）。
+        // 高度由字号决定、会话内基本恒定，保留 24px 容差即可。
+        return dw <= 512 && dh <= 24
+    }
 }
