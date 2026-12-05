@@ -555,6 +555,27 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
             rows.add(VideoDetailContentAdapter.Row.Staff(members = staffMembers))
         }
 
+        // 分P入口（issue#181）：多P稿件此前在详情页没有任何入口（Row.Pages 是死代码），
+        // 合集内多P稿件的其他P只能进播放器再翻。按官方 App 布局放在点赞/联合投稿之后、
+        // 合集列表（TabBar 内容区）之前；点击某P进播放器并带上分P播放队列。
+        val pageItems = view.pages.orEmpty()
+        if (pageItems.size > 1) {
+            rows.add(
+                VideoDetailContentAdapter.Row.Pages(
+                    items = pageItems.mapIndexed { index, page ->
+                        VideoModel(
+                            aid = view.aid,
+                            bvid = view.bvid,
+                            pic = view.pic,
+                            title = page.part.ifBlank { "P${page.page.takeIf { it > 0 } ?: index + 1}" },
+                            cid = page.cid,
+                            duration = page.duration
+                        )
+                    }
+                )
+            )
+        }
+
         val hasSeason = ugcEpisodes.isNotEmpty()
         rows.add(
             VideoDetailContentAdapter.Row.TabBar(

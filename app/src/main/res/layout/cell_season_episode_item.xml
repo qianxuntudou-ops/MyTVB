@@ -51,7 +51,7 @@
                     <androidx.appcompat.widget.AppCompatTextView
                         android:id="@+id/text_play_count"
                         android:textSize="@dimen/px18"
-                        android:textColor="?android:attr/textColorPrimary"
+                        android:textColor="@color/white"
                         android:singleLine="true"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -71,7 +71,7 @@
                     <androidx.appcompat.widget.AppCompatTextView
                         android:id="@+id/text_danmaku"
                         android:textSize="@dimen/px18"
-                        android:textColor="?android:attr/textColorPrimary"
+                        android:textColor="@color/white"
                         android:singleLine="true"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -81,7 +81,7 @@
             <androidx.appcompat.widget.AppCompatTextView
                 android:id="@+id/text_duration"
                 android:textSize="@dimen/px18"
-                android:textColor="?android:attr/textColorPrimary"
+                android:textColor="@color/white"
                 android:singleLine="true"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

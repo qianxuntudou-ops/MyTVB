@@ -284,9 +284,11 @@ class PlayerSessionCoordinator {
     private fun isSameVideo(left: VideoModel, right: VideoModel): Boolean {
         return when {
             left.playbackEpId > 0L && right.playbackEpId > 0L -> left.playbackEpId == right.playbackEpId
+            // 多P稿件所有分P共用 bvid，必须用 cid 区分；否则消费播放队列时会把
+            // 同稿件的下一个分P误判成「当前视频」跳过，连播丢集（issue#181）
+            left.cid > 0L && right.cid > 0L -> left.cid == right.cid
             left.bvid.isNotBlank() && right.bvid.isNotBlank() -> left.bvid == right.bvid
             left.aid > 0L && right.aid > 0L -> left.aid == right.aid
-            left.cid > 0L && right.cid > 0L -> left.cid == right.cid
             else -> left.title == right.title && left.coverUrl == right.coverUrl
         }
     }

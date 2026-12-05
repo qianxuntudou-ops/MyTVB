@@ -289,10 +289,16 @@ class VideoPlayerEpisodeCatalogBuilder(
             val pageNo = page.page.takeIf { it > 0 } ?: (index + 1)
             val partTitle = page.part?.takeIf { it.isNotBlank() }
             val baseName = archiveTitle ?: partTitle ?: "P$pageNo"
+            // issue#181：合集里多P稿件的分P名（国语原片/01…）此前被合集标题整条顶掉，
+            // 只剩「稿件标题 · Pn」，多项并排几乎无法区分。改为「P号 · 分P名 · 稿件名」：
+            // P 号和分P名前置保证扫一眼能对上，稿件名放尾随长标题滚动查看。
             val displayTitle = when {
-                // 分P标题已自带"P"前缀（如"P2 xxx"）就不重复加
-                partTitle != null && baseName == partTitle -> "$baseName"
-                else -> "$baseName · P$pageNo"
+                partTitle == null -> "$baseName · P$pageNo"
+                // 分P标题已自带 P 前缀（如"P2 xxx"）就不重复加
+                partTitle.equals("P$pageNo", ignoreCase = true) ||
+                    partTitle.equals("P-$pageNo", ignoreCase = true) -> partTitle
+                baseName == partTitle -> "P$pageNo · $partTitle"
+                else -> "P$pageNo · $partTitle · $baseName"
             }
             VideoPlayerViewModel.PlayableEpisode(
                 cid = page.cid.takeIf { it > 0L } ?: archiveCid,

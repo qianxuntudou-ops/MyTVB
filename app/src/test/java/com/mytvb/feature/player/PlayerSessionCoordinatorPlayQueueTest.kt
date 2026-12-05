@@ -124,6 +124,27 @@ class PlayerSessionCoordinatorPlayQueueTest {
     }
 
     @Test
+    fun playQueueDoesNotSkipOtherPagesOfSameArchive() {
+        // 多P稿件所有分P共用 bvid：队列里的下一个分P不能被当成「当前视频」跳过
+        val coordinator = PlayerSessionCoordinator()
+        val nextPage = VideoModel(aid = 1L, bvid = "BV1", cid = 102L, title = "p2")
+        coordinator.updateCurrentVideo(VideoModel(aid = 1L, bvid = "BV1", cid = 101L, title = "p1"))
+        coordinator.replacePlayQueue(listOf(nextPage))
+
+        val plan = coordinator.buildContinuationPlan(
+            afterPlayMode = AfterPlayMode.PLAY_QUEUE,
+            exitPlayerWhenPlaybackFinished = false,
+            hasNextEpisode = false,
+            nextEpisode = null
+        )
+
+        assertTrue(plan is PlayerSessionCoordinator.ContinuationPlan.PlayIntent)
+        val intent = (plan as PlayerSessionCoordinator.ContinuationPlan.PlayIntent).intent
+        assertEquals(ContinuationPlaybackIntent.Kind.PLAY_QUEUE, intent.kind)
+        assertEquals(102L, intent.target.cid)
+    }
+
+    @Test
     fun nextEpisodeContinuationCarriesVideoModelForCurrentVideoRegistration() {
         // 连播切合集下一集（跨稿件 aid 不同于当前集）：intent 必须携带 video 供宿主在
         // 真正切换时登记 currentVideo，否则 detail 回调以旧视频为 base 合并，评论区等

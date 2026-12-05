@@ -27,4 +27,15 @@ class PlayerActivityPlayQueueTest {
 
         assertTrue(queue.isEmpty())
     }
+
+    @Test
+    fun buildPlayQueueDistinguishesPagesOfSameArchive() {
+        val p1 = VideoModel(aid = 1L, bvid = "BV1", cid = 101L, title = "p1")
+        val p2 = VideoModel(aid = 1L, bvid = "BV1", cid = 102L, title = "p2")
+        val p3 = VideoModel(aid = 1L, bvid = "BV1", cid = 103L, title = "p3")
+
+        val queue = PlayerActivity.buildPlayQueue(listOf(p1, p2, p3), p2)
+
+        assertEquals(listOf(p3), queue)
+    }
 }
