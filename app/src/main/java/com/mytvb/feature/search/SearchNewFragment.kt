@@ -228,6 +228,14 @@ class SearchNewFragment :
             if (event.action != KeyEvent.ACTION_DOWN) {
                 return@setOnKeyListener false
             }
+            // 第三方输入法（如搜狗）的虚拟左右光标键 source 不含 DPAD 类，
+            // 应交给 EditText 自行移动光标，不能被遥控器的焦点导航逻辑劫持。
+            if ((keyCode == KeyEvent.KEYCODE_DPAD_LEFT ||
+                        keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) &&
+                (event.source and KeyEvent.SOURCE_CLASS_DPAD) == 0
+            ) {
+                return@setOnKeyListener false
+            }
             when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                     showSystemInputMethod()
