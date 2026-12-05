@@ -1316,6 +1316,13 @@ class VideoPlayerViewModel(
                 "preferLast=$preferLastPlayTime pendingSeek=${pendingSeekPositionMs}ms " +
                 "vmCid=$currentCid vmBvid=$currentBvid attached=${PlayerInstancePool.attachedSourceKeyDescription()}"
         )
+        // 同一集重复点选：就地重走 loadPlayUrl 会经 resetForPlaybackStart 清空弹幕引擎，
+        // 而 applyPreparedPlayback 的弹幕重载门控按 cid 去重（cid 未变不重发），弹幕会
+        // 永久消失。直接短路返回，宿主重复登记同一集幂等。
+        if (episode.cid != 0L && episode.cid == currentCid && (episode.bvid.isBlank() || episode.bvid == currentBvid)) {
+            AppLog.i(TAG, "episode_switch_skip index=$index cid=${episode.cid} reason=same_episode")
+            return episode
+        }
         reportPlaybackHeartbeat(force = true)
         savePlayerSnapshot()
         val targetBvid = episode.bvid.takeIf { it.isNotBlank() }
