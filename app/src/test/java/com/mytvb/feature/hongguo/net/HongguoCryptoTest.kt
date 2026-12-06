@@ -1,5 +1,6 @@
 package com.mytvb.feature.hongguo.net
 
+import com.mytvb.NetProbeGuard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -79,6 +80,7 @@ class HongguoCryptoTest {
 
     @Test
     fun anonymousFeedSmoke() {
+        NetProbeGuard.assumeEnabled()
         // 联网冒烟：匿名 landpage feed。签名错误时服务器返回 HTTP 200 + 空体
         //（Go 版实测行为），客户端会轮换身份重试 3 次后抛异常。
         HongguoClient.HongguoClientDebug.enabled = false
@@ -93,6 +95,7 @@ class HongguoCryptoTest {
 
     @Test
     fun minimalPlaySmoke() {
+        NetProbeGuard.assumeEnabled()
         // 终局对照：真注册身份 vs 假身份，各打一次播放接口（OkHttp 直发）
         val fake = HongguoDeviceRegister.Identity(
             deviceId = "1234567890123456789",
@@ -124,6 +127,7 @@ class HongguoCryptoTest {
 
     @Test
     fun endToEndPlaySmoke() {
+        NetProbeGuard.assumeEnabled()
         // 端到端：feed → 原生详情（选集）→ 播放地址解析
         // （2026-11-28 起 SSR 网页详情回退已删：11-27 后网页 vid_list 只回前 3 集且播放接口不认）
         val feed = HongguoClient().category("/category/short-drama", 0, "")

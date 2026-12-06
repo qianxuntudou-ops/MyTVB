@@ -1,11 +1,13 @@
 package com.mytvb.feature.hongguo.net
 
+import com.mytvb.NetProbeGuard
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Before
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 
@@ -18,6 +20,11 @@ import java.io.ByteArrayOutputStream
  * 真网测试，失败不挂断言只打日志。
  */
 class HgBisectProbeTest {
+
+    @Before
+    fun onlyRunWithNetProbeFlag() {
+        NetProbeGuard.assumeEnabled()
+    }
 
     private val appHttp: Call.Factory get() = HongguoHttp.client()
 

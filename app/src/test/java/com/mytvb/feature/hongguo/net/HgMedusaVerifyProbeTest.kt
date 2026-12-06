@@ -1,5 +1,6 @@
 package com.mytvb.feature.hongguo.net
 
+import com.mytvb.NetProbeGuard
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Test
@@ -21,6 +22,7 @@ class HgMedusaVerifyProbeTest {
 
     @Test
     fun probeOnce() {
+        NetProbeGuard.assumeEnabled()
         var root: File? = File(System.getProperty("user.dir") ?: ".")
         while (root != null && !File(root, "settings.gradle.kts").exists()) root = root.parentFile
         val dir = File(root ?: error("找不到仓库根（settings.gradle.kts）"), ".zcode/hgtv-sign/tools")

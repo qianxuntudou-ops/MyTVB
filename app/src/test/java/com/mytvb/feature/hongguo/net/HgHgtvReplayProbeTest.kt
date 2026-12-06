@@ -1,11 +1,13 @@
 package com.mytvb.feature.hongguo.net
 
+import com.mytvb.NetProbeGuard
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.util.Base64
@@ -21,6 +23,11 @@ import java.util.concurrent.TimeUnit
  * 枪间隔 ≥25s（短时密集请求触发服务端 200 空 body 限流）。签名有时效，抓完尽快跑。
  */
 class HgHgtvReplayProbeTest {
+
+    @Before
+    fun onlyRunWithNetProbeFlag() {
+        NetProbeGuard.assumeEnabled()
+    }
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)

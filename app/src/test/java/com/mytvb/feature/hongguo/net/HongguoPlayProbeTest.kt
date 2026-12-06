@@ -1,10 +1,12 @@
 package com.mytvb.feature.hongguo.net
 
+import com.mytvb.NetProbeGuard
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import org.junit.Before
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
@@ -14,6 +16,11 @@ import java.util.concurrent.TimeUnit
  * 找出决定性差异。真网测试，失败不挂断言只打日志。
  */
 class HongguoPlayProbeTest {
+
+    @Before
+    fun onlyRunWithNetProbeFlag() {
+        NetProbeGuard.assumeEnabled()
+    }
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS)

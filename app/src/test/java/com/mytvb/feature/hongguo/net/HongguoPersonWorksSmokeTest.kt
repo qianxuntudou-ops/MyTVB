@@ -1,5 +1,6 @@
 package com.mytvb.feature.hongguo.net
 
+import com.mytvb.NetProbeGuard
 import org.junit.Test
 
 /**
@@ -11,6 +12,7 @@ class HongguoPersonWorksSmokeTest {
 
     @Test
     fun personWorksSmoke() {
+        NetProbeGuard.assumeEnabled()
         HongguoClient.HongguoClientDebug.enabled = true
         val works = HongguoClient().personWorks("639230362271212")
         println("HG-PERSON works=${works.size}")

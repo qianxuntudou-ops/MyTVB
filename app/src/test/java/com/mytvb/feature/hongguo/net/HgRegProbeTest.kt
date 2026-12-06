@@ -1,5 +1,6 @@
 package com.mytvb.feature.hongguo.net
 
+import com.mytvb.NetProbeGuard
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -7,6 +8,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Before
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
@@ -26,6 +28,11 @@ import javax.crypto.spec.SecretKeySpec
  * 枪间隔 25s。真网测试，失败不挂断言只打日志。
  */
 class HgRegProbeTest {
+
+    @Before
+    fun onlyRunWithNetProbeFlag() {
+        NetProbeGuard.assumeEnabled()
+    }
 
     private val tncHttp: Call.Factory get() = HongguoHttp.client()
 
