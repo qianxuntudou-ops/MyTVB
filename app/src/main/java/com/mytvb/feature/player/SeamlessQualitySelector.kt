@@ -96,7 +96,26 @@ private class UserControlledQualityTrackSelection(
     private val codecid: Int
 ) : AdaptiveTrackSelection(group, tracks, bandwidthMeter) {
 
-    private var selectedIndex = findTargetIndex()
+    // 热路径预解析：evaluateQueueSize → queueMatchesTarget → qnOf(last.trackFormat) 在
+    // ExoPlayer 每个 doSomeWork tick（约 10ms）被调一次，findTargetIndex（updateSelectedTrack
+    // 每次变化检测）也会走 parseVideoRepresentationId（内部 Regex.find）。构造期把 selection
+    // 内各 track 的 (qn, codecid) 解析一次存表（解析失败记 -1），运行期只读数组不再跑正则。
+    // 下标 = selection 内 index；getFormat(index) 即构造时排序后的 group.getFormat(tracks[index])
+    // （BaseTrackSelection 保证二者一致），无需再访问 group。
+    private val trackQns = IntArray(length())
+    private val trackCodecIds = IntArray(length())
+
+    private var selectedIndex: Int
+
+    init {
+        for (index in 0 until length()) {
+            val parsed = parseVideoRepresentationId(getFormat(index).id)
+            trackQns[index] = parsed?.first ?: -1
+            trackCodecIds[index] = parsed?.second ?: -1
+        }
+        selectedIndex = findTargetIndex()
+    }
+
     private var selectionReason = C.SELECTION_REASON_INITIAL
     private var appliedGeneration = SeamlessQualitySelector.generation()
 
@@ -159,9 +178,9 @@ private class UserControlledQualityTrackSelection(
     private fun findExactTargetIndex(): Int {
         val targetQn = SeamlessQualitySelector.targetQn()
         if (targetQn > 0 && SeamlessQualitySelector.targetCodecid() == codecid) {
+            // 热路径（每个 doSomeWork tick 经 findTargetIndex 进来）：读构造期预解析数组。
             for (index in 0 until length()) {
-                val parsed = parseVideoRepresentationId(getFormat(index).id)
-                if (parsed != null && parsed.first == targetQn && parsed.second == codecid) return index
+                if (trackQns[index] == targetQn && trackCodecIds[index] == codecid) return index
             }
         }
         return -1
@@ -177,8 +196,18 @@ private class UserControlledQualityTrackSelection(
         return qnOf(last.trackFormat) == targetQn
     }
 
-    private fun qnOf(format: Format): Int =
-        parseVideoRepresentationId(format.id)?.first ?: -1
+    // 热路径：qnOf 每个 doSomeWork tick（约 10ms）经 queueMatchesTarget 被调一次。
+    // 按 format.id 字符串缓存解析结果（未命中才做一次 Regex 解析，-1 也缓存防重复解析）。
+    private val qnCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    private fun qnOf(format: Format): Int {
+        val id = format.id ?: return -1
+        val cached = qnCache[id]
+        if (cached != null) return cached
+        val qn = parseVideoRepresentationId(id)?.first ?: -1
+        qnCache[id] = qn
+        return qn
+    }
 
     companion object {
         private const val TAG = "SeamlessQuality"
