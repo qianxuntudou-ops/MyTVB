@@ -3845,15 +3845,8 @@ class MyPlayerView @JvmOverloads constructor(
     }
 
     private fun updateVideoFrameRateStrategy(danmakuEnabled: Boolean) {
-        // 弹幕是独立 UI 覆盖层。29.97fps 视频若让 Surface 切到约 30Hz，两套引擎都会
-        // 出现运动拖影；关闭弹幕后恢复 Media3 默认策略，保留 24/25/50fps 视频匹配。
-        player?.setVideoChangeFrameRateStrategy(
-            if (danmakuEnabled) {
-                C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF
-            } else {
-                C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS
-            }
-        )
+        // 低端电视上 50fps 片源被锁在 60Hz 会周期性抖动，弹幕层也更难满帧，经用户同意放开限制。
+        player?.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
     }
 
     // Keep the mapping from setting panel state to danmaku config in one place.
