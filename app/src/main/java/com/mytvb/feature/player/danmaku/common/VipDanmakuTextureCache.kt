@@ -52,6 +52,18 @@ object VipDanmakuTextureCache {
         }
     }
 
+    /** 仅 debug 自检用：把程序生成的贴图塞进缓存，url 用自检专用值。 */
+    @androidx.annotation.VisibleForTesting
+    internal fun putForSelfCheck(url: String, bitmap: Bitmap) {
+        val normalizedUrl = normalizeUrl(url)
+        if (normalizedUrl.isBlank()) {
+            return
+        }
+        synchronized(bitmapCache) {
+            bitmapCache.put(normalizedUrl, bitmap)
+        }
+    }
+
     private fun loadBitmap(url: String): Bitmap? {
         val normalizedUrl = normalizeUrl(url)
         if (normalizedUrl.isBlank()) {

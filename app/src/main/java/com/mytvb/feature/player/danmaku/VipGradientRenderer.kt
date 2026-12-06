@@ -46,9 +46,9 @@ internal object VipGradientRenderer {
         val bottom = baselineY + fillPaint.descent()
         val textHeight = (bottom - top).coerceAtLeast(1f)
 
-        strokePaint.style = Paint.Style.STROKE
-        strokePaint.strokeJoin = Paint.Join.ROUND
-        strokePaint.strokeCap = Paint.Cap.ROUND
+        // 描边不再用 Paint.Style.STROKE（Skia 字形缓存会为描边字额外存一份不记账、
+        // 不淘汰的轮廓 path，见 DanmakuStrokeOffsets）：保持 FILL，用整数偏移并集画描边。
+        // 描边层与填充层用同一张贴图 shader，偏移 ≤2px 的采样错位在视觉上不可辨。
         strokePaint.clearShadowLayer()
         // 描边宽度：有描边贴图用 VIP 宽度；否则沿用普通描边宽度（只贴填充）。
         strokePaint.strokeWidth =
@@ -74,7 +74,7 @@ internal object VipGradientRenderer {
         }
 
         if (strokeBitmap != null && strokePaint.strokeWidth > 0.01f) {
-            canvas.drawText(text, startX, baselineY, strokePaint)
+            DanmakuStrokeOffsets.drawText(canvas, text, startX, baselineY, strokePaint)
         }
         canvas.drawText(text, startX, baselineY, fillPaint)
 
@@ -84,7 +84,7 @@ internal object VipGradientRenderer {
         return true
     }
 
-    private fun android.graphics.Bitmap.createTextShader(
+    internal fun android.graphics.Bitmap.createTextShader(
         left: Float,
         top: Float,
         width: Float,

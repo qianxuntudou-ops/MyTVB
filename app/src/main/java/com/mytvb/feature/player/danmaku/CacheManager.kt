@@ -130,8 +130,10 @@ internal class CacheManager(
         DUAL_LAYER_TEXT_BITMAPS && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
 
     init {
-        // debug 自检（DualLayerSelfCheck）导出目录；release/开关关时内部直接返回。
-        DualLayerSelfCheck.initExportDir(runCatching { appContext.externalCacheDir }.getOrNull())
+        // debug 自检（DualLayerSelfCheck / StrokeStyleSelfCheck）导出目录；release/开关关时内部直接返回。
+        val selfCheckDir = runCatching { appContext.externalCacheDir }.getOrNull()
+        DualLayerSelfCheck.initExportDir(selfCheckDir)
+        StrokeStyleSelfCheck.initExportDir(selfCheckDir)
     }
 
     private val pool = BitmapPool(
@@ -198,10 +200,10 @@ internal class CacheManager(
     }
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.DEFAULT_BOLD
-        style = Paint.Style.STROKE
-        // 对齐 akdanmaku：ROUND 连接，拐角不尖刺，保留更多彩色像素。
-        strokeJoin = Paint.Join.ROUND
-        strokeCap = Paint.Cap.ROUND
+        // 描边不再用 Paint.Style.STROKE：Skia 字形缓存会给描边字额外存一份描边轮廓 path，
+        // 这份 path 不计入缓存上限、也不会被淘汰，是长时间播放 native 堆增长的主因。
+        // 改为默认 FILL + 多个整数偏移各画一遍的并集（见 DanmakuStrokeOffsets.drawText）；
+        // strokeWidth 照常赋值，仅作为偏移半径的来源。
     }
     private val fontMetrics = Paint.FontMetrics()
 
@@ -449,6 +451,8 @@ internal class CacheManager(
                     releaseAllPendingEntries()
                     flushRecycleQueueSync()
                     pool.clear()
+                    // 自检提前收尾：真实条目不足 30 条也导出 zoom 图并回收样本位图。
+                    StrokeStyleSelfCheck.onCacheRelease()
                     runCatching { thread.quitSafely() }
                 }
             }
@@ -537,6 +541,16 @@ internal class CacheManager(
         val text = danmaku.text
         val drawStrokeEnabled = strokeWidth > 0.01f
 
+        // debug 自检（只跑一次、release 不可达）：固定样本的新旧描边画法对比，
+        // 用首条弹幕的样式参数（textSize/strokeWidth/pad/描边色/填充色）烘焙。
+        StrokeStyleSelfCheck.maybeBakeFixedSamples(
+            textSizePx = style.textSizePx,
+            strokeWidthPx = strokeWidth,
+            outlinePadPx = outlinePad,
+            strokeColor = stroke.color,
+            fillColor = fill.color,
+        )
+
         // ---- 双层纯文字分支：描边/填充各一张 ALPHA_8（2B/px，替代 ARGB_8888 的 4B/px）----
         // 仅限非 VIP 渐变且 segments == null（无表情/高赞内联段）。注意 segments == null
         // 有两种来源（VIP 渐变走整行贴图 / 无内联段），必须显式排除 vipGradient；
@@ -592,6 +606,7 @@ internal class CacheManager(
             } else {
                 false
             }
+            if (vipDrawn && AppLog.isEnabled) AppLog.d(TAG, "vip gradient baked len=${text.length}")
             if (!vipDrawn) {
                 // 普通弹幕（或 VIP 贴图未加载时的白字兜底）：含表情/高赞图标时分段烘焙。
                 drawTextSegments(
@@ -664,7 +679,7 @@ internal class CacheManager(
         // 空白文本两层都不画，同单层的透明整图）。
         if (text.isNotBlank()) {
             if (drawStrokeEnabled) {
-                Canvas(strokeBmp).drawText(text, outlinePad, baseline, stroke)
+                DanmakuStrokeOffsets.drawText(Canvas(strokeBmp), text, outlinePad, baseline, stroke)
             }
             Canvas(fillBmp).drawText(text, outlinePad, baseline, fill)
         }
@@ -674,6 +689,19 @@ internal class CacheManager(
         DualLayerSelfCheck.compareWithSingleLayer(
             text, boxWidth, boxHeight, strokeBmp, fillBmp, stroke.color, fill.color,
         ) { bmp -> drawTextSegments(Canvas(bmp), text, null, outlinePad, baseline, 0f, drawStrokeEnabled) }
+        // debug 自检（release 不可达）：新旧描边画法对比（前 30 条真实条目）。
+        StrokeStyleSelfCheck.onDualLayerEntry(
+            text = text,
+            outlinePad = outlinePad,
+            baseline = baseline,
+            drawStrokeEnabled = drawStrokeEnabled,
+            strokePaint = stroke,
+            fillPaint = fill,
+            newStrokeBmp = strokeBmp,
+            fillBmp = fillBmp,
+            boxWidth = boxWidth,
+            boxHeight = boxHeight,
+        )
         return SharedCacheEntry(
             bitmap = strokeBmp,
             fillBitmap = fillBmp,
@@ -725,7 +753,7 @@ internal class CacheManager(
         drawStrokeEnabled: Boolean,
     ) {
         if (segments == null) {
-            if (drawStrokeEnabled) canvas.drawText(text, outlinePad, baseline, stroke)
+            if (drawStrokeEnabled) DanmakuStrokeOffsets.drawText(canvas, text, outlinePad, baseline, stroke)
             canvas.drawText(text, outlinePad, baseline, fill)
             return
         }
@@ -738,7 +766,9 @@ internal class CacheManager(
             when (seg) {
                 is DanmakuInlineSegment.Text -> {
                     if (seg.end > seg.start) {
-                        if (drawStrokeEnabled) canvas.drawText(text, seg.start, seg.end, cursorX, baseline, stroke)
+                        if (drawStrokeEnabled) {
+                            DanmakuStrokeOffsets.drawText(canvas, text, seg.start, seg.end, cursorX, baseline, stroke)
+                        }
                         canvas.drawText(text, seg.start, seg.end, cursorX, baseline, fill)
                         cursorX += fill.measureText(text, seg.start, seg.end)
                     }

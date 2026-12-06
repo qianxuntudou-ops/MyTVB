@@ -9,6 +9,20 @@ import java.io.File
 import java.util.Locale
 
 /**
+ * 弹幕 debug 自检总开关（DualLayerSelfCheck 与 StrokeStyleSelfCheck 共用）：
+ * 仅 debug 构建（BuildConfig.DEBUG）且系统属性 `debug.mytvb.dm_selfcheck` 为 "1"
+ * （`adb shell setprop debug.mytvb.dm_selfcheck 1` 后重启 app）；反射读取，
+ * 读不到/异常一律当关闭，绝不抛出。release 构建下 BuildConfig.DEBUG 为编译期
+ * false，R8 整段删除。
+ */
+internal fun isDanmakuSelfCheckEnabled(): Boolean = runCatching {
+    if (!BuildConfig.DEBUG) return@runCatching false
+    val cls = Class.forName("android.os.SystemProperties")
+    val get = cls.getMethod("get", String::class.java)
+    get.invoke(null, "debug.mytvb.dm_selfcheck") as? String == "1"
+}.getOrDefault(false)
+
+/**
  * 双层纯文字烘焙的 debug 逐像素自检（release 不可达）。
  *
  * 每成功烘焙一条双层弹幕，用同样的输入走一遍现有单层画法（drawTextSegments 的
@@ -16,9 +30,8 @@ import java.util.Locale
  * 的双层合成（先描边色画描边层、再填充色画填充层），逐像素比较并累计统计。
  *
  * 开关：仅 debug 构建（BuildConfig.DEBUG 守卫）且系统属性
- * `debug.mytvb.dm_selfcheck` 为 "1"（`adb shell setprop debug.mytvb.dm_selfcheck 1`
- * 后重启 app；反射读取，读不到/异常一律当关闭，绝不抛出）。release 构建下
- * BuildConfig.DEBUG 为编译期 false，R8 整段删除。
+ * `debug.mytvb.dm_selfcheck` 为 "1"（见 [isDanmakuSelfCheckEnabled]，两自检共用）。
+ * release 构建下 BuildConfig.DEBUG 为编译期 false，R8 整段删除。
  *
  * 尺寸口径：两层各自从池 acquire，池容许借出比 box 大的位图（宽 +512、高 +24），
  * 所以两层位图尺寸可以不同——这不是异常。内容都从位图 (0,0) 系的
@@ -37,13 +50,12 @@ import java.util.Locale
  */
 internal object DualLayerSelfCheck {
     private const val TAG = "DanmakuCache"
-    private const val PROP_NAME = "debug.mytvb.dm_selfcheck"
     private const val LOG_EVERY = 50
     private const val WORST_TEXT_LEN = 12
     private const val DIFF_EXPORT_DIR = "dm_selfcheck"
 
     /** 首次调用时反射读系统属性并缓存；debug 包运行期不重读（重启生效）。 */
-    private val enabledOnce: Boolean by lazy { resolveEnabled() }
+    private val enabledOnce: Boolean by lazy { isDanmakuSelfCheckEnabled() }
 
     /** 导出目录（externalCacheDir/dm_selfcheck），由 CacheManager 构造时注入；不可用时 null。 */
     @Volatile
@@ -71,13 +83,6 @@ internal object DualLayerSelfCheck {
     private var worstMaxDiff = -1
     private var worstText = ""
     private var sizeMismatchLogged = false
-
-    private fun resolveEnabled(): Boolean = runCatching {
-        if (!BuildConfig.DEBUG) return@runCatching false
-        val cls = Class.forName("android.os.SystemProperties")
-        val get = cls.getMethod("get", String::class.java)
-        get.invoke(null, PROP_NAME) as? String == "1"
-    }.getOrDefault(false)
 
     /**
      * [strokeBmp]/[fillBmp] 为刚烘焙的双层结果（尺寸可以不同：池借出容差），
