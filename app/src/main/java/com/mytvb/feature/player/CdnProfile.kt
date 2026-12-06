@@ -57,6 +57,11 @@ internal object CdnProfile {
     internal const val STARVED_APPLY_FACTOR = 0.8
     // margin ≥ 2.5 时清除贴地档位（滞回解禁：落档判据 1.5，解禁 2.5，中间留死区）。
     internal const val MARGIN_RECOVER = 2.5f
+    // 喂得饱当前码率的余量下限：实测余量（吞吐供给×8/流码率）落在 (0, 此值) 视为
+    // 喂不饱当前码率。排序口径——该 host 沉底到白纸之后，换线时不至于从一个不够快
+    // 的节点换到另一个同样不够快的；调度口径（CdnAdaptiveScheduler）——margin 低于
+    // 此值即贴地，计入饿累计。两处共用同一常量，单一来源防口径漂移。
+    internal const val MARGIN_STARVING = 1.5f
     // cdn_expand 日志：同一 donor 在该时长内只报一次
     private const val EXPAND_LOG_THROTTLE_MS = 10_000L
     // cdn_rank 日志最多列出的候选数
@@ -410,7 +415,8 @@ internal object CdnProfile {
      * 候选池合成 + 排序（原 sortUrlsByLatency 的升级）：
      * 先把 playurl 已签名地址经 [expandCandidatesInternal] 换 host 扩池（原始地址优先、
      * 合成候选垫后），再按 cdn 基础偏好 → 贴地档位沉底（相对当前流码率）→ 绝对慢吞吐
-     * 沉底 → 健康分 → TTFB 重排。[contextBitrateBps] 为当前流码率，0 时退化为绝对阈值口径。
+     * 沉底（上界随码率抬高）→ 实测余量贴地沉底（喂不饱当前码率的排到白纸之后）→
+     * 健康分 → TTFB 重排。[contextBitrateBps] 为当前流码率，0 时退化为绝对阈值口径。
      *
      * [log]：是否输出 cdn_rank / cdn_expand。批量构建路径（无缝目录一次排十几个档位）
      * 传 false，由调用方打一条汇总。
@@ -479,6 +485,7 @@ internal object CdnProfile {
             val preference: Int,
             val starvedSink: Int,
             val slowSink: Int,
+            val starvingSink: Int,
             val healthScore: Long,
             val ttfbMs: Long
         )
@@ -490,13 +497,25 @@ internal object CdnProfile {
             // 贴地档位沉底：当前流码率落在该 host 实测喂不饱的档位内（×0.8 容差）。
             val starved = signal?.starvedBitrateBps ?: 0L
             // 绝对慢吞吐兜底：零码率上下文时仍能压住烂吞吐节点（issue#114 mirrorhwb 实锤）。
+            // 有码率上下文时上界抬到「当前码率所需速度（B/s）的 60%」——低于所需速度的
+            // 六成必喂不饱；只提高不降低（max 兜底），无码率上下文保持原固定阈值。
             val ewma = signal?.throughputEwmaBps ?: -1L
+            val slowCeilingBps = maxOf(
+                SLOW_HOST_BYTES_PER_SECOND,
+                (contextBitrateBps / 8.0 * 0.6).toLong()
+            )
             RankKey(
                 preference = cdnPreferenceOf(host),
                 starvedSink = if (useSmartRanking && starved > 0L && contextBitrateBps > 0L &&
                     contextBitrateBps >= starved * STARVED_APPLY_FACTOR
                 ) 1 else 0,
-                slowSink = if (useSmartRanking && ewma in 1 until SLOW_HOST_BYTES_PER_SECOND) 1 else 0,
+                slowSink = if (useSmartRanking && ewma in 1 until slowCeilingBps) 1 else 0,
+                // 余量沉底：当前流码率下实测余量 < MARGIN_STARVING（喂不饱当前码率）
+                // 沉到白纸之后；白纸（无吞吐记录）与余量 ≥ 下限不沉底。无码率上下文
+                // 不启用（margin 无从谈起），保持原排序。
+                starvingSink = if (useSmartRanking && contextBitrateBps > 0L && ewma > 0L &&
+                    marginOf(ewma, contextBitrateBps) < MARGIN_STARVING
+                ) 1 else 0,
                 healthScore = -healthScoreOf(signal, nowMs),
                 ttfbMs = effectiveTtfbMs(signal, nowMs)
             )
@@ -506,6 +525,7 @@ internal object CdnProfile {
                 { keyOf(it).preference },
                 { keyOf(it).starvedSink },
                 { keyOf(it).slowSink },
+                { keyOf(it).starvingSink },
                 { if (useSmartRanking) keyOf(it).healthScore else 0L },
                 { keyOf(it).ttfbMs }
             )

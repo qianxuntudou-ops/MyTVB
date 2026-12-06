@@ -10,7 +10,7 @@ import org.junit.Test
  * - rotate 续传的 Range 数学（position 累加 / 确定长度扣减 / UNSET 透传）；
  * - state 的 rotate 请求标志语义（置位一次消费一次，不依赖 Uri）。
  * 连接切换全流程依赖 android.net.Uri（JVM 为 stub），由 MuMu 实测覆盖
- * （debug 包临时调高 MARGIN_DEGRADE 验证 cdn_rotate 全链）。
+ * （debug 包临时调高 CdnProfile.MARGIN_STARVING 验证 cdn_rotate 全链）。
  */
 class VideoPlayerCdnFailoverDataSourceTest {
 
@@ -43,6 +43,53 @@ class VideoPlayerCdnFailoverDataSourceTest {
         )
         assertEquals(1_100L, position)
         assertEquals(0L, length)
+    }
+
+    // ===== 吞吐窗口结算决策（小窗保留合并，不再丢弃塌方样本）=====
+
+    @Test
+    fun `settle action waits for full window`() {
+        // 窗口满 5s 但字节不足 256KB：不丢弃不清零，保留累计等下一拍合并结算
+        assertEquals(
+            SettleAction.NONE,
+            settleAction(windowMs = 5_000L, bytes = 100 * 1024L, force = false)
+        )
+    }
+
+    @Test
+    fun `settle action reports full window`() {
+        // 窗口满 5s 且字节达 256KB：常规稳态样本，照常上报
+        assertEquals(
+            SettleAction.REPORT,
+            settleAction(windowMs = 5_000L, bytes = 300 * 1024L, force = false)
+        )
+    }
+
+    @Test
+    fun `settle action force reports`() {
+        // close / rotate 收尾的 force：只豁免"满 5s"的时长门槛，字节达 256KB 照常上报
+        assertEquals(
+            SettleAction.REPORT,
+            settleAction(windowMs = 1_000L, bytes = 300 * 1024L, force = true)
+        )
+    }
+
+    @Test
+    fun `settle action force skips tiny residue`() {
+        // force 不豁免字节门槛：极短小残片（1s + 10KB）速率估计噪声大，不上报
+        assertEquals(
+            SettleAction.NONE,
+            settleAction(windowMs = 1_000L, bytes = 10 * 1024L, force = true)
+        )
+    }
+
+    @Test
+    fun `settle action floor at 30s regardless of bytes`() {
+        // 极慢节点 30s 强制结算兜底，防止吞吐塌方样本被无限推迟
+        assertEquals(
+            SettleAction.REPORT,
+            settleAction(windowMs = 30_000L, bytes = 10 * 1024L, force = false)
+        )
     }
 
     // ===== rotate 请求标志语义 =====

@@ -18,6 +18,30 @@ internal fun computeRotatedRange(position: Long, length: Long, bytesSinceOpen: L
     return newPosition to newLength
 }
 
+/** 吞吐窗口结算动作：REPORT 上报并重置窗口；NONE 保留累计等下一拍。 */
+internal enum class SettleAction { NONE, REPORT }
+
+// 常规结算节奏：窗口满 5s 才按字节门槛结算；至少 256KB 才算稳态样本，
+// 避免 BUFFERING 尾段"只读了几十 KB"的窗口把速率记成 0.0xMB/s
+private const val THROUGHPUT_SAMPLE_INTERVAL_MS = 5_000L
+private const val THROUGHPUT_MIN_SAMPLE_BYTES = 256 * 1024L
+// 极慢节点兜底线：窗口拖到 30s 也强制结算（不论字节、不论 force），防止吞吐塌方样本被无限推迟
+private const val THROUGHPUT_FORCE_SETTLE_MS = 30_000L
+
+/**
+ * 吞吐窗口结算决策（纯函数，供 JVM 单测）：
+ * - 窗口满 30s：极慢节点兜底，不论字节多少、不论 force，强制结算——小窗不再"丢弃并清零"，
+ *   吞吐塌方的样本（恰是缓冲打穿前最有价值的证据）丢弃会系统性高估余量；
+ * - 字节达 256KB 且（force 或窗口满 5s）：force 只豁免"满 5s"的时长门槛，不豁免字节门槛——
+ *   close / rotate 收尾的极短小残片（如 100KB / 3s）速率估计噪声大，不专门上报；
+ * - 其余：保留已累计字节与窗口起点，不清零，等下一拍合并结算。
+ */
+internal fun settleAction(windowMs: Long, bytes: Long, force: Boolean): SettleAction = when {
+    windowMs >= THROUGHPUT_FORCE_SETTLE_MS -> SettleAction.REPORT
+    bytes >= THROUGHPUT_MIN_SAMPLE_BYTES && (force || windowMs >= THROUGHPUT_SAMPLE_INTERVAL_MS) -> SettleAction.REPORT
+    else -> SettleAction.NONE
+}
+
 /**
  * 救援链记账用的 host 列表：只取真正 open 过的流，并按 host 去重。
  * 视频流和音频流常落在同一个 host 上，逐流记账会让一次卡顿对该 host 扣两倍的分
@@ -230,7 +254,8 @@ internal class VideoPlayerCdnFailoverDataSource(
     private var currentDataSpec: DataSpec? = null
 
     // ===== 吞吐计量 =====
-    // 每 5s 结算一次增量速率上报 CdnProfile（带流码率上下文算 margin）：
+    // 常规每 5s 结算一次增量速率上报 CdnProfile（带流码率上下文算 margin）：
+    // 窗口满但字节不足时保留累计、不清零、合并到下一拍；30s 强制结算兜底；
     // 打点而非只在 close 结算——durl 直链整段视频一个长 open，中途换线决策等不到 close。
     private var throughputWindowBytes = 0L
     private var throughputWindowStartedAtMs = 0L
@@ -246,11 +271,10 @@ internal class VideoPlayerCdnFailoverDataSource(
 
     private companion object {
         private const val TAG = "PlaybackCdn"
-        private const val THROUGHPUT_SAMPLE_INTERVAL_MS = 5_000L
-        // 窗口内至少 256KB 才上报：避免 BUFFERING 尾段"只读了几十 KB"的窗口把速率记成 0.0xMB/s
-        private const val THROUGHPUT_MIN_SAMPLE_BYTES = 256 * 1024L
-        // 超过该时长的 read 空档视为调用方暂停取数（缓冲满），不计入吞吐窗口。
-        private const val THROUGHPUT_IDLE_GAP_EXCLUDE_MS = 500L
+        // read 间空档 0.5~2s 多为分片边界的建连 / 首字节等待，属于真实网络时间，
+        // 应计入下载耗时；> 2s 的几乎必是宿主停顿（seek / 暂停 / 缓冲满停载），
+        // 超过该时长的空档从吞吐窗口中扣除，以免把样本速率稀释到失真。
+        private const val THROUGHPUT_IDLE_GAP_EXCLUDE_MS = 2_000L
     }
 
     private fun reportThroughputSample(force: Boolean) {
@@ -258,13 +282,8 @@ internal class VideoPlayerCdnFailoverDataSource(
         val nowMs = SystemClock.elapsedRealtime()
         val windowMs = nowMs - throughputWindowStartedAtMs
         if (windowMs <= 0L) return
-        if (windowMs < THROUGHPUT_SAMPLE_INTERVAL_MS && !force) return
-        if (throughputWindowBytes < THROUGHPUT_MIN_SAMPLE_BYTES) {
-            // 数据量太小不代表稳态速率，丢弃本窗口重新累计（不污染画像）
-            throughputWindowBytes = 0L
-            throughputWindowStartedAtMs = nowMs
-            maxIdleGapMs = 0L
-            maxReadBlockMs = 0L
+        if (settleAction(windowMs, throughputWindowBytes, force) == SettleAction.NONE) {
+            // 窗口未满 / 字节不足：保留已累计字节与窗口起点，不清零，等下一拍合并结算
             return
         }
         val hostUrl = source.uri?.toString()
@@ -456,8 +475,11 @@ internal class VideoPlayerCdnFailoverDataSource(
                 TAG,
                 "cdn_rotate failed keep=$fromHost error=${error.javaClass.simpleName}:${error.message}"
             )
-            // 旧连接不动，重置吞吐窗口起点继续（open 尝试期间旧连接静止，窗口时间失真）
-            throughputWindowStartedAtMs = SystemClock.elapsedRealtime()
+            // 旧连接不动。无保留字节时重置吞吐窗口起点（open 尝试期间旧连接静止，窗口时间失真）；
+            // 若仍有保留字节则不重置起点，让失败的 open 尝试耗时计入分母，样本偏保守。
+            if (throughputWindowBytes <= 0L) {
+                throughputWindowStartedAtMs = SystemClock.elapsedRealtime()
+            }
         }
     }
 

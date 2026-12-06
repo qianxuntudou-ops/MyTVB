@@ -162,6 +162,75 @@ class CdnProfileTest {
         assertEquals("无记录白纸不沉底（避免冤枉新节点）", hostA, ranked.first())
     }
 
+    // ===== 余量沉底档：喂不饱当前码率的节点沉到白纸之后 =====
+
+    @Test
+    fun `starving margin sinks below untested blank paper`() {
+        // hostA 实测 1.1MB/s 喂 8Mbps 流：margin = 1.1 < 1.5；不触发绝对慢吞吐
+        //（1.1MB/s > 1MB/s 固定阈值）——沉底只能来自余量档
+        CdnProfile.recordThroughput(hostA, 1_100_000L, contextBitrateBps = 8_000_000L)
+        val ranked = CdnProfile.rankCandidatesInternal(
+            listOf(hostA, hostB), 8_000_000L, CdnProfile.snapshotForTest(), true, CdnProfile.clock()
+        )
+        assertEquals("margin<1.5 的实测节点排到白纸之后（避免不够快换到同样不够快）", hostB, ranked.first())
+    }
+
+    @Test
+    fun `margin at or above starving floor does not sink`() {
+        // 1.6MB/s 喂 8Mbps 流：margin = 1.6 ≥ 1.5，喂得饱不沉底
+        CdnProfile.recordThroughput(hostA, 1_600_000L, contextBitrateBps = 8_000_000L)
+        val ranked = CdnProfile.rankCandidatesInternal(
+            listOf(hostA, hostB), 8_000_000L, CdnProfile.snapshotForTest(), true, CdnProfile.clock()
+        )
+        assertEquals("余量达标的节点不沉底", hostA, ranked.first())
+    }
+
+    @Test
+    fun `starving band disabled without bitrate context`() {
+        CdnProfile.recordThroughput(hostA, 1_100_000L)
+        val ranked = CdnProfile.rankCandidatesInternal(
+            listOf(hostA, hostB), 0L, CdnProfile.snapshotForTest(), true, CdnProfile.clock()
+        )
+        assertEquals("无码率上下文余量无从谈起，不启用该档保持原排序", hostA, ranked.first())
+    }
+
+    @Test
+    fun `blank paper never sinks by starving band`() {
+        // hostB 实测贴地（margin 1.2 < 1.5）沉底，hostA 白纸保持原位
+        CdnProfile.recordThroughput(hostB, 1_200_000L, contextBitrateBps = 8_000_000L)
+        val ranked = CdnProfile.rankCandidatesInternal(
+            listOf(hostA, hostB), 8_000_000L, CdnProfile.snapshotForTest(), true, CdnProfile.clock()
+        )
+        assertEquals("白纸（未实测）不沉底", hostA, ranked.first())
+    }
+
+    // ===== 慢吞吐沉底上界随码率抬高（只升不降）=====
+
+    @Test
+    fun `slow sink ceiling rises with stream bitrate`() {
+        CdnProfile.recordThroughput(hostA, 1_200_000L)
+        // 20Mbps（4K）所需速度 2.5MB/s，60% = 1.5MB/s > 1.2MB/s → 上界抬到 1.5，沉底
+        val ranked4k = CdnProfile.rankCandidatesInternal(
+            listOf(hostA, hostB), 20_000_000L, CdnProfile.snapshotForTest(), true, CdnProfile.clock()
+        )
+        assertEquals("高码率下 1.2MB/s 低于所需速度六成，沉底", hostB, ranked4k.first())
+        // 4Mbps 所需速度 0.5MB/s，60% = 0.3MB/s < 1MB/s 固定值 → 上界保持 1.0，不沉底
+        //（同时 margin = 1.2×8/4 = 2.4 ≥ 1.5，余量档也不命中——只剩慢吞吐上界在变）
+        val rankedLow = CdnProfile.rankCandidatesInternal(
+            listOf(hostA, hostB), 4_000_000L, CdnProfile.snapshotForTest(), true, CdnProfile.clock()
+        )
+        assertEquals("低码率下上界回落到固定值，只提高不降低", hostA, rankedLow.first())
+    }
+
+    @Test
+    fun `slow sink keeps fixed ceiling without bitrate context`() {
+        CdnProfile.recordThroughput(hostA, 1_200_000L)
+        val ranked = CdnProfile.rankCandidatesInternal(
+            listOf(hostA, hostB), 0L, CdnProfile.snapshotForTest(), true, CdnProfile.clock()
+        )
+        assertEquals("无码率上下文保持原固定阈值，1.2MB/s 不沉底", hostA, ranked.first())
+    }
+
     // ===== 事件计数：半衰 / 节流 / 分值口径 =====
 
     @Test
