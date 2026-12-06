@@ -119,7 +119,9 @@ class MyPlayerView @JvmOverloads constructor(
         private const val SHUTTER_TIMEOUT_MS = 8_000L
         private const val MASK_GEOMETRY_LOG_INTERVAL_MS = 2_000L
         private const val RESUME_HINT_MARGIN_START_DP = 28
-        private const val RESUME_HINT_MARGIN_BOTTOM_DP = 22
+        // 底部留白须让过左下角「N人正在看」浮层（贴底 px3~10 + 高 px32 ≈ 顶到 42dip），否则画质切换/
+        // 续播提示会与人数文本重叠
+        private const val RESUME_HINT_MARGIN_BOTTOM_DP = 48
         private const val QUALITY_SWITCHING_HINT_TIMEOUT_MS = 8000L
         private const val QUALITY_SWITCHED_CONFIRM_MS = 3000L
         private const val RESUME_HINT_CONTROLLER_OFFSET_DP = 130
