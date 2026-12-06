@@ -17,12 +17,13 @@ import java.util.concurrent.TimeUnit
 
 object SponsorBlockRepository {
 
-    private const val BASE_URL = "https://bsbsb.top/api"
+    private const val BASE_URL = "https://bsb.prts.cc/api"
     /**
-     * 备用入口（与 cat3399/blbl 同款，IP 直连、国内可访问）。
-     * 主域名 bsbsb.top 在国内被墙/解析失败时回退到这里，避免必须挂梯子才能用空降助手。
+     * 镜像节点（社区复活版，github.com/BilibiliSponsorBlock/plugin，2026-12 起）。
+     * 旧官方服务 bsbsb.top / 154.222.28.109 已于 2026-12-04 关停（恒 404），不再保留。
+     * 主站不可达或返回 404（服务关停）时回退到这里；无标注视频在新服务返回 200 空数组，不会误触回退。
      */
-    private const val FALLBACK_BASE_URL = "http://154.222.28.109/api"
+    private const val FALLBACK_BASE_URL = "https://bsb.mugendaimewtype.com/api"
     private const val TAG = "SponsorBlock"
     private const val CACHE_TTL_MS = 30 * 60 * 1000L
     // 无 context 时的中文回退（兼容未传 context 的旧调用方）
@@ -70,8 +71,9 @@ object SponsorBlockRepository {
 
     suspend fun testConnection(context: Context? = null): String? = withContext(Dispatchers.IO) {
         val primary = probeStatusOnce(BASE_URL)
-        val probe = if (primary == -1 && BASE_URL != FALLBACK_BASE_URL) {
-            AppLog.w(TAG, "连通性测试主域名不可达，回退备用入口 ${FALLBACK_BASE_URL}")
+        // -1=网络不可达；404=服务端关停/路由不存在（bsbsb.top 关停事故的形态），也视为可回退
+        val probe = if ((primary == -1 || primary == 404) && BASE_URL != FALLBACK_BASE_URL) {
+            AppLog.w(TAG, "连通性测试主站不可用($primary)，回退镜像 ${FALLBACK_BASE_URL}")
             probeStatusOnce(FALLBACK_BASE_URL)
         } else {
             primary
@@ -99,10 +101,11 @@ object SponsorBlockRepository {
 
             client.newCall(request).execute().use { response ->
                 if (response.code != 200) {
+                    // 404=服务关停/路由不存在，与网络不可达同视为可回退镜像重试
                     return (
                         context?.getString(R.string.player_sponsor_test_api_error_format, response.code)
                             ?: "测试失败：API 返回 ${response.code}"
-                        ) to false
+                        ) to (response.code == 404)
                 }
 
                 val body = response.body?.string()
@@ -140,7 +143,7 @@ object SponsorBlockRepository {
     suspend fun testFetch(context: Context? = null): String = withContext(Dispatchers.IO) {
         val (primaryMessage, networkFailure) = probeFetchOnce(BASE_URL, context)
         if (networkFailure && BASE_URL != FALLBACK_BASE_URL) {
-            AppLog.w(TAG, "片段拉取测试主域名不可达，回退备用入口 ${FALLBACK_BASE_URL}")
+            AppLog.w(TAG, "片段拉取测试主站不可用，回退镜像 ${FALLBACK_BASE_URL}")
             return@withContext probeFetchOnce(FALLBACK_BASE_URL, context).first
         }
         primaryMessage
@@ -159,10 +162,11 @@ object SponsorBlockRepository {
         val error: String? = null
     )
 
-    /** 单次请求结果。[networkFailure] 为真表示可回退备用域名重试；[cacheable] 为真才写缓存。 */
+    /** 单次请求结果。[networkFailure]/[notFound] 为真表示可回退镜像重试；[cacheable] 为真才写缓存。 */
     private data class FetchAttempt(
         val result: SegmentResult,
         val networkFailure: Boolean = false,
+        val notFound: Boolean = false,
         val cacheable: Boolean = false
     )
 
@@ -180,8 +184,9 @@ object SponsorBlockRepository {
         }
 
         val primary = requestSegmentsOnce(BASE_URL, bvid, cid, categories)
-        val attempt = if (primary.networkFailure && BASE_URL != FALLBACK_BASE_URL) {
-            AppLog.w(TAG, "$bvid: 主域名不可达，回退备用入口 ${FALLBACK_BASE_URL}")
+        // 404=服务关停/异常（与"无标注"区分：新服务无标注返回 200 空数组），与网络不可达一样回退镜像
+        val attempt = if ((primary.networkFailure || primary.notFound) && BASE_URL != FALLBACK_BASE_URL) {
+            AppLog.w(TAG, "$bvid: 主站不可用(${if (primary.notFound) "404" else "网络"})，回退镜像 ${FALLBACK_BASE_URL}")
             requestSegmentsOnce(FALLBACK_BASE_URL, bvid, cid, categories)
         } else {
             primary
@@ -223,7 +228,7 @@ object SponsorBlockRepository {
                         val segments = normalizeSegments(allSegments)
                         FetchAttempt(SegmentResult(segments), cacheable = true)
                     }
-                    404 -> FetchAttempt(SegmentResult())
+                    404 -> FetchAttempt(SegmentResult(), notFound = true)
                     else -> {
                         AppLog.w(TAG, "$bvid: API error ${response.code} base=$baseUrl")
                         FetchAttempt(SegmentResult(error = "空降助手服务异常 (${response.code})"))
