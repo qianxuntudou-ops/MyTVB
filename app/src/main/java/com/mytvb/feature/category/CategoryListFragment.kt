@@ -13,6 +13,7 @@ import com.mytvb.ui.adapter.VideoAdapter
 import com.mytvb.core.ui.base.BaseListFragment
 import com.mytvb.core.ui.base.adaptiveSpanCount
 import com.mytvb.core.common.content.ContentFilter
+import com.mytvb.core.common.ext.toast
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.ui.focus.tv.TvDataChangeReason
 import com.mytvb.core.navigation.VideoRouteNavigator
@@ -40,6 +41,9 @@ class CategoryListFragment : BaseListFragment<VideoModel>(), com.mytvb.ui.activi
     private val viewModel: CategoryViewModel by viewModel()
     private var categoryId: Int = 0
     private var pendingRestoreScrollFromCache: Boolean = false
+
+    /** 用户刷新（列表已有内容）落地后回顶 + 焦点刷新到第一项，对齐首页热门 tab。 */
+    private var pendingScrollToTopAfterRefresh: Boolean = false
     private var lastFocusedItemKey: String? = null
     override val deferSwipeRefreshUntilFirstDraw: Boolean = true
     override val autoLoad: Boolean = false
@@ -78,11 +82,20 @@ class CategoryListFragment : BaseListFragment<VideoModel>(), com.mytvb.ui.activi
             if (viewModel.loading.value) {
                 return
             }
+            currentPage = 1
             pendingRestoreScrollFromCache = false
             lastFocusedItemKey = null
             hasMore = true
             isLoading = true
-            showLoading(true)
+            if ((adapter?.contentCount() ?: 0) > 0) {
+                // 对齐首页热门 tab 的刷新表现：旧列表保留可见，只转顶部小圈不弹大圈；
+                // 数据落地后回顶 + 焦点刷新到第一项（见 videos collect 的 pendingScrollToTopAfterRefresh）
+                pendingScrollToTopAfterRefresh = true
+                clearTvFocusAnchorForUserRefresh()
+                setRefreshing(true)
+            } else {
+                showLoading(true)
+            }
             viewModel.clearError()
             viewModel.loadCategoryVideos(categoryId, forceRefresh = true)
         } else {
@@ -201,16 +214,41 @@ class CategoryListFragment : BaseListFragment<VideoModel>(), com.mytvb.ui.activi
                     setRefreshing(false)
                     // 推荐流语义：刷新后条数与现列表一致（每批条数固定）是常态且内容已换，
                     // 必须重设列表——旧排行榜「条数一致不重设」的提前返回分支已随数据源下线
+                    val changeReason = if (pendingScrollToTopAfterRefresh) {
+                        TvDataChangeReason.USER_REFRESH
+                    } else {
+                        TvDataChangeReason.REPLACE_PRESERVE_ANCHOR
+                    }
                     adapter?.setData(videos) {
                         if (!isAdded || view == null) return@setData
-                        if (pendingRestoreScrollFromCache && videos.isNotEmpty()) {
+                        if (pendingScrollToTopAfterRefresh) {
+                            // 用户刷新落地：回顶 + 焦点仍在列表内时刷新到第一项（对齐热门）；
+                            // 焦点在 tab 栏等列表外位置时不抢焦点
+                            pendingScrollToTopAfterRefresh = false
+                            scrollToTop()
+                            // 同步归零静态缓存滚动位，防止离屏销毁重建后回放到刷新前的旧位置
+                            viewModel.saveScrollState(categoryId, firstVisiblePosition = 0, firstVisibleOffset = 0)
+                            val rv = recyclerView
+                            val focused = activity?.currentFocus
+                            if (rv != null && focused != null && rv.findContainingItemView(focused) != null) {
+                                rv.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                                    override fun onPreDraw(): Boolean {
+                                        rv.viewTreeObserver.removeOnPreDrawListener(this)
+                                        if (isAdded && view != null) {
+                                            tvFocusController?.requestRefreshFocus(0)
+                                        }
+                                        return true
+                                    }
+                                })
+                            }
+                        } else if (pendingRestoreScrollFromCache && videos.isNotEmpty()) {
                             pendingRestoreScrollFromCache = false
                             restoreScrollStateFromCache(videos.size)
                         } else if (pendingRestoreScrollFromCache && viewModel.hasLoaded.value && !viewModel.loading.value) {
                             pendingRestoreScrollFromCache = false
                         }
                     }
-                    notifyTvListDataChanged(TvDataChangeReason.REPLACE_PRESERVE_ANCHOR)
+                    notifyTvListDataChanged(changeReason)
                     // 到底后停用基类滚动的加载更多触发
                     hasMore = viewModel.hasMoreToLoad(categoryId)
                     if (videos.isEmpty() && viewModel.hasLoaded.value && !viewModel.loading.value) {
@@ -237,6 +275,8 @@ class CategoryListFragment : BaseListFragment<VideoModel>(), com.mytvb.ui.activi
                         // 同时清 isLoading 残留，避免 onTabSelected 被永远早退
                         isLoading = false
                         showLoading(false)
+                        // 刷新小圈（setRefreshing(true) 由 loadData 有内容分支置起）同样在此收尾
+                        setRefreshing(false)
                     }
                 }
             }
@@ -263,7 +303,12 @@ class CategoryListFragment : BaseListFragment<VideoModel>(), com.mytvb.ui.activi
                         setRefreshing(false)
                         // 大圈 addView 在根布局末尾（Z 序最顶层），不关会盖住 error 视图的重试按钮
                         showLoading(false)
-                        showError(error)
+                        if ((adapter?.contentCount() ?: 0) > 0) {
+                            // 对齐热门：刷新失败不打断已加载列表，只 toast 提示（error 视图只给空列表首载失败用）
+                            requireContext().toast(error)
+                        } else {
+                            showError(error)
+                        }
                         viewModel.clearError()
                     }
                 }
