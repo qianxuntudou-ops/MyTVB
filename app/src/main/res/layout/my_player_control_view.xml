@@ -31,7 +31,7 @@
             android:src="@drawable/ic_back"
             android:contentDescription="@string/back"/>
         <TextClock
-            android:textSize="@dimen/px50"
+            android:textSize="@dimen/clockPillTextSize"
             android:textStyle="bold"
             android:textColor="@color/white"
             android:layout_gravity="end|top"
@@ -39,10 +39,10 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/clock_pill_on_video"
-            android:paddingStart="@dimen/px28"
-            android:paddingEnd="@dimen/px28"
-            android:paddingTop="@dimen/px8"
-            android:paddingBottom="@dimen/px8"
+            android:paddingStart="@dimen/clockPillPaddingH"
+            android:paddingEnd="@dimen/clockPillPaddingH"
+            android:paddingTop="@dimen/clockPillPaddingV"
+            android:paddingBottom="@dimen/clockPillPaddingV"
             android:layout_marginTop="@dimen/px8"
             android:layout_marginEnd="@dimen/px20"/>
     </FrameLayout>

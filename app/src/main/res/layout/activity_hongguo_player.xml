@@ -50,7 +50,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"/>
         <TextClock
-            android:textSize="@dimen/px50"
+            android:textSize="@dimen/clockPillTextSize"
             android:textStyle="bold"
             android:textColor="@color/white"
             android:id="@+id/text_clock"
@@ -58,10 +58,10 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/clock_pill_on_video"
-            android:paddingStart="@dimen/px28"
-            android:paddingEnd="@dimen/px28"
-            android:paddingTop="@dimen/px8"
-            android:paddingBottom="@dimen/px8"/>
+            android:paddingStart="@dimen/clockPillPaddingH"
+            android:paddingEnd="@dimen/clockPillPaddingH"
+            android:paddingTop="@dimen/clockPillPaddingV"
+            android:paddingBottom="@dimen/clockPillPaddingV"/>
     </LinearLayout>
     <!-- 底栏：标题 + 进度条 + 播放/暂停/快退/快进 + 时间（对齐 B 站 exo_bottom_bar 结构） -->
     <LinearLayout
@@ -235,7 +235,7 @@
     <!-- 常驻时钟：「时间常驻显示」开关打开时，控制栏隐藏期间右上角显示（B站 setAlwaysOnClock 同款） -->
     <TextClock
         android:id="@+id/text_clock_always"
-        android:textSize="@dimen/px50"
+        android:textSize="@dimen/clockPillTextSize"
         android:textStyle="bold"
         android:textColor="@color/white"
         android:layout_gravity="top|end"
@@ -244,10 +244,10 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:background="@drawable/clock_pill_on_video"
-        android:paddingStart="@dimen/px28"
-        android:paddingEnd="@dimen/px28"
-        android:paddingTop="@dimen/px8"
-        android:paddingBottom="@dimen/px8"
+        android:paddingStart="@dimen/clockPillPaddingH"
+        android:paddingEnd="@dimen/clockPillPaddingH"
+        android:paddingTop="@dimen/clockPillPaddingV"
+        android:paddingBottom="@dimen/clockPillPaddingV"
         android:visibility="gone"/>
     <!-- 暂停大图标：暂停+控制栏隐藏时右下角定格提示（尺寸/边距/透明度全套对齐 B 站 image_pause_indicator） -->
     <androidx.appcompat.widget.AppCompatImageView

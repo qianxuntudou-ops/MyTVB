@@ -1509,19 +1509,19 @@ class MyPlayerView @JvmOverloads constructor(
         }
     }
 
-    /** 样式对齐控制栏顶栏时钟（text_clock：px50 粗体白字+胶囊底板），位置同右上角，格式走系统默认。 */
+    /** 样式对齐控制栏顶栏时钟（text_clock：clockPillTextSize 粗体白字+胶囊底板），位置同右上角，格式走系统默认。 */
     private fun createAlwaysOnClock(): TextClock {
         val clock = TextClock(context).apply {
             setTextSize(
                 android.util.TypedValue.COMPLEX_UNIT_PX,
-                resources.getDimension(R.dimen.px50)
+                resources.getDimension(R.dimen.clockPillTextSize)
             )
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             // 胶囊底板（clock_pill_on_video）+ 内边距，与布局里各时钟同款；底板已给对比度不再加文字阴影
             setBackgroundResource(R.drawable.clock_pill_on_video)
-            val padH = resources.getDimensionPixelSize(R.dimen.px28)
-            val padV = resources.getDimensionPixelSize(R.dimen.px8)
+            val padH = resources.getDimensionPixelSize(R.dimen.clockPillPaddingH)
+            val padV = resources.getDimensionPixelSize(R.dimen.clockPillPaddingV)
             setPadding(padH, padV, padH, padV)
             visibility = GONE
         }

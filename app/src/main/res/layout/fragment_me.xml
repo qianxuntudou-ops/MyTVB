@@ -41,7 +41,7 @@
         app:layout_constraintTop_toBottomOf="@+id/header_bottom_barrier"/>
     <!-- 页签栏右端时间显示（issue#159 建议）：纯显示，不参与焦点链；不显式设 format，
          与首页同款跟系统/语言默认（issue#159 反馈：显式 h:mm a 在中文 12 小时制下渲染
-         成「上午1:07」，与首页默认的「凌晨1:07」式不一致，字号同理对齐 px50） -->
+         成「上午1:07」，与首页默认的「凌晨1:07」式不一致，字号同理对齐 clockPillTextSize） -->
     <TextClock
         android:id="@id/text_clock"
         android:layout_width="wrap_content"
@@ -50,12 +50,12 @@
         android:layout_marginRight="@dimen/px50"
         android:layout_marginEnd="@dimen/px50"
         android:background="@drawable/clock_pill_page"
-        android:paddingStart="@dimen/px28"
-        android:paddingEnd="@dimen/px28"
-        android:paddingTop="@dimen/px8"
-        android:paddingBottom="@dimen/px8"
+        android:paddingStart="@dimen/clockPillPaddingH"
+        android:paddingEnd="@dimen/clockPillPaddingH"
+        android:paddingTop="@dimen/clockPillPaddingV"
+        android:paddingBottom="@dimen/clockPillPaddingV"
         android:textColor="?android:attr/textColorPrimary"
-        android:textSize="@dimen/px50"
+        android:textSize="@dimen/clockPillTextSize"
         android:textStyle="bold"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent" />

@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- 右上角时间胶囊统一规格（页面/播放器共 9 处实例）：字号与内边距只在这里调，
+         改小以收紧胶囊体积、缩短数字到胶囊边缘的留白 -->
+    <dimen name="clockPillTextSize">@dimen/px44</dimen>
+    <dimen name="clockPillPaddingH">@dimen/px16</dimen>
+    <dimen name="clockPillPaddingV">@dimen/px6</dimen>
     <dimen name="px1">1dip</dimen>
     <dimen name="px2">2dip</dimen>
     <dimen name="px3">3dip</dimen>
