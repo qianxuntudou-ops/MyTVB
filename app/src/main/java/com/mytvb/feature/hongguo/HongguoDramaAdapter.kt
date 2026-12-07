@@ -284,12 +284,16 @@ class HongguoDramaAdapter(
             views.imageView.clearColorFilter()
             // 竖版剧海报用 series 通道：自带 px15 圆角 outline 裁剪（load 无圆角参数）
             // 红果图床非 hdslb 域，loadSeriesCover 不加质量后缀——显示尺寸档在 URL 侧收口
+            // cardCoverWidthPx 返回值即档位宽（240/480/640），640 档需显式传解码上限：
+            // 原图 640×914 最长边超 720 兜底会被降采样到 320×457，大卡上放大发糊
+            val coverWidth = cardCoverWidthPx(views.imageView)
             ImageLoader.loadSeriesCover(
                 imageView = views.imageView,
-                url = HongguoCoverUrl.rewrite(item.cover, cardCoverWidthPx(views.imageView)),
+                url = HongguoCoverUrl.rewrite(item.cover, coverWidth),
                 placeholder = R.drawable.default_video,
                 error = R.drawable.default_video,
-                priority = ImageLoader.Priority.VISIBLE_HIGH
+                priority = ImageLoader.Priority.VISIBLE_HIGH,
+                decodeMaxSide = HongguoCoverUrl.decodeMaxSide(coverWidth)
             )
         }
     }

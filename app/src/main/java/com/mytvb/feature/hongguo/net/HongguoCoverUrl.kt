@@ -31,6 +31,17 @@ object HongguoCoverUrl {
     /** 默认申请档：640 宽、高自适应、webp 输出（详情接口落库/播放页等大图口径）。 */
     const val DEFAULT_WIDTH = 640
 
+    /**
+     * 列表卡封面解码最长边上限：`[width]` 为 [rewrite] 实际使用的档位宽（240/480/640），
+     * 与申请档同源才不会错档。640 档原图 640×914，最长边 914 超过 ImageLoader 对非
+     * B 站图源的 720 解码兜底，会被按 2 的幂砍到 320×457，在大卡上放大发糊；
+     * 取档位宽的 2 倍（竖版源图 700×1000，最长边约为档位宽 ×1.43）保证原尺寸解码。
+     * 小档（240×343 / 480×686）最长边不到 720，返回 0 保持原行为与缓存键不变。
+     */
+    fun decodeMaxSide(width: Int): Int {
+        return if (width >= DEFAULT_WIDTH) width * 2 else 0
+    }
+
     fun rewrite(url: String, width: Int = DEFAULT_WIDTH): String {
         if (url.isEmpty()) return url
         val schemeEnd = url.indexOf("//")

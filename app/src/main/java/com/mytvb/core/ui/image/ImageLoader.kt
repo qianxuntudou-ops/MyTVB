@@ -446,7 +446,9 @@ object ImageLoader {
         url: String?,
         placeholder: Int = R.drawable.default_video,
         error: Int = R.drawable.default_video,
-        priority: Priority = Priority.LOW
+        priority: Priority = Priority.LOW,
+        // 解码最长边上限（px），0 = 沿用兜底
+        decodeMaxSide: Int = 0
     ) {
         val optimizedUrl = buildOptimizedSeriesCoverUrl(url)
         val normalizedUrl = normalizeUrl(url)
@@ -455,7 +457,8 @@ object ImageLoader {
             fallbackUrl = if (optimizedUrl != normalizedUrl) normalizedUrl else null,
             cornerRadius = radiusPx,
             priority = priority,
-            rgb565 = true
+            rgb565 = true,
+            decodeMaxSide = decodeMaxSide
         )
     }
 
