@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 搜索页历史/热搜/建议胶囊条目专用：常态与 button_common 一致。共用版的 px3 描边在
+     这种超宽长条上不够醒目（历史/热搜列焦点看不清），焦点/按压态描边加粗到 px5。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android" android:exitFadeDuration="@android:integer/config_shortAnimTime">
+    <item android:state_pressed="true">
+        <shape>
+            <solid android:color="?attr/focusFillPressedColor"/>
+            <stroke android:width="@dimen/px5" android:color="?attr/focusEdgeColor"/>
+            <corners android:radius="@dimen/px100"/>
+        </shape>
+    </item>
+    <item android:state_focused="true">
+        <shape>
+            <solid android:color="?attr/focusFillColor"/>
+            <stroke android:width="@dimen/px5" android:color="?attr/focusEdgeColor"/>
+            <corners android:radius="@dimen/px100"/>
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <solid android:color="?attr/buttonBackgroundColor"/>
+            <corners android:radius="@dimen/px100"/>
+        </shape>
+    </item>
+</selector>
