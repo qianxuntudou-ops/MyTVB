@@ -644,7 +644,8 @@ internal class CacheManager(
      * drawText 完全同参）。内存口径：ARGB_8888 4B/px → 双层合计 2B/px（约省一半）；
      * 两张各自走预算预留与 allocationByteCount 校正。
      * ALPHA_8 只存 alpha 通道，绘制时 paint.color 分别取描边色/填充色，透明度由
-     * drawBitmap 的 bitmapPaint.alpha 统一乘 opacity（"烘焙不透明、绘制统一乘"口径不变）。
+     * paint.color 的 alpha 乘 opacity（"烘焙不透明、绘制统一乘"口径不变；注意不能先
+     * setAlpha 再 setColor，setColor 会覆盖 alpha，见 DanmakuEngine.draw issue#185）。
      * 成功返回的条目已持有表引用（acquire），调用方直接入表。
      */
     private fun buildDualLayerEntry(

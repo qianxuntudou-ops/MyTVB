@@ -706,12 +706,21 @@ internal class DanmakuEngine(
     private var drawMissLogRecycled: Int = 0
     private var drawMissLogGenMismatch: Int = 0
 
+    /** 烘焙色自带 alpha 按播放透明度缩放（仅供 draw 使用，保留颜色 RGB 与相对 alpha）。 */
+    private fun Int.withOpacity(opacityAlpha: Int): Int {
+        val alpha = (((this ushr 24) and 0xFF) * opacityAlpha) / 255
+        return (alpha.coerceIn(0, 255) shl 24) or (this and 0x00FFFFFF)
+    }
+
     override fun draw(canvas: Canvas, snapshot: RenderSnapshot, config: DanmakuConfig) {
         val cfg = config
         if (!cfg.enabled) return
 
         val opacityAlpha = (cfg.opacity * 255f).roundToInt().coerceIn(0, 255)
-        bitmapPaint.alpha = opacityAlpha
+        // 不在这里统一 setAlpha：Paint 的 alpha 与 color 是同一份状态，绘制双层 ALPHA_8
+        // 时随后 setColor 会把 alpha 覆盖成烘焙色自带值（描边 210/230、填充 255），
+        // opacity 实际不生效（issue#185：v2.1.38 起不透明度调节无变化）。改为逐条目
+        // 绘制前把 opacity 乘进 paint.color 的 alpha。
         val styleGen = cacheStyleGeneration
         val width = viewportWidth.coerceAtLeast(0)
         val nowMs = currentPositionMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
@@ -745,14 +754,17 @@ internal class DanmakuEngine(
                 val fillBmp = entry.fillBitmap
                 if (fillBmp != null && !fillBmp.isRecycled) {
                     // 双层纯文字（描边/填充各一张 ALPHA_8）：先描边后填充，同 drawX/yTop。
-                    // ALPHA_8 只存 alpha 通道，颜色由 paint.color 提供；透明度仍走
-                    // bitmapPaint.alpha 统一乘 opacity（"烘焙不透明"口径不变）。
-                    // paint.color 对 ARGB 位图绘制无影响，无需为单层条目恢复。
-                    bitmapPaint.color = entry.strokeColor
+                    // ALPHA_8 只存 alpha 通道，颜色与透明度都由 paint.color 提供；烘焙色
+                    // 自带 alpha（描边 210/230、填充 255），绘制前按 opacity 缩放，
+                    // 保持「描边略透、填充实」的相对关系（issue#185）。
+                    bitmapPaint.color = entry.strokeColor.withOpacity(opacityAlpha)
                     canvas.drawBitmap(entry.bitmap, drawX, yTop, bitmapPaint)
-                    bitmapPaint.color = entry.fillColor
+                    bitmapPaint.color = entry.fillColor.withOpacity(opacityAlpha)
                     canvas.drawBitmap(fillBmp, drawX, yTop, bitmapPaint)
                 } else {
+                    // 单层 ARGB 位图：颜色取自位图，paint 只贡献 alpha；必须显式设置，
+                    // 否则会沿用上一条双层条目 paint.color 的 alpha（烘焙值），opacity 失真。
+                    bitmapPaint.color = (opacityAlpha shl 24) or 0x00FFFFFF
                     canvas.drawBitmap(entry.bitmap, drawX, yTop, bitmapPaint)
                 }
                 cachedDrawn++
