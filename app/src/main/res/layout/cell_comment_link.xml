@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 评论链接弹窗的链接行（issue#183）：一行一个视频标题，触摸点击直接播放；
+     TV 上可聚焦（遥控上下选、OK 播放），焦点态走通用左条样式 -->
+<androidx.appcompat.widget.AppCompatTextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/text_link"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="@dimen/px12"
+    android:background="@drawable/bg_comment_link_row"
+    android:clickable="true"
+    android:ellipsize="end"
+    android:focusable="true"
+    android:maxLines="2"
+    android:paddingStart="@dimen/px24"
+    android:paddingTop="@dimen/px16"
+    android:paddingEnd="@dimen/px24"
+    android:paddingBottom="@dimen/px16"
+    android:textColor="@color/biliBlue"
+    android:textSize="@dimen/px26" />

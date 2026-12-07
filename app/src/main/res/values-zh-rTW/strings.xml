@@ -559,6 +559,10 @@
     <string name="ipv4_only">僅使用IPv4</string>
     <string name="cdn_health_routing">CDN智慧選線</string>
     <string name="douyin_mode">抖音模式（遙控上下切換影片）</string>
+    <string name="comment_unlike_action">取消按讚</string>
+    <string name="comment_liked_toast">已按讚</string>
+    <string name="comment_unliked_toast">已取消按讚</string>
+    <string name="comment_link_dialog_title">評論</string>
     <string name="comment_splitscreen_title">評論面板分割顯示</string>
     <string name="video_info">影片資訊</string>
     <string name="video_order">影片排序</string>

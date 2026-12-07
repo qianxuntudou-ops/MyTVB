@@ -32,6 +32,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import com.mytvb.core.ui.base.AppToast
+import com.mytvb.network.api.BiliApi
 
 /**
  * 视频评论面板：贴屏幕右侧的竖版弹窗（对齐合集选集弹窗形态）。
@@ -160,6 +161,8 @@ internal class CommentPanelDialog(
             onLongClick = { item -> onRootCommentLongClick(item) },
             onItemFocused = { maybeLoadMoreCommentsFromLayout() },
             onTopEdge = { focusSelectedSortChip() },
+            onVideoLinkClick = { item -> showVideoLinkConfirm(item) },
+            onLikeClick = { item -> toggleLike(item) },
         )
         binding.recyclerComments.adapter = commentsAdapter
         binding.recyclerComments.layoutManager = LinearLayoutManager(activity)
@@ -182,6 +185,8 @@ internal class CommentPanelDialog(
             onItemFocused = { maybeLoadMoreThreadFromLayout() },
             // 主评论按"上"把焦点交给关闭按钮（对齐根列表第一项按上回排序 tab 的惯例）
             onTopEdge = { binding.buttonClose.requestFocus() },
+            onVideoLinkClick = { item -> showVideoLinkConfirm(item) },
+            onLikeClick = { item -> toggleLike(item) },
         )
         binding.recyclerCommentThread.adapter = threadAdapter
         binding.recyclerCommentThread.layoutManager = LinearLayoutManager(activity)
@@ -408,14 +413,117 @@ internal class CommentPanelDialog(
         openItemPictures(item, startIndex = 0)
     }
 
+    /** 菜单键点赞的进行中条目（rpid），防连按重复发请求。 */
+    private val likeInFlight = mutableSetOf<Long>()
+
     /**
-     * 菜单键打开评论用户主页：暂时下线（用户反馈先屏蔽），按菜单键不响应、原样分发。
-     * 恢复时把下面的菜单键分支加回 [dispatchKeyEvent] 即可，取焦点条目的逻辑
-     * 保留在 [focusedCommentItem]。
+     * 菜单键=聚焦条目点赞/取消赞（issue#179 验收反馈）。
+     * 原分支为「打开评论用户主页」，已按用户反馈下线，取焦点条目的逻辑保留在 [focusedCommentItem]。
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_MENU) {
+            val item = focusedCommentItem()
+            // 带视频链接的评论（issue#183）：菜单键与触摸一致，都弹链接列表弹窗
+            if (!item?.videoLinks.isNullOrEmpty()) {
+                showVideoLinkConfirm(item)
+                return true
+            }
+            toggleLikeOnFocused()
+            return true
+        }
         return super.dispatchKeyEvent(event)
     }
+
+    /** 触摸点击链接文字（issue#183）：确认弹窗 → 播放页；遥控菜单键直接跳转不经此弹窗。 */
+    private fun showVideoLinkConfirm(item: VideoCommentItem) {
+        // 弹窗的点赞文案/动作都取当前最新态，保证与列表里的点赞显示一致
+        val adapter = if (isThreadVisible()) threadAdapter else commentsAdapter
+        val latest = adapter.itemByRpid(item.rpid) ?: item
+        CommentVideoLinkDialog(
+            context = activity,
+            links = latest.videoLinks,
+            liked = latest.myLiked,
+            onPlay = { link -> playCommentLink(link) },
+            onToggleLike = { toggleLike(latest) },
+        ).show()
+    }
+
+    /**
+     * 跳转播放评论内链接（issue#183）：必须先关面板——面板是 Dialog 不随 Activity 切换消失，
+     * PlayerActivity 是 singleTop 复用，不关会把新视频盖在面板下（实测「卡死」）；
+     * dismiss 走 onDismissed → exitCommentSplitscreen + 焦点恢复后再启动。
+     */
+    private fun playCommentLink(link: String) {
+        dismiss()
+        if (link.startsWith("BV")) {
+            com.mytvb.ui.activity.PlayerActivity.start(activity, bvid = link)
+        } else {
+            val aid = link.removePrefix("av").toLongOrNull() ?: return
+            com.mytvb.ui.activity.PlayerActivity.start(activity, aid = aid)
+        }
+    }
+
+    /** 菜单键打开评论内视频链接（issue#183）：取该评论第一个链接。 */
+    private fun openLinkedVideo(item: VideoCommentItem) {
+        val link = item.videoLinks.firstOrNull()?.id ?: return
+        playCommentLink(link)
+    }
+
+    private fun toggleLikeOnFocused() {
+        val item = focusedCommentItem() ?: return
+        toggleLike(item)
+    }
+
+    /** 点赞/取消（菜单键与点赞按钮共用，issue#183）：成功后回写当前列表态。 */
+    private fun toggleLike(snapshot: VideoCommentItem) {
+        if (snapshot.threadSectionTitle != null) return
+        // 用当前列表里的最新态算目标动作：菜单键/弹窗拿到的 item 可能是旧 bind 快照，
+        // 直接用会把「取消点赞」算成「点赞」（issue#183 验收反馈：状态对不上）
+        val adapterCurrent = if (isThreadVisible()) threadAdapter else commentsAdapter
+        val item = adapterCurrent.itemByRpid(snapshot.rpid) ?: snapshot
+        if (!likeInFlight.add(item.rpid)) return
+        val target = !item.myLiked
+        scope.launch {
+            val activity: AppCompatActivity? = activity
+            try {
+                val ok = BiliApi.commentLike(
+                    type = item.type,
+                    oid = item.oid,
+                    rpid = item.rpid,
+                    like = target,
+                )
+                if (!ok) {
+                    if (activity != null) {
+                        AppToast.show(activity, activity.getString(R.string.toast_need_login))
+                    }
+                    return@launch
+                }
+                // 回写当前可见列表；根评论在根列表/楼中楼各有一份副本，两处都更新
+                val adapter = if (isThreadVisible()) threadAdapter else commentsAdapter
+                adapter.updateLikeState(item.rpid, target)
+                if (item.isThreadRoot) {
+                    (if (isThreadVisible()) commentsAdapter else threadAdapter)
+                        .updateLikeState(item.rpid, target)
+                }
+                // 操作结果提示（issue#183 验收反馈）：走 AppToast 跨窗口浮层——
+                // 面板是右侧 Dialog，挂 decorView 会相对面板居中偏右，系统子窗口按屏幕居中
+                AppToast.showOnWindow(
+                    binding.root,
+                    activity ?: return@launch,
+                    if (target) R.string.comment_liked_toast else R.string.comment_unliked_toast,
+                )
+            } catch (t: Throwable) {
+                if (t is CancellationException) return@launch
+                AppLog.w(TAG, "commentLike rpid=${item.rpid} fail", t)
+                if (activity != null) {
+                    AppToast.show(activity, activity.getString(R.string.toast_dislike_video_failed))
+                }
+            } finally {
+                likeInFlight.remove(item.rpid)
+            }
+        }
+    }
+
 
     private fun focusedCommentItem(): VideoCommentItem? {
         val recycler = if (isThreadVisible()) binding.recyclerCommentThread else binding.recyclerComments

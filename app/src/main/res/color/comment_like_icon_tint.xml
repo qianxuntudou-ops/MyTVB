@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 评论点赞图标色（issue#183）：按下瞬间变品牌粉给出即时反馈，松开回次要文字色；
+     已赞态由代码 setColorFilter 覆盖为粉色常量（优先于 tint） -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true" android:color="@color/biliPink" />
+    <item android:color="?android:attr/textColorSecondary" />
+</selector>

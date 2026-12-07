@@ -46,6 +46,10 @@ internal class VideoCommentsAdapter(
     private val onLongClick: (VideoCommentItem) -> Boolean = { false },
     private val onItemFocused: () -> Unit = {},
     private val onTopEdge: () -> Unit = {},
+    // 触摸点击评论内视频链接（issue#183）→ 面板弹确认弹窗
+    private val onVideoLinkClick: (VideoCommentItem) -> Unit = {},
+    // 触摸点击点赞按钮（图标/数字）→ 点赞/取消（issue#183 验收反馈）
+    private val onLikeClick: (VideoCommentItem) -> Unit = {},
     // true=楼中楼面板：主评论正文恒展开、不出"展开/收起"（点进详情就是要看全文）
     private val expandMessageFully: Boolean = false,
     // 第一项判定（按"上"回排序 tab 的触发条件）：面板=列表第 0 项；
@@ -73,6 +77,9 @@ internal class VideoCommentsAdapter(
     /** 按位置取条目（评论面板菜单键读焦点条目的 mid 弹用户卡用）。 */
     fun itemAt(position: Int): VideoCommentItem? = items.getOrNull(position)
 
+    /** 按 rpid 取当前数据：点赞/弹窗即读取最新态（原地刷新后 bind 快照已过期）。 */
+    fun itemByRpid(rpid: Long): VideoCommentItem? = items.firstOrNull { it.rpid == rpid }
+
     fun setItems(list: List<VideoCommentItem>) {
         items.clear()
         items.addAll(list)
@@ -95,6 +102,35 @@ internal class VideoCommentsAdapter(
         if (current.pictures == pictures) return
         items[idx] = current.copy(pictures = pictures)
         notifyItemChanged(idx)
+    }
+
+    /** 菜单键点赞/取消后回写本地状态：likeCount±1 + 已赞标记翻转（issue#179 验收反馈）。 */
+    fun updateLikeState(rpid: Long, liked: Boolean) {
+        val idx = items.indexOfFirst { it.rpid == rpid }
+        if (idx !in items.indices) return
+        val current = items[idx]
+        if (current.myLiked == liked) return
+        val updated = current.copy(
+            myLiked = liked,
+            likeCount = (current.likeCount + if (liked) 1L else -1L).coerceAtLeast(0L),
+        )
+        items[idx] = updated
+        // 只原地刷新该条可见 holder 的点赞行，不打 notifyItemChanged：重绑会 detach/attach
+        // 整条 item，肉眼表现为点赞图标闪一下消失（issue#183 验收反馈）；未可见项由复用时的 bind 兜底
+        val holder = attachedList?.findViewHolderForAdapterPosition(idx) as? Vh ?: return
+        holder.bindLikeState(updated)
+    }
+
+    private var attachedList: RecyclerView? = null
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        attachedList = recyclerView
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        super.onDetachedFromRecyclerView(recyclerView)
+        if (attachedList === recyclerView) attachedList = null
     }
 
     override fun getItemCount(): Int = items.size
@@ -121,7 +157,7 @@ internal class VideoCommentsAdapter(
             parent,
             false
         )
-        return Vh(binding, onTopEdge, isTopEdgeItem, isBottomEdgeItem)
+        return Vh(binding, onTopEdge, { items.getOrNull(it) }, isTopEdgeItem, isBottomEdgeItem)
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
@@ -150,6 +186,8 @@ internal class VideoCommentsAdapter(
             onPictureClick = onPictureClick,
             onLongClick = onLongClick,
             onItemFocused = onItemFocused,
+            onVideoLinkClick = onVideoLinkClick,
+            onLikeClick = onLikeClick,
         )
     }
 
@@ -184,6 +222,8 @@ internal class VideoCommentsAdapter(
     class Vh(
         private val binding: ItemCommentBinding,
         private val onTopEdge: () -> Unit,
+        /** 按 adapter 位置取当前数据（点赞监听不能捕获 bind 时的 item：原地刷新后它就过期了）。 */
+        private val itemAtPosition: (Int) -> VideoCommentItem? = { null },
         private val isTopEdgeItem: (RecyclerView.ViewHolder) -> Boolean = { it.bindingAdapterPosition == 0 },
         private val isBottomEdgeItem: (RecyclerView.ViewHolder) -> Boolean = { holder ->
             val count = holder.bindingAdapter?.itemCount ?: -1
@@ -225,6 +265,30 @@ internal class VideoCommentsAdapter(
             }
         }
 
+        /** 点赞行渲染（bind 与点赞原地刷新共用）：常显图标，已赞时图标数字染品牌粉。 */
+        fun bindLikeState(item: VideoCommentItem) {
+            val ctx = itemView.context
+            binding.ivLike.visibility = View.VISIBLE
+            binding.tvLike.text = if (item.likeCount > 0L) NumberUtils.formatCount(ctx, item.likeCount) else ""
+            binding.tvLike.visibility = if (item.likeCount > 0L) View.VISIBLE else View.GONE
+            if (item.myLiked) {
+                val likedColor = ContextCompat.getColor(ctx, R.color.biliPink)
+                binding.ivLike.setColorFilter(likedColor)
+                binding.tvLike.setTextColor(likedColor)
+            } else {
+                // 复用残留：清掉上一条已赞的粉 tint，回布局默认色（color selector：按下变粉、常态主文字色）
+                binding.ivLike.clearColorFilter()
+                val normalColors = ContextCompat.getColorStateList(ctx, R.color.comment_like_text_color)
+                if (normalColors != null) {
+                    binding.tvLike.setTextColor(normalColors)
+                } else {
+                    binding.tvLike.setTextColor(
+                        resolveThemedTextColor(ctx, android.R.attr.textColorPrimary, 0xFFEEEEEE.toInt())
+                    )
+                }
+            }
+        }
+
         fun bind(
             item: VideoCommentItem,
             isExpanded: Boolean,
@@ -235,6 +299,8 @@ internal class VideoCommentsAdapter(
             onPictureClick: (VideoCommentItem, Int) -> Unit,
             onLongClick: (VideoCommentItem) -> Boolean,
             onItemFocused: () -> Unit,
+            onVideoLinkClick: (VideoCommentItem) -> Unit = {},
+            onLikeClick: (VideoCommentItem) -> Unit = {},
         ) {
             boundRpid = item.rpid
             rootClickFromTouch = false
@@ -248,13 +314,35 @@ internal class VideoCommentsAdapter(
             val timeText = TimeUtils.formatRelativeTime(ctx, item.ctimeSec)
             binding.tvTime.text =
                 item.ipLocation?.let { "$timeText $it" } ?: timeText
-            val hasLikes = item.likeCount > 0L
-            binding.ivLike.visibility = if (hasLikes) View.VISIBLE else View.GONE
-            binding.tvLike.text = if (hasLikes) NumberUtils.formatCount(ctx, item.likeCount) else ""
-            binding.tvLike.visibility = if (hasLikes) View.VISIBLE else View.GONE
+            // 点赞行常显（issue#183 验收反馈：0 赞评论也要能点）：图标恒显、数字为 0 时留空
+            bindLikeState(item)
+            binding.viewLike.setOnClickListener {
+                val pos = bindingAdapterPosition
+                val latest = if (pos != RecyclerView.NO_POSITION) itemAtPosition(pos) else null
+                latest?.let(onLikeClick)
+            }
             binding.tvMessage.maxLines = if (isExpanded) Int.MAX_VALUE else 6
             val blankFallback = if (item.pictures.isNotEmpty() || item.noteCvid > 0L) "" else "-"
-            CommentEmoteSpannable.setText(binding.tvMessage, item.message, item.emotes, blankFallback = blankFallback)
+            // 正文里的视频链接 url 换成中文标题显示（issue#183，对齐官方渲染），再走向表情渲染
+            val displayMessage = commentMessageWithLinkTitles(item.message, item.videoLinks)
+            CommentEmoteSpannable.setText(binding.tvMessage, displayMessage, item.emotes, blankFallback = blankFallback)
+            // 带视频链接的评论（issue#183）：整条正文染链接蓝（官方同款展示），触摸点击弹确认弹窗；
+            // 遥控无指针，蓝字同时告知此条可按菜单键直接跳转
+            if (item.videoLinks.isNotEmpty()) {
+                binding.tvMessage.setTextColor(ContextCompat.getColor(ctx, R.color.biliBlue))
+                binding.tvMessage.setOnClickListener {
+                    val pos = bindingAdapterPosition
+                    val latest = if (pos != RecyclerView.NO_POSITION) itemAtPosition(pos) else null
+                    (latest ?: item).let(onVideoLinkClick)
+                }
+            } else {
+                // 复用还原：上一条已赞/链接态的染色清回默认
+                binding.tvMessage.setTextColor(
+                    resolveThemedTextColor(ctx, android.R.attr.textColorPrimary, 0xFFEEEEEE.toInt())
+                )
+                binding.tvMessage.setOnClickListener(null)
+                binding.tvMessage.isClickable = false
+            }
             // 置顶（官方：粉描边胶囊，正文行首）、笔记（note_cvid>0：灰底标签）
             if (item.isTop) {
                 CommentNoteTag.prependTop(binding.tvMessage)

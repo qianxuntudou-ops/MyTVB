@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 评论链接弹窗的链接行样式（issue#183）：常态=主题按钮底色圆角块（与取消钮同族），
+     焦点=通用左条雾底、按压=深一档，保证遥控焦点可见 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:exitFadeDuration="@android:integer/config_shortAnimTime">
+    <item android:state_focused="true" android:drawable="@drawable/focus_fill_edge" />
+    <item android:state_pressed="true" android:drawable="@drawable/press_fill_edge" />
+    <item>
+        <shape>
+            <solid android:color="?attr/buttonBackgroundColor" />
+            <corners android:radius="@dimen/px15" />
+        </shape>
+    </item>
+</selector>

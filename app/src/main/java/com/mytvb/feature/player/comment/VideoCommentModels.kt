@@ -97,6 +97,10 @@ internal fun parseVideoCommentReplyItem(
         is Number -> upActionLike.toInt() == 1
         else -> false
     }
+    // 评论内全部视频链接（issue#183）：官方形态=content.jump_url 富文本——key 为跳转 url（含 BV/av），
+    // value.title(+prefix/suffix) 为官方显示的中文视频标题（前端把正文里这段 url 渲染成标题文字）。
+    // 兜底/补漏扫描 message 里的裸 BV/av 号文本（手打形态，无标题）；一条评论可含多个链接，去重保序
+    val videoLinks = parseVideoCommentLinks(obj.optJSONObject("content"), message)
 
     return VideoCommentItem(
         key = rpid.toString(),
@@ -124,6 +128,8 @@ internal fun parseVideoCommentReplyItem(
         avatarPendantUrl = pendantUrl,
         fanMedal = fansMedal,
         isUpLiked = isUpLiked,
+        myLiked = obj.optInt("action", 0) == 1,
+        videoLinks = videoLinks,
     )
 }
 
@@ -234,6 +240,10 @@ internal data class VideoCommentItem(
     val fanMedal: VideoCommentFanMedal? = null,
     val isUpLiked: Boolean = false,
     val isTop: Boolean = false,
+    /** 我已赞（reply.action=1，菜单键点赞/取消的现态依据） */
+    val myLiked: Boolean = false,
+    /** 评论内全部视频链接（issue#183）：去重保序；菜单键跳第一个 */
+    val videoLinks: List<VideoCommentLink> = emptyList(),
     /** 非空时该项渲染为楼中楼小节行（"相关回复共N条"），不参与点击/焦点。 */
     val threadSectionTitle: String? = null,
 )
@@ -248,7 +258,9 @@ private fun parseVideoCommentReplyPreviewList(arr: JSONArray, upMid: Long, limit
         val member = obj.optJSONObject("member") ?: JSONObject()
         val uname = member.optString("uname", "").trim()
         val content = obj.optJSONObject("content") ?: JSONObject()
-        val message = content.optString("message", "").trim()
+        val rawMessage = content.optString("message", "").trim()
+        // 预览行里的视频链接也显示中文标题（issue#183 验收反馈：楼中楼预览原样显示 url）
+        val message = commentMessageWithLinkTitles(rawMessage, parseVideoCommentLinks(content, rawMessage))
         val emotes = parseVideoCommentEmoteMap(content.optJSONObject("emote"))
         if (uname.isBlank() && message.isBlank()) continue
         val like = obj.optLong("like", 0L).coerceAtLeast(0L)
@@ -334,3 +346,57 @@ private fun parseVideoCommentSeniorMember(value: Any?): Boolean =
 
 /** Lv.N 标签背景配色（0-6 级，B 站惯例）。 */
 private val VIDEO_COMMENT_LEVEL_RANGE = 0..6
+
+/** 评论内视频链接（issue#183）。id=BV 号原样或 "av<数字>"；title=jump_url 带的中文视频标题（裸号评论为空）；
+ *  rawUrl=jump_url 原始 url（正文文本替换用）。 */
+internal data class VideoCommentLink(
+    val id: String,
+    val title: String? = null,
+    val rawUrl: String? = null,
+)
+
+/** 解析一条评论内容的全部视频链接（issue#183）：jump_url 带 title 优先，裸 BV/av 文本兜底。 */
+internal fun parseVideoCommentLinks(content: JSONObject?, message: String): List<VideoCommentLink> = buildList {
+    val jump = content?.optJSONObject("jump_url")
+    if (jump != null && jump.length() > 0) {
+        for (key in jump.keys()) {
+            val value = jump.optJSONObject(key)
+            val title = listOf(
+                value?.optString("prefix", "").orEmpty(),
+                value?.optString("title", "").orEmpty(),
+                value?.optString("suffix", "").orEmpty(),
+            ).joinToString("").trim().ifBlank { null }
+            val id = BVID_PATTERN.find(key)?.value
+                ?: AV_NUM_PATTERN.find(key)?.groupValues?.get(1)?.let { "av$it" }
+                ?: continue
+            add(VideoCommentLink(id = id, title = title, rawUrl = key))
+        }
+    }
+    BVID_PATTERN.findAll(message).forEach { add(VideoCommentLink(it.value, null, null)) }
+    AV_NUM_PATTERN.findAll(message).forEach {
+        add(VideoCommentLink("av${it.groupValues[1]}", null, null))
+    }
+}.distinctBy { it.id }
+
+/**
+ * 正文链接文本替换为中文标题（issue#183，对齐官方渲染）：官方把 message 里的 url 显示成
+ * jump_url.title。先按 rawUrl 精确替换，再按 id 兜底替换含该 id 的 url/裸号片段；
+ * 无标题的链接保持原文。
+ */
+internal fun commentMessageWithLinkTitles(message: String, links: List<VideoCommentLink>): String {
+    if (message.isEmpty() || links.isEmpty()) return message
+    var out = message
+    for (link in links) {
+        val title = link.title?.takeIf { it.isNotBlank() } ?: continue
+        val raw = link.rawUrl?.takeIf { it.isNotBlank() }
+        if (raw != null) out = out.replace(raw, title)
+        // 兜底：同 id 的其它 url 形态（b23.tv/官网链接/裸号）
+        val pattern = Regex("""https?://[!-~]*${Regex.escape(link.id)}[!-~]*|${Regex.escape(link.id)}""")
+        out = pattern.replace(out) { title }
+    }
+    return out
+}
+
+/** 评论内视频链接识别（issue#183）：BV 号=BV+9~10 位字母数字（新旧两种长度并存，官方链接评论 url/裸文本均匹配）；av 号取 2~12 位数字。 */
+private val BVID_PATTERN = Regex("BV[0-9A-Za-z]{9,10}")
+private val AV_NUM_PATTERN = Regex("""(?<!\w)av(\d{2,12})""", RegexOption.IGNORE_CASE)

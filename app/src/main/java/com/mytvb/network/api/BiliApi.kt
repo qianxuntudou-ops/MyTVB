@@ -419,6 +419,29 @@ object BiliApi {
         return json.optJSONObject("data") ?: JSONObject()
     }
 
+    /**
+     * 评论点赞/取消赞（x/v2/reply/action，POST 表单，Cookie 认证）。
+     * like=true action=1 点赞、false action=0 取消；点赞会同时清除点踩（官方行为）。
+     * 未登录（取不到 csrf）返回 false，由调用方提示；接口报错走 checkResponse 抛出。
+     */
+    suspend fun commentLike(type: Int, oid: Long, rpid: Long, like: Boolean): Boolean {
+        val csrf = NetworkManager.getCsrfToken()
+        if (csrf.isBlank()) return false
+        val json = BiliClient.postFormJson(
+            url = BiliClient.buildUrl(path = "x/v2/reply/action", params = emptyMap()),
+            form = mapOf(
+                "type" to type.coerceAtLeast(1).toString(),
+                "oid" to oid.coerceAtLeast(1).toString(),
+                "rpid" to rpid.coerceAtLeast(1).toString(),
+                "action" to if (like) "1" else "0",
+                "csrf" to csrf,
+            ),
+            extraHeaders = mapOf("Referer" to "https://www.bilibili.com/")
+        )
+        BiliClient.checkResponse(json, "commentLike")
+        return true
+    }
+
     suspend fun liveHomeList(): LiveListWrapper {
         val t0 = SystemClock.elapsedRealtime()
         val url = BiliClient.buildUrl(

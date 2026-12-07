@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 评论点赞按钮按压/焦点底（issue#183 验收反馈）：点击瞬间淡雾底 + px15 圆角，
+     松开回透明；配合布局 stateListAnimator(scale_focus_press) 的 1.04 缩放给出明确反馈。
+     不能复用 press_fill_edge——那是带左缘主题色条的列表行样式，点赞按钮是内联小控件 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:exitFadeDuration="@android:integer/config_shortAnimTime">
+    <item android:state_pressed="true">
+        <shape>
+            <solid android:color="?attr/focusFillPressedColor" />
+            <corners android:radius="@dimen/px15" />
+        </shape>
+    </item>
+    <item android:state_focused="true">
+        <shape>
+            <solid android:color="?attr/focusFillColor" />
+            <corners android:radius="@dimen/px15" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <solid android:color="@android:color/transparent" />
+            <corners android:radius="@dimen/px15" />
+        </shape>
+    </item>
+</selector>

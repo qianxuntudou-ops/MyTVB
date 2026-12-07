@@ -11,9 +11,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.graphics.PixelFormat
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import android.view.ViewGroup
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
@@ -413,6 +416,109 @@ object AppToast {
         val design = UiScale.designScale(metrics.widthPixels, metrics.heightPixels)
         val rawPx36 = context.resources.getDimension(R.dimen.px36)
         return rawPx36 / density * design * UiTextScale.scale()
+    }
+
+    private var windowToast: View? = null
+    private var windowToastWm: WindowManager? = null
+
+    /**
+     * 在当前窗口之上显示浮层（跨 Dialog 场景，issue#183）：
+     * 评论面板是右侧 Dialog，浮层挂它的 decorView 会「相对面板窗口」居中而偏右；
+     * 这里用 TYPE_APPLICATION_ATTACHED_DIALOG 系统子窗口挂到面板窗口 token 上，
+     * 位置按屏幕坐标计算（水平居中于屏幕、底部 yOffset），既盖在面板之上也不被裁剪，
+     * 且 NOT_FOCUSABLE/NOT_TOUCHABLE 不抢焦点不挡触摸。样式与 [showOverlay] 完全一致。
+     */
+    fun showOnWindow(anchor: View, context: Context, @StringRes resId: Int) {
+        val text = context.getString(resId)
+        fun run() {
+            dismissWindowToast()
+            val metrics = context.resources.displayMetrics
+            val padH = designPx(context, R.dimen.px24)
+            val padV = designPx(context, R.dimen.px16)
+            val view = TextView(context).apply {
+                setText(text)
+                setTextColor(Color.BLACK)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, appliedTextPx(context))
+                includeFontPadding = false
+                setGravity(Gravity.CENTER)
+                maxLines = MAX_LINES
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(padH, padV, padH, padV)
+                background = GradientDrawable().apply {
+                    cornerRadius = designPx(context, R.dimen.px16).toFloat()
+                    setColor(0xFFF5F6F8.toInt())
+                }
+                alpha = 0f
+                isFocusable = false
+                isFocusableInTouchMode = false
+                isClickable = false
+                maxWidth = metrics.widthPixels - padH * 2 - designPx(context, R.dimen.px48) * 2
+            }
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+            val token = anchor.windowToken
+            if (wm == null || token == null) {
+                // 窗口还没 attach：退回常规浮层链路，保证提示不丢
+                show(context, text)
+                return
+            }
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                this.token = token
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                y = designPx(context, R.dimen.px80)
+            }
+            runCatching {
+                wm.addView(view, params)
+                windowToast = view
+                windowToastWm = wm
+            }.onFailure {
+                AppLog.w(TAG, "showOnWindow addView fail", it)
+                show(context, text)
+                return
+            }
+            view.animate().alpha(1f).setDuration(FADE_IN_MS).start()
+            mainHandler.postDelayed({
+                if (windowToast !== view) return@postDelayed
+                view.animate().alpha(0f).setDuration(FADE_OUT_MS)
+                    .withEndAction { dismissWindowToast() }
+                    .start()
+            }, SHORT_MS)
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) run() else mainHandler.post { run() }
+    }
+
+    private fun dismissWindowToast() {
+        val view = windowToast ?: return
+        windowToast = null
+        val wm = windowToastWm
+        windowToastWm = null
+        (view.parent)?.let { }
+        runCatching { wm?.removeView(view) }
+    }
+
+    /**
+     * 强制走系统 Toast（盖在所有应用窗口之上、位置相对屏幕居中）：
+     * 评论面板是 Dialog，浮层挂其 decorView 后水平居中变成了「相对面板窗口居中」，
+     * 视觉上偏右歪掉（issue#183 验收反馈）；这类跨窗口场景用系统 Toast 天然居中。
+     */
+    fun showSystem(context: Context, @StringRes resId: Int) {
+        val metrics = context.resources.displayMetrics
+        showSystemToast(
+            context = context,
+            text = context.getString(resId),
+            appliedPx = appliedTextPx(context),
+            duration = Toast.LENGTH_SHORT,
+            gravity = DEFAULT_GRAVITY,
+            yOffsetPx = designPx(context, R.dimen.px80),
+            metrics = metrics,
+        )
     }
 
     private fun showSystemToast(

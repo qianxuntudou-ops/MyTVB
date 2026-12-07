@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 评论链接弹窗的「取消」按钮（issue#183）：按钮语义——焦点/按压整体高亮（雾底 + 主题色描边），
+     不用列表条目的「左缘色条」样式；常态=透明底 + 中性描边勾边 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:exitFadeDuration="@android:integer/config_shortAnimTime">
+    <item android:state_focused="true">
+        <shape>
+            <solid android:color="?attr/focusFillColor" />
+            <stroke android:width="@dimen/px3" android:color="?attr/focusEdgeColor" />
+            <corners android:radius="@dimen/px15" />
+        </shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape>
+            <solid android:color="?attr/focusFillPressedColor" />
+            <stroke android:width="@dimen/px3" android:color="?attr/focusEdgeColor" />
+            <corners android:radius="@dimen/px15" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <solid android:color="@android:color/transparent" />
+            <stroke android:width="@dimen/px2" android:color="?attr/buttonStrokeColor" />
+            <corners android:radius="@dimen/px15" />
+        </shape>
+    </item>
+</selector>
