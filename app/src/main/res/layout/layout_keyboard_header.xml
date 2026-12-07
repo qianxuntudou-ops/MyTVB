@@ -18,6 +18,7 @@
         android:layout_marginBottom="0dp"
         android:text="@string/clear"
         android:layout_weight="1"
+        android:nextFocusUp="@+id/edit_text"
         android:layout_marginStart="@dimen/px10"/>
     <androidx.appcompat.widget.AppCompatTextView
         android:textSize="@dimen/px35"
@@ -34,6 +35,7 @@
         android:layout_marginBottom="0dp"
         android:text="@string/delete"
         android:layout_weight="1"
+        android:nextFocusUp="@+id/edit_text"
         android:layout_marginStart="@dimen/px15"
         android:layout_marginEnd="@dimen/px10"/>
 </androidx.appcompat.widget.LinearLayoutCompat>
