@@ -528,7 +528,7 @@ internal class VideoDetailContentAdapter(
             }
             currentTags = tags
             binding.viewFlexLayout.visibility = View.VISIBLE
-            tags.take(6).forEach { tag ->
+            tags.forEach { tag ->
                 val tagView = createTagView(tag.tagName)
                 tagView.setOnClickListener { onTagClick(tag) }
                 binding.viewFlexLayout.addView(tagView)
@@ -536,7 +536,7 @@ internal class VideoDetailContentAdapter(
         }
 
         private fun createTagView(text: String): AppCompatTextView {
-            val textSizePx = context.resources.getDimension(R.dimen.px24)
+            val textSizePx = context.resources.getDimension(R.dimen.px26)
             val ta = context.obtainStyledAttributes(intArrayOf(android.R.attr.textColorPrimary))
             val textColor = ta.getColor(0, 0)
             ta.recycle()
