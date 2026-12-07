@@ -1,14 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 胶囊通用按钮（详情页标签、系列页追更等）：常态 ?attr/buttonBackgroundColor。
+     焦点/按压态在雾底之外补 focusEdgeColor 描边——黑主题雾只有 10% 白，叠在 #444
+     按钮底上与常态肉眼难分（issue#188「标签按钮焦点样式也不对」），描边给出明确边界。 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android" android:exitFadeDuration="@android:integer/config_shortAnimTime">
     <item android:state_pressed="true">
         <shape>
             <solid android:color="?attr/focusFillPressedColor"/>
+            <stroke android:width="@dimen/px3" android:color="?attr/focusEdgeColor"/>
             <corners android:radius="@dimen/px100"/>
         </shape>
     </item>
     <item android:state_focused="true">
         <shape>
             <solid android:color="?attr/focusFillColor"/>
+            <stroke android:width="@dimen/px3" android:color="?attr/focusEdgeColor"/>
             <corners android:radius="@dimen/px100"/>
         </shape>
     </item>

@@ -53,7 +53,6 @@ internal class VideoDetailContentAdapter(
     private val onRelatedVideoClick: (VideoModel) -> Unit,
     private val onStaffMemberClick: (com.mytvb.model.video.detail.Staff) -> Unit = {},
     private val onDescriptionClick: (CharSequence) -> Unit,
-    private val onBackFocus: () -> Boolean,
     private val onFollowClick: () -> Unit,
     private val onTripleAction: () -> Unit,
     private val onTabSelected: (commentTab: Boolean) -> Unit = {},
@@ -136,7 +135,6 @@ internal class VideoDetailContentAdapter(
                 onFavoriteClick,
                 onTagClick,
                 onDescriptionClick,
-                onBackFocus,
                 onFollowClick,
                 onTripleAction,
                 parent.context
@@ -254,7 +252,6 @@ internal class VideoDetailContentAdapter(
         private val onFavoriteClick: () -> Unit,
         private val onTagClick: (Tag) -> Unit,
         private val onDescriptionClick: (CharSequence) -> Unit,
-        private val onBackFocus: () -> Boolean,
         private val onFollowClick: () -> Unit,
         private val onTripleAction: () -> Unit,
         private val context: Context
@@ -305,9 +302,7 @@ internal class VideoDetailContentAdapter(
                 false
             }
             binding.buttonPlay.setOnKeyListener { _, keyCode, event ->
-                if (handleBackFocusKey(keyCode, event)) {
-                    true
-                } else if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || keyCode == android.view.KeyEvent.KEYCODE_ENTER) {
+                if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || keyCode == android.view.KeyEvent.KEYCODE_ENTER) {
                     if (event.action == android.view.KeyEvent.ACTION_DOWN) {
                         animatePlayPress(1.0f)
                     } else if (event.action == android.view.KeyEvent.ACTION_UP) {
@@ -344,9 +339,7 @@ internal class VideoDetailContentAdapter(
                 false
             }
             binding.buttonLike.setOnKeyListener { v, keyCode, event ->
-                if (handleBackFocusKey(keyCode, event)) {
-                    true
-                } else if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || keyCode == android.view.KeyEvent.KEYCODE_ENTER) {
+                if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || keyCode == android.view.KeyEvent.KEYCODE_ENTER) {
                     if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                         // 同一 KeyEvent 会被系统在长按超时(400ms)时经 dispatchKeyLongPress 二次派发，
                         // eventTime 相同即跳过，否则 500ms 计时被重置成 900ms 致长按看似无效
@@ -370,12 +363,6 @@ internal class VideoDetailContentAdapter(
                     true
                 } else false
             }
-            val backFocusKeyListener = View.OnKeyListener { _, keyCode, event ->
-                handleBackFocusKey(keyCode, event)
-            }
-            binding.buttonCoin.setOnKeyListener(backFocusKeyListener)
-            binding.buttonFavorite.setOnKeyListener(backFocusKeyListener)
-
             val scrollListener = View.OnFocusChangeListener { _, hasFocus ->
                 if (hasFocus) {
                     (itemView.parent as? RecyclerView)?.smoothScrollToPosition(0)
@@ -409,11 +396,6 @@ internal class VideoDetailContentAdapter(
         private fun animatePlayPress(scale: Float) {
             binding.viewPlayRing.animate().scaleX(scale).scaleY(scale).setDuration(100).start()
             binding.iconPlayButton.animate().scaleX(scale).scaleY(scale).setDuration(100).start()
-        }
-
-        private fun handleBackFocusKey(keyCode: Int, event: android.view.KeyEvent): Boolean {
-            return VideoDetailHeaderFocusKeys.shouldFocusBack(keyCode, event.action) &&
-                onBackFocus()
         }
 
         fun bind(
@@ -1270,12 +1252,5 @@ internal class VideoDetailContentAdapter(
         fun bind(value: String) {
             text.text = value
         }
-    }
-}
-
-internal object VideoDetailHeaderFocusKeys {
-    fun shouldFocusBack(keyCode: Int, action: Int): Boolean {
-        return keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT &&
-            action == android.view.KeyEvent.ACTION_DOWN
     }
 }

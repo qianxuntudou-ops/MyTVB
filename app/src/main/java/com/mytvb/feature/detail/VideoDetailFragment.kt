@@ -301,12 +301,6 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
             onRelatedVideoClick = { model -> onRelatedVideoClicked(model) },
             onStaffMemberClick = { staff -> showStaffMemberDialog(staff) },
             onDescriptionClick = { desc -> showDescriptionDialog(desc) },
-            onBackFocus = {
-                val before = binding.root.findFocus()
-                val result = binding.buttonBack1.requestFocus()
-                AppLog.d(TAG, "onBackFocus request: before=${describeFocusView(before)} result=$result after=${describeFocusView(binding.root.findFocus())}")
-                result
-            },
             onFollowClick = { toggleFollow() },
             onTripleAction = { tripleAction() },
             onTabSelected = { commentTab -> switchTab(commentTab) },

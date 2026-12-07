@@ -3,18 +3,23 @@
      状态集与 bg_hongguo_episode（选集格）完全同序同色——点击=colorPrimary、
      聚焦=colorControlHighlight、选中=tabBarHighlight（收藏钮用=已收藏）、
      常态=?attr/buttonBackgroundColor 淡灰底。首版"主钮中性灰底/次钮白描边"在深色弹窗上
-     灰底与背景融为一体的只有白线扎眼，用户拍板与选集格完全统一。圆角 px15。 -->
+     灰底与背景融为一体的只有白线扎眼，用户拍板与选集格完全统一。圆角 px15。
+     2026-12-07 issue#188：详情页点赞/投币/收藏聚焦时只剩 10%/6% 雾底，且常态的
+     buttonStrokeColor 描边在 focused/pressed 分支被吞掉，黑主题上肉眼几乎看不出焦点
+     （用户反馈「可以点但看不见焦点」）；焦点/按压态补 focusEdgeColor 主题色描边 px3。 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android"
     android:exitFadeDuration="@android:integer/config_shortAnimTime">
     <item android:state_pressed="true">
         <shape>
             <solid android:color="?attr/focusFillPressedColor"/>
+            <stroke android:width="@dimen/px3" android:color="?attr/focusEdgeColor"/>
             <corners android:radius="@dimen/px15"/>
         </shape>
     </item>
     <item android:state_focused="true">
         <shape>
             <solid android:color="?attr/focusFillColor"/>
+            <stroke android:width="@dimen/px3" android:color="?attr/focusEdgeColor"/>
             <corners android:radius="@dimen/px15"/>
         </shape>
     </item>
