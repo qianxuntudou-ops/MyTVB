@@ -62,7 +62,13 @@ internal class VideoDetailContentAdapter(
     private val onCommentClick: (com.mytvb.feature.player.comment.VideoCommentItem) -> Unit = {},
     private val onCommentLongClick: (com.mytvb.feature.player.comment.VideoCommentItem) -> Boolean = { false },
     private val onCommentPictureClick: (com.mytvb.feature.player.comment.VideoCommentItem, Int) -> Unit = { _, _ -> },
-    private val onCommentItemFocused: () -> Unit = {}
+    private val onCommentItemFocused: () -> Unit = {},
+    /** 评论点赞（图标/数字触摸点击，issue#183）：详情页无 Dialog 顶层分发，回调到 Fragment 走接口。 */
+    private val onCommentLikeClick: (com.mytvb.feature.player.comment.VideoCommentItem) -> Unit = {},
+    /** 评论内视频链接点击 → 弹链接弹窗（issue#183）。 */
+    private val onCommentVideoLinkClick: (com.mytvb.feature.player.comment.VideoCommentItem) -> Unit = {},
+    /** 菜单键（遥控）：无链接评论=点赞切换，有链接=弹链接弹窗。 */
+    private val onCommentMenuKey: (com.mytvb.feature.player.comment.VideoCommentItem) -> Unit = {}
 ) : ListAdapter<VideoDetailContentAdapter.Row, RecyclerView.ViewHolder>(RowItemCallback) {
 
     sealed interface Row {
@@ -187,7 +193,11 @@ internal class VideoDetailContentAdapter(
                     pos != RecyclerView.NO_POSITION && pos == itemCount - 1
                 },
                 onCommentTopEdge = { holder -> focusSelectedSortChip(holder) },
-                onCommentItemFocused = onCommentItemFocused
+                onCommentItemFocused = onCommentItemFocused,
+                onCommentMenuKey = onCommentMenuKey,
+                itemAtPosition = { pos ->
+                    (currentList.getOrNull(pos) as? Row.CommentEntry)?.item
+                }
             )
 
             VIEW_TYPE_COMMENT_HINT -> {
@@ -237,7 +247,9 @@ internal class VideoDetailContentAdapter(
                 },
                 onClick = onCommentClick,
                 onLongClick = onCommentLongClick,
-                onPictureClick = onCommentPictureClick
+                onPictureClick = onCommentPictureClick,
+                onLikeClick = onCommentLikeClick,
+                onVideoLinkClick = onCommentVideoLinkClick
             )
             is Row.CommentHint -> (holder as CommentHintViewHolder).bind(row.text)
         }
@@ -1216,14 +1228,18 @@ internal class VideoDetailContentAdapter(
         isTopEdgeItem: (RecyclerView.ViewHolder) -> Boolean,
         isBottomEdgeItem: (RecyclerView.ViewHolder) -> Boolean,
         onCommentTopEdge: (RecyclerView.ViewHolder) -> Unit,
-        private val onCommentItemFocused: () -> Unit
+        private val onCommentItemFocused: () -> Unit,
+        onCommentMenuKey: (com.mytvb.feature.player.comment.VideoCommentItem) -> Unit,
+        itemAtPosition: (Int) -> com.mytvb.feature.player.comment.VideoCommentItem?
     ) : RecyclerView.ViewHolder(binding.root) {
 
         private val vh = VideoCommentsAdapter.Vh(
             binding,
             onTopEdge = { onCommentTopEdge(this) },
+            itemAtPosition = itemAtPosition,
             isTopEdgeItem = isTopEdgeItem,
-            isBottomEdgeItem = isBottomEdgeItem
+            isBottomEdgeItem = isBottomEdgeItem,
+            onMenuKey = onCommentMenuKey
         )
 
         fun bind(
@@ -1232,7 +1248,9 @@ internal class VideoDetailContentAdapter(
             onToggleExpand: (Long) -> Unit,
             onClick: (com.mytvb.feature.player.comment.VideoCommentItem) -> Unit,
             onLongClick: (com.mytvb.feature.player.comment.VideoCommentItem) -> Boolean,
-            onPictureClick: (com.mytvb.feature.player.comment.VideoCommentItem, Int) -> Unit
+            onPictureClick: (com.mytvb.feature.player.comment.VideoCommentItem, Int) -> Unit,
+            onLikeClick: (com.mytvb.feature.player.comment.VideoCommentItem) -> Unit,
+            onVideoLinkClick: (com.mytvb.feature.player.comment.VideoCommentItem) -> Unit
         ) {
             vh.bind(
                 item = item,
@@ -1243,7 +1261,9 @@ internal class VideoDetailContentAdapter(
                 onTouchClick = {},
                 onPictureClick = onPictureClick,
                 onLongClick = onLongClick,
-                onItemFocused = onCommentItemFocused
+                onItemFocused = onCommentItemFocused,
+                onLikeClick = onLikeClick,
+                onVideoLinkClick = onVideoLinkClick
             )
         }
     }

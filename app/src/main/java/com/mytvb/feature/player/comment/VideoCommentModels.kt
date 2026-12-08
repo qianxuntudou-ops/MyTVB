@@ -194,6 +194,8 @@ internal data class VideoCommentReplyPreview(
     val likeCount: Long = 0L,
     /** UP 主回复（官方预览行用户名后的粉底 UP 徽章） */
     val isUp: Boolean = false,
+    /** 回复内含视频链接（message 已被替换成中文标题）：预览行内容段按官方染链接蓝 */
+    val hasVideoLink: Boolean = false,
 )
 
 internal data class VideoCommentPicture(
@@ -260,7 +262,8 @@ private fun parseVideoCommentReplyPreviewList(arr: JSONArray, upMid: Long, limit
         val content = obj.optJSONObject("content") ?: JSONObject()
         val rawMessage = content.optString("message", "").trim()
         // 预览行里的视频链接也显示中文标题（issue#183 验收反馈：楼中楼预览原样显示 url）
-        val message = commentMessageWithLinkTitles(rawMessage, parseVideoCommentLinks(content, rawMessage))
+        val links = parseVideoCommentLinks(content, rawMessage)
+        val message = commentMessageWithLinkTitles(rawMessage, links)
         val emotes = parseVideoCommentEmoteMap(content.optJSONObject("emote"))
         if (uname.isBlank() && message.isBlank()) continue
         val like = obj.optLong("like", 0L).coerceAtLeast(0L)
@@ -274,6 +277,7 @@ private fun parseVideoCommentReplyPreviewList(arr: JSONArray, upMid: Long, limit
                 emotes = emotes,
                 likeCount = like,
                 isUp = upMid > 0L && mid == upMid,
+                hasVideoLink = links.isNotEmpty(),
             )
         )
     }

@@ -157,7 +157,13 @@ internal class VideoCommentsAdapter(
             parent,
             false
         )
-        return Vh(binding, onTopEdge, { items.getOrNull(it) }, isTopEdgeItem, isBottomEdgeItem)
+        return Vh(
+            binding = binding,
+            onTopEdge = onTopEdge,
+            itemAtPosition = { items.getOrNull(it) },
+            isTopEdgeItem = isTopEdgeItem,
+            isBottomEdgeItem = isBottomEdgeItem,
+        )
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
@@ -224,6 +230,8 @@ internal class VideoCommentsAdapter(
         private val onTopEdge: () -> Unit,
         /** 按 adapter 位置取当前数据（点赞监听不能捕获 bind 时的 item：原地刷新后它就过期了）。 */
         private val itemAtPosition: (Int) -> VideoCommentItem? = { null },
+        /** 菜单键回调：详情页评论列表用它（无 Dialog 顶层分发）；评论面板由 Dialog 自行处理，默认空。 */
+        private val onMenuKey: (VideoCommentItem) -> Unit = {},
         private val isTopEdgeItem: (RecyclerView.ViewHolder) -> Boolean = { it.bindingAdapterPosition == 0 },
         private val isBottomEdgeItem: (RecyclerView.ViewHolder) -> Boolean = { holder ->
             val count = holder.bindingAdapter?.itemCount ?: -1
@@ -231,6 +239,8 @@ internal class VideoCommentsAdapter(
         },
     ) : RecyclerView.ViewHolder(binding.root) {
         private var boundRpid: Long = 0L
+        /** bind 时的 item 快照：外部列表（详情页）未提供位置反查时用它兜底。 */
+        private var boundItem: VideoCommentItem? = null
         private var rootClickFromTouch = false
 
         init {
@@ -260,6 +270,22 @@ internal class VideoCommentsAdapter(
                         }
                     }
                     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true
+                    KeyEvent.KEYCODE_MENU -> {
+                        if (event.action == KeyEvent.ACTION_DOWN) {
+                            val pos = bindingAdapterPosition
+                            val latest =
+                                if (pos != RecyclerView.NO_POSITION) itemAtPosition(pos) else null
+                            val target = latest ?: boundItem
+                            if (target != null) {
+                                onMenuKey(target)
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            true
+                        }
+                    }
                     else -> false
                 }
             }
@@ -303,6 +329,7 @@ internal class VideoCommentsAdapter(
             onLikeClick: (VideoCommentItem) -> Unit = {},
         ) {
             boundRpid = item.rpid
+            boundItem = item
             rootClickFromTouch = false
             val ctx = binding.root.context
             val previewUserColor = ContextCompat.getColor(ctx, R.color.biliBlue)
@@ -319,7 +346,7 @@ internal class VideoCommentsAdapter(
             binding.viewLike.setOnClickListener {
                 val pos = bindingAdapterPosition
                 val latest = if (pos != RecyclerView.NO_POSITION) itemAtPosition(pos) else null
-                latest?.let(onLikeClick)
+                (latest ?: item).let(onLikeClick)
             }
             binding.tvMessage.maxLines = if (isExpanded) Int.MAX_VALUE else 6
             val blankFallback = if (item.pictures.isNotEmpty() || item.noteCvid > 0L) "" else "-"
@@ -608,7 +635,17 @@ internal class VideoCommentsAdapter(
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
                 )
             }
+            val contentStart = messagePart.length + 1
             messagePart.append("：").append(m)
+            // 含视频链接的回复：内容段染链接蓝（issue#183，官方预览行同款，与正文整条蓝一致）
+            if (preview.hasVideoLink) {
+                messagePart.setSpan(
+                    ForegroundColorSpan(ContextCompat.getColor(ctx, R.color.biliBlue)),
+                    contentStart,
+                    messagePart.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
             // likePart = "｜ 👍N"（官方预览行行尾点赞，0 不显示）
             val likePart = buildPreviewLikePart(view, preview.likeCount)
             val ssb = SpannableStringBuilder(messagePart)

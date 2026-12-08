@@ -53,12 +53,14 @@ import com.mytvb.core.ui.base.DialogWindowFit
 import com.mytvb.feature.player.comment.CommentImageViewerDialog
 import com.mytvb.feature.player.comment.CommentNoteImageRepository
 import com.mytvb.feature.player.comment.CommentPanelDialog
+import com.mytvb.feature.player.comment.CommentVideoLinkDialog
 import com.mytvb.feature.player.comment.VideoCommentItem
 import com.mytvb.feature.player.comment.VideoCommentPicture
 import com.mytvb.feature.player.comment.VideoCommentRootPagingState
 import com.mytvb.feature.player.comment.VideoCommentDataSource
 import com.mytvb.feature.player.comment.VIDEO_COMMENT_SORT_HOT
 import com.mytvb.feature.player.comment.VIDEO_COMMENT_SORT_NEW
+import com.mytvb.network.api.BiliApi
 import com.mytvb.network.api.ApiService
 
 class VideoDetailFragment : androidx.fragment.app.Fragment() {
@@ -315,7 +317,10 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
             onCommentClick = { item -> onCommentClicked(item) },
             onCommentLongClick = { item -> onCommentLongClicked(item) },
             onCommentPictureClick = { item, index -> openCommentPictures(item, index) },
-            onCommentItemFocused = { maybeLoadMoreCommentsFromLayout() }
+            onCommentItemFocused = { maybeLoadMoreCommentsFromLayout() },
+            onCommentLikeClick = { item -> toggleCommentLike(item) },
+            onCommentVideoLinkClick = { item -> showCommentLinkDialog(item) },
+            onCommentMenuKey = { item -> onCommentMenuKey(item) }
         )
 
         binding.recyclerView.layoutManager = LinearLayoutManager(requireContext())
@@ -900,6 +905,9 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
     }
 
     /** 数据源：upMid 供评论条 UP 徽标判定。 */
+    /** 评论点赞在途 rpid（防连点重复请求）。 */
+    private val commentLikeInFlight = mutableSetOf<Long>()
+
     private val commentDataSource: VideoCommentDataSource by lazy {
         VideoCommentDataSource(upMidProvider = { videoView?.owner?.mid ?: 0L })
     }
@@ -1012,6 +1020,91 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
         if (item.replyCount <= 0) return false
         openCommentPanelWithThread(item.rpid)
         return true
+    }
+
+    /** 菜单键（issue#183）：有链接→链接弹窗；无链接→点赞/取消切换（对齐播放页面板）。 */
+    private fun onCommentMenuKey(item: VideoCommentItem) {
+        val latest = latestCommentItem(item.rpid) ?: item
+        if (latest.videoLinks.isNotEmpty()) {
+            showCommentLinkDialog(latest)
+        } else {
+            toggleCommentLike(latest)
+        }
+    }
+
+    /** 取列表里的最新评论数据（bind 快照在点赞后过期，issue#183 状态对齐）。 */
+    private fun latestCommentItem(rpid: Long): VideoCommentItem? =
+        contentAdapter.currentList.firstOrNull {
+            it is VideoDetailContentAdapter.Row.CommentEntry && it.item.rpid == rpid
+        }?.let { (it as VideoDetailContentAdapter.Row.CommentEntry).item }
+
+    /** 评论点赞/取消（issue#183）：接口成功后回写列表行，数字与高亮即时跟随。 */
+    private fun toggleCommentLike(snapshot: VideoCommentItem) {
+        if (!commentLikeInFlight.add(snapshot.rpid)) return
+        val latest = latestCommentItem(snapshot.rpid) ?: snapshot
+        val target = !latest.myLiked
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val ok = BiliApi.commentLike(latest.type, latest.oid, latest.rpid, target)
+                if (!ok) {
+                    context?.let { AppToast.show(it, getString(R.string.toast_need_login)) }
+                    return@launch
+                }
+                updateCommentLikeState(latest.rpid, target)
+                context?.let {
+                    AppToast.show(
+                        it,
+                        getString(if (target) R.string.comment_liked_toast else R.string.comment_unliked_toast),
+                    )
+                }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) return@launch
+                context?.let { AppToast.show(it, getString(R.string.toast_dislike_video_failed)) }
+            } finally {
+                commentLikeInFlight.remove(snapshot.rpid)
+            }
+        }
+    }
+
+    private fun updateCommentLikeState(rpid: Long, liked: Boolean) {
+        val list = contentAdapter.currentList
+        val idx = list.indexOfFirst {
+            it is VideoDetailContentAdapter.Row.CommentEntry && it.item.rpid == rpid
+        }
+        if (idx < 0) return
+        val row = list[idx] as VideoDetailContentAdapter.Row.CommentEntry
+        if (row.item.myLiked == liked) return
+        val newList = list.toMutableList()
+        newList[idx] = VideoDetailContentAdapter.Row.CommentEntry(
+            row.item.copy(
+                myLiked = liked,
+                likeCount = (row.item.likeCount + if (liked) 1L else -1L).coerceAtLeast(0L),
+            )
+        )
+        contentAdapter.submitList(newList)
+    }
+
+    /** 评论内视频链接弹窗（issue#183）：列表 + 点赞/取消选项；点链接跳转播放页。 */
+    private fun showCommentLinkDialog(item: VideoCommentItem) {
+        val activity = activity as? androidx.appcompat.app.AppCompatActivity ?: return
+        val latest = latestCommentItem(item.rpid) ?: item
+        CommentVideoLinkDialog(
+            context = activity,
+            links = latest.videoLinks,
+            liked = latest.myLiked,
+            onPlay = { link -> openCommentLink(link) },
+            onToggleLike = { toggleCommentLike(latest) },
+        ).show()
+    }
+
+    private fun openCommentLink(link: String) {
+        val ctx = context ?: return
+        if (link.startsWith("BV")) {
+            com.mytvb.ui.activity.PlayerActivity.start(ctx, bvid = link)
+        } else {
+            val aid = link.removePrefix("av").toLongOrNull() ?: return
+            com.mytvb.ui.activity.PlayerActivity.start(ctx, aid = aid)
+        }
     }
 
     private fun openCommentPictures(item: VideoCommentItem, startIndex: Int) {
