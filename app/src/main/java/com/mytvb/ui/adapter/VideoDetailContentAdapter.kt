@@ -739,9 +739,11 @@ internal class VideoDetailContentAdapter(
             binding.buttonOrder.setOnClickListener {
                 onOrderToggle()
             }
-            // 正/反序按钮按"上"回 Tab 栏（几何搜索会跳过左侧 Tab 直达 Header）
+            // 正/反序按钮按"上"：优先回上一行（分集/创作团队/头部按钮），
+            // 上一行没有可聚焦元素才落 Tab 栏——旧实现直接跳 Tab 栏，而 Tab 栏
+            // 在合集行下方，表现为「按上键焦点反向下跳」（issue#190 后续反馈）
             binding.buttonOrder.setOnKeyListener { _, keyCode, event ->
-                handleLaneUpExit(itemView, keyCode, event, handledByStrategy = false)
+                handleOrderUpExit(itemView, binding.buttonOrder, keyCode, event)
             }
             videoAdapter.setOnItemClickListener { v, item ->
                 onEpisodeClick(v, item)
@@ -970,6 +972,72 @@ internal class VideoDetailContentAdapter(
             val mainRecyclerView = laneItemView.parent as? RecyclerView ?: return false
             val tab = mainRecyclerView.findViewById<View>(R.id.tab_content) ?: return false
             return tab.requestFocus()
+        }
+
+        /** 合集标题行的正/反序按钮按"上"：先逐行向上找可聚焦元素，找不到才落 Tab 栏。 */
+        internal fun handleOrderUpExit(
+            laneItemView: View,
+            orderButton: View,
+            keyCode: Int,
+            event: android.view.KeyEvent
+        ): Boolean {
+            if (keyCode != android.view.KeyEvent.KEYCODE_DPAD_UP ||
+                event.action != android.view.KeyEvent.ACTION_DOWN
+            ) {
+                return false
+            }
+            if (focusRowAbove(laneItemView, orderButton)) return true
+            return handleLaneUpExit(laneItemView, keyCode, event, handledByStrategy = false)
+        }
+
+        /**
+         * 从 [laneItemView] 所在行往上逐行找可聚焦元素，取与 [anchor] 横向最近的一个并聚焦。
+         * 只收锚点上方（底边不高于锚点顶边）的候选，避免落到同一行内的控件。
+         */
+        private fun focusRowAbove(laneItemView: View, anchor: View): Boolean {
+            val recyclerView = laneItemView.parent as? RecyclerView ?: return false
+            val rowPosition = recyclerView.getChildAdapterPosition(laneItemView)
+            if (rowPosition == RecyclerView.NO_POSITION || rowPosition <= 0) return false
+            val anchorBounds = boundsOnScreen(anchor)
+            for (position in rowPosition - 1 downTo 0) {
+                val rowView = recyclerView.findViewHolderForAdapterPosition(position)?.itemView
+                    ?: continue
+                val candidates = ArrayList<View>()
+                collectFocusableLeaves(rowView, candidates)
+                val target = candidates.mapNotNull { candidate ->
+                    val bounds = boundsOnScreen(candidate)
+                    if (bounds.bottom > anchorBounds.top) {
+                        null
+                    } else {
+                        candidate to kotlin.math.abs(bounds.centerX() - anchorBounds.centerX())
+                    }
+                }.minByOrNull { it.second }?.first ?: continue
+                if (target.requestFocus()) return true
+            }
+            return false
+        }
+
+        private fun boundsOnScreen(view: View): android.graphics.Rect {
+            val location = IntArray(2)
+            view.getLocationOnScreen(location)
+            return android.graphics.Rect(
+                location[0],
+                location[1],
+                location[0] + view.width,
+                location[1] + view.height
+            )
+        }
+
+        private fun collectFocusableLeaves(view: View, out: MutableList<View>) {
+            if (view.visibility != View.VISIBLE) return
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) {
+                    collectFocusableLeaves(view.getChildAt(index), out)
+                }
+            }
+            if (view.isFocusable && view.isShown && view.width > 0 && view.height > 0) {
+                out.add(view)
+            }
         }
 
         private const val VIEW_TYPE_HEADER = 0
