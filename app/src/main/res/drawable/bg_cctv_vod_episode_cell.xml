@@ -1,9 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 央视影视详情选集格子：默认半透明暗底色块（整片描边太吵），聚焦/按压紫色实底 -->
+<!-- 央视影视详情选集格子：聚焦/按压与红果详情选集格（bg_hongguo_episode）完全同款——
+     雾底 focusFillColor + focusEdgeColor 主题色描边 px3（官方同款描边胶囊，
+     2026-12-08 用户拍板两页统一）；选中=fourthBackgroundColor（=DialogTheme 的
+     tabBarHighlight 同值）、常态=buttonBackgroundColor。 -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android"
     android:exitFadeDuration="@android:integer/config_shortAnimTime">
-<item android:state_pressed="true" android:drawable="@drawable/press_fill_edge" />
-<item android:state_focused="true" android:drawable="@drawable/focus_fill_edge" />
+    <item android:state_pressed="true">
+        <shape>
+            <solid android:color="?attr/focusFillPressedColor"/>
+            <stroke android:width="@dimen/px3" android:color="?attr/focusEdgeColor"/>
+            <corners android:radius="@dimen/px15"/>
+        </shape>
+    </item>
+    <item android:state_focused="true">
+        <shape>
+            <solid android:color="?attr/focusFillColor"/>
+            <stroke android:width="@dimen/px3" android:color="?attr/focusEdgeColor"/>
+            <corners android:radius="@dimen/px15"/>
+        </shape>
+    </item>
     <item android:state_selected="true">
         <shape>
             <solid android:color="?attr/fourthBackgroundColor" />
@@ -13,6 +28,8 @@
     <item>
         <shape>
             <solid android:color="?attr/buttonBackgroundColor" />
+            <!-- 常态描边与红果选集格同款（px2 buttonStrokeColor 中性灰，黑白两主题都可见） -->
+            <stroke android:width="@dimen/px2" android:color="?attr/buttonStrokeColor"/>
             <corners android:radius="@dimen/px15" />
         </shape>
     </item>

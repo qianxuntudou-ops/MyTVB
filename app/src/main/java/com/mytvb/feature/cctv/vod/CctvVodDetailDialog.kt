@@ -5,8 +5,6 @@ import android.view.LayoutInflater
 import com.mytvb.core.ui.video.resolveThemedTextColor
 
 import android.content.Context
-import android.content.res.ColorStateList
-import android.graphics.Typeface
 import android.os.Bundle
 import android.text.SpannableString
 import android.text.Spanned
@@ -283,18 +281,21 @@ class CctvVodDetailDialog(
         ): Triple<FrameLayout, AppCompatTextView, AppCompatTextView> {
             val context = parent.context
             // 密度守卫：格子尺寸在弹窗 show 之后的选集数据回调里才创建，若期间
-            // 发生系统密度重置（弹窗引发的系统栏/窗口变化），这里取的 px80 格高、
-            // px30 字号会按系统原始密度放大数倍（实测 2848x1312 手机格子高 3 倍）
+            // 发生系统密度重置（弹窗引发的系统栏/窗口变化），这里取的 px68 格高、
+            // px26 字号会按系统原始密度放大数倍（实测 2848x1312 手机格子高 3 倍）
             UiScale.ensureApplied(context.resources)
             val margin = context.resources.getDimensionPixelSize(R.dimen.px5)
             val episodeText = AppCompatTextView(context).apply {
                 gravity = Gravity.CENTER
-                setTypeface(typeface, Typeface.BOLD)
+                // 字号/字重/文字色全部对齐红果选集格（cell_hongguo_episode，2026-12-08 用户
+                // 拍板两页统一）：常规字重 px26，CSL 同款 hongguo_neutral_btn_text
                 setTextSize(
                     TypedValue.COMPLEX_UNIT_PX,
-                    context.resources.getDimension(R.dimen.px30)
+                    context.resources.getDimension(R.dimen.px26)
                 )
-                setTextColor(episodeTextColors(context))
+                setTextColor(
+                    ContextCompat.getColorStateList(context, R.color.hongguo_neutral_btn_text)
+                )
                 // 焦点在格子（背景 selector）上，文字色 selector 靠复制父状态拿 focused 态
                 isDuplicateParentStateEnabled = true
                 layoutParams = FrameLayout.LayoutParams(
@@ -330,7 +331,7 @@ class CctvVodDetailDialog(
                 addView(lastWatchedTag)
                 layoutParams = RecyclerView.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
-                    context.resources.getDimensionPixelSize(R.dimen.px80)
+                    context.resources.getDimensionPixelSize(R.dimen.px68)
                 ).apply {
                     marginStart = margin
                     marginEnd = margin
@@ -348,7 +349,8 @@ class CctvVodDetailDialog(
         ) : RecyclerView.ViewHolder(root) {
 
             fun bind(episode: CctvEpisode, position: Int) {
-                episodeText.text = episode.index.toString().padStart(2, '0')
+                // 集号不补零，与红果选集格同款（"1" 而非 "01"）
+                episodeText.text = episode.index.toString()
                 root.contentDescription = episode.title
                 val isLast = episode.index == lastEpisodeIndex
                 lastWatchedTag.visibility = if (isLast) View.VISIBLE else View.GONE
@@ -390,25 +392,4 @@ class CctvVodDetailDialog(
             ).show()
         }
     }
-}
-
-/** 集号文字色：选中=强调色，聚焦=主文字色，其余=次要文字色。 */
-private fun episodeTextColors(context: Context): ColorStateList {
-    val accent = resolveThemedTextColor(context, androidx.appcompat.R.attr.colorAccent, 0xFFBB86FC.toInt())
-    val primary = resolveThemeColor(context, android.R.attr.textColorPrimary)
-    val secondary = resolveThemeColor(context, android.R.attr.textColorSecondary)
-    return ColorStateList(
-        arrayOf(
-            intArrayOf(android.R.attr.state_selected),
-            intArrayOf(android.R.attr.state_focused),
-            intArrayOf()
-        ),
-        intArrayOf(accent, primary, secondary)
-    )
-}
-
-private fun resolveThemeColor(context: Context, attr: Int): Int {
-    val value = TypedValue()
-    if (!context.theme.resolveAttribute(attr, value, true)) return android.graphics.Color.WHITE
-    return if (value.resourceId != 0) ContextCompat.getColor(context, value.resourceId) else value.data
 }
