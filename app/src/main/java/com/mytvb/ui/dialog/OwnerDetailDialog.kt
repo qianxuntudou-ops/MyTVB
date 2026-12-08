@@ -87,6 +87,7 @@ class OwnerDetailDialog(
     private val binding = DialogOwnerDetailBinding.inflate(LayoutInflater.from(context))
     private val userRepository: UserRepository by inject()
     private val sessionGateway: SessionStateRepository by inject()
+    private val appEventHub: AppEventHub by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val videoAdapter = VideoAdapter(
         onTopEdgeUp = { focusTabFromContent() },
@@ -1077,6 +1078,8 @@ class OwnerDetailDialog(
                                 attribute = relationAttribute
                             )
                         )
+                        appEventHub.dispatch(AppEventHub.Event.UserRelationChanged(owner.mid, followed = action == 1))
+                        AppLog.i(TAG, "toggleFollow success action=$action dispatch UserRelationChanged mid=${owner.mid}")
                         toast(
                             if (action == 1) context.getString(R.string.dialog_follow_success)
                             else context.getString(R.string.dialog_unfollowed)

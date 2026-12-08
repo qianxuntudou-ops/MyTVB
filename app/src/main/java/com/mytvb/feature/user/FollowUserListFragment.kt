@@ -15,11 +15,13 @@ import com.mytvb.R
 import com.mytvb.databinding.FragmentFollowUserListBinding
 import com.mytvb.event.AppEventHub
 import com.mytvb.model.user.FollowingModel
+import com.mytvb.network.session.SessionStateRepository
 import com.mytvb.repository.UserRepository
 import com.mytvb.ui.adapter.FollowUserAdapter
 import com.mytvb.core.ui.base.BaseFragment
 import com.mytvb.core.ui.base.adaptiveSpanCount
 import com.mytvb.core.ui.focus.hasFocusInChildren
+import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.ui.focus.tv.GridTvFocusStrategy
 import com.mytvb.core.ui.focus.tv.ListAdapterTvFocusBridge
 import com.mytvb.core.ui.focus.tv.TvListFocusController
@@ -34,6 +36,8 @@ import com.mytvb.core.ui.base.AppToast
 class FollowUserListFragment : BaseFragment<FragmentFollowUserListBinding>() {
 
     companion object {
+        private const val TAG = "FollowUserList"
+
         const val TYPE_FOLLOWING = 0
         const val TYPE_FOLLOWER = 1
 
@@ -56,6 +60,7 @@ class FollowUserListFragment : BaseFragment<FragmentFollowUserListBinding>() {
 
     private val appEventHub: AppEventHub by inject()
     private val userRepository: UserRepository by inject()
+    private val sessionGateway: SessionStateRepository by inject()
 
     private lateinit var adapter: FollowUserAdapter
     private var tvFocusController: TvListFocusController? = null
@@ -157,15 +162,39 @@ class FollowUserListFragment : BaseFragment<FragmentFollowUserListBinding>() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 appEventHub.events.collectLatest { event ->
-                    if (event == AppEventHub.Event.UserSessionChanged && !isHidden && isVisible) {
-                        currentPage = 1
-                        hasMore = true
-                        totalCount = 0
-                        loadUsers()
+                    when (event) {
+                        AppEventHub.Event.UserSessionChanged -> {
+                            if (!isHidden && isVisible) {
+                                resetPagingAndReload()
+                            }
+                        }
+                        // 取关发生在用户空间/详情/UP弹窗，本页多半正被 hide（SharedFlow 无重放，
+                        // 返回时收不到），靠 STARTED 下常驻 collect 先行处理，返回即见新列表。
+                        // 取关走本地移除（接口有短缓存，立刻重拉可能仍含已取关的人），关注走重拉
+                        is AppEventHub.Event.UserRelationChanged -> {
+                            val selfMid = sessionGateway.getUserInfo()?.mid
+                            val shouldHandle = type == TYPE_FOLLOWING && selfMid == userId
+                            AppLog.i(TAG, "onUserRelationChanged targetMid=${event.targetMid} followed=${event.followed} type=$type userId=$userId selfMid=$selfMid handle=$shouldHandle")
+                            if (shouldHandle) {
+                                if (event.followed) {
+                                    resetPagingAndReload()
+                                } else {
+                                    adapter.removeByMid(event.targetMid)
+                                }
+                            }
+                        }
+                        else -> {}
                     }
                 }
             }
         }
+    }
+
+    private fun resetPagingAndReload() {
+        currentPage = 1
+        hasMore = true
+        totalCount = 0
+        loadUsers()
     }
 
     private fun loadUsers() {
@@ -210,6 +239,7 @@ class FollowUserListFragment : BaseFragment<FragmentFollowUserListBinding>() {
     }
 
     private fun renderUsers(users: List<FollowingModel>) {
+        AppLog.i(TAG, "renderUsers page=$currentPage size=${users.size} hasMore=$hasMore totalCount=$totalCount")
         if (currentPage == 1) {
             adapter.setData(users)
         } else if (users.isNotEmpty()) {

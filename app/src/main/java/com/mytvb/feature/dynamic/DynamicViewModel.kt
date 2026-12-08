@@ -116,6 +116,15 @@ class DynamicViewModel(
     /** 设置页改了排序后由宿主在 onResume 调用，返回 true 表示需要重载关注列表（issue#142）。 */
     fun hasUpSortChanged(): Boolean = desiredOrderType() != appliedOrderType
 
+    /**
+     * 取关后从已加载的关注 UP 列表本地移除该人：接口有短缓存，立刻重拉可能仍返回旧数据，
+     * 本地移除是确定性操作（保留用户自定义排序，不整表重拉）。
+     */
+    fun removeFollowingByMid(mid: Long) {
+        if (mid <= 0L) return
+        _followingList.value = _followingList.value.filterNot { it.mid == mid }
+    }
+
     fun loadFollowingList() {
         val orderType = desiredOrderType()
         if (followingLoadJob?.isActive == true) {

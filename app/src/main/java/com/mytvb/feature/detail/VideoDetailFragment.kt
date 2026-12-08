@@ -743,6 +743,7 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
                     if (response.isSuccess) {
                         val newAttr = if (action == 1) 2 else 0
                         holder.updateFollowState(newAttr)
+                        appEventHub.dispatch(AppEventHub.Event.UserRelationChanged(ownerMid, followed = action == 1))
                         toast(
                             if (action == 1) getString(R.string.toast_follow_success)
                             else getString(R.string.toast_cancel_follow_success)

@@ -43,6 +43,12 @@ class FollowUserAdapter(
         submitList(currentList + newItems)
     }
 
+    /** 取关后本地移除该用户：接口有短缓存，重拉不可靠 */
+    fun removeByMid(mid: Long) {
+        if (mid <= 0L) return
+        submitList(currentList.filterNot { it.mid == mid })
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val binding = CellFollowUserBinding.inflate(
             LayoutInflater.from(parent.context),

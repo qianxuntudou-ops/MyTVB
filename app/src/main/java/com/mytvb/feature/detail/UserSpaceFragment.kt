@@ -788,6 +788,8 @@ class UserSpaceFragment : BaseFragment<FragmentUserSpaceBinding>(), com.mytvb.ui
                     renderFollowButton()
                     loadRelationState()
                     loadUserStat()
+                    appEventHub.dispatch(AppEventHub.Event.UserRelationChanged(mid, followed = action == 1))
+                    AppLog.i(TAG, "doFollow success action=$action dispatch UserRelationChanged mid=$mid")
                     AppToast.show(requireContext(),if (action == 1) getString(R.string.toast_follow_success)
                         else getString(R.string.toast_cancel_follow_success))
                 } else {

@@ -539,6 +539,17 @@ class DynamicFragment : BaseFragment<FragmentDynamicBinding>(), MainTabFocusTarg
                             currentUpId = 0L
                             viewModel.loadFollowingList()
                         }
+                        // 在用户空间/详情/UP弹窗关注或取关：取关本地移除 UP 条（接口有短缓存，
+                        // 立刻重拉可能仍返回旧数据）；关注重拉列表把新人带进来
+                        is AppEventHub.Event.UserRelationChanged -> {
+                            if (event.followed) {
+                                currentUpId = 0L
+                                viewModel.loadFollowingList()
+                            } else {
+                                AppLog.i(TAG, "DYN unfollowed mid=${event.targetMid}, remove from following list")
+                                viewModel.removeFollowingByMid(event.targetMid)
+                            }
+                        }
                         else -> Unit
                     }
                 }
