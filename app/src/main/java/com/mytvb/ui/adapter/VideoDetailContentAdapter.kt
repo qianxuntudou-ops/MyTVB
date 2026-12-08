@@ -78,7 +78,7 @@ internal class VideoDetailContentAdapter(
             val favoriteDelta: Int = 0
         ) : Row
 
-        data class Pages(val items: List<VideoModel>) : Row
+        data class Pages(val items: List<VideoModel>, val currentCid: Long = 0L) : Row
 
         /** 创作团队 lane（issue#151 联合投稿）：view.staff 全员，含角色（UP主/参演/…） */
         data class Staff(val members: List<com.mytvb.model.video.detail.Staff>) : Row
@@ -223,7 +223,7 @@ internal class VideoDetailContentAdapter(
                 row.view, row.tags, row.isLiked, row.isCoined, row.isFavorited,
                 row.likeDelta, row.coinDelta, row.favoriteDelta
             )
-            is Row.Pages -> (holder as PagesLaneViewHolder).bind(row.items)
+            is Row.Pages -> (holder as PagesLaneViewHolder).bind(row.items, row.currentCid)
             is Row.Staff -> (holder as StaffLaneViewHolder).bind(row.members)
             is Row.UgcSeason -> (holder as UgcSeasonLaneViewHolder).bind(row.title, row.items, row.isReverse, row.currentAid)
             is Row.Related -> (holder as RelatedLaneViewHolder).bind(row.items)
@@ -650,25 +650,29 @@ internal class VideoDetailContentAdapter(
         onPageClick: (VideoModel) -> Unit
     ) : RecyclerView.ViewHolder(binding.root) {
 
-        private val adapter = EpisodeListAdapter()
+        // issue#190：分集改为纯文字方块（集号+分P名），不再重复封面
+        private val adapter = DetailPageLaneAdapter(onPageClick)
 
         init {
-            adapter.setShowLoadMore(false)
             binding.recyclerView.layoutManager =
                 LinearLayoutManager(binding.root.context, RecyclerView.HORIZONTAL, false)
             binding.recyclerView.adapter = adapter
             binding.recyclerView.isFocusable = false
             binding.buttonOrder.visibility = View.GONE
-            adapter.setOnItemClickListener { _, item ->
-                onPageClick(item)
-            }
+            // 「分集（N）」标题与格子之间留一档间距（共享布局默认贴在一起）
+            (binding.recyclerView.layoutParams as? android.view.ViewGroup.MarginLayoutParams)
+                ?.let { params ->
+                    params.topMargin =
+                        binding.root.resources.getDimensionPixelSize(R.dimen.px14)
+                    binding.recyclerView.layoutParams = params
+                }
         }
 
-        fun bind(items: List<VideoModel>) {
+        fun bind(items: List<VideoModel>, currentCid: Long) {
             binding.topTitle.text = binding.root.context.getString(
                 R.string.video_detail_pages_title, items.size
             )
-            adapter.setData(items)
+            adapter.submit(items, currentCid)
         }
     }
 

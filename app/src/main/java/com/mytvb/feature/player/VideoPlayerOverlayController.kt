@@ -26,7 +26,6 @@ import com.mytvb.ui.dialog.PlayerActionDialog
 import com.mytvb.ui.dialog.VideoInfoDialog
 import com.mytvb.feature.detail.UserSpaceFragment
 import com.mytvb.core.ui.base.VideoRecyclerViewTuning
-import com.mytvb.core.ui.layout.WrapContentGridLayoutManager
 import com.mytvb.feature.player.comment.CommentPanelDialog
 import com.mytvb.feature.player.comment.CommentSplitscreenStore
 import com.mytvb.feature.player.view.MyPlayerView
@@ -95,89 +94,9 @@ class VideoPlayerOverlayController(
             AppToast.show(activity, activity.getString(R.string.player_no_episodes_toast))
             return
         }
-        // 合集（UGC）与连续剧/番剧（PGC）统一走贴右侧的竖版合集面板；
-        // 居中网格弹窗只留给多P视频
-        when (episodes.firstOrNull()?.source) {
-            VideoPlayerViewModel.EpisodeCatalogSource.UGC_SEASON,
-            VideoPlayerViewModel.EpisodeCatalogSource.PGC_EPISODES -> {
-                showSeasonEpisodeDialog(episodes, selectedEpisodeIndex, fromHiddenDpad)
-                return
-            }
-            else -> Unit
-        }
-        overlayCoordinator.rememberFocusRestoreTarget(PlayerOverlayCoordinator.FocusTarget.EPISODE_BUTTON)
-        keepControllerVisibleForOverlay(forceShowController = !fromHiddenDpad)
-        uiCoordinator.transition(UiEvent.PanelOpened(PanelType.EPISODE))
-
-        val dialog = AppCompatDialog(activity, R.style.DialogTheme)
-        dialog.setCanceledOnTouchOutside(true)
-        // 固定尺寸卡片（布局根 match_parent 依赖窗口定尺寸），fill 载体下显式传高
-        DialogWindowFit.overlay(
-            dialog,
-            LayoutInflater.from(activity).inflate(R.layout.dialog_choose_episode, null),
-            activity.resources.getDimensionPixelSize(R.dimen.px1000),
-            heightPx = activity.resources.getDimensionPixelSize(R.dimen.px615),
-            tag = "episode"
-        )
-
-        val recyclerView = dialog.findViewById<RecyclerView>(R.id.recyclerView)
-        val titleView = dialog.findViewById<TextView>(R.id.top_title)
-        val moreInfoButton = dialog.findViewById<TextView>(R.id.button_more_info)
-        val targetIndex = selectedEpisodeIndex
-
-        dialog.window?.decorView?.viewTreeObserver?.addOnWindowFocusChangeListener(
-            object : ViewTreeObserver.OnWindowFocusChangeListener {
-                override fun onWindowFocusChanged(hasFocus: Boolean) {
-                    if (hasFocus) {
-                        recyclerView?.viewTreeObserver?.removeOnWindowFocusChangeListener(this)
-                        focusTargetEpisode(recyclerView, targetIndex)
-                    }
-                }
-            }
-        )
-        val currentVideoInfo = resolveCurrentVideoInfo()
-
-        val currentPos = selectedEpisodeIndex + 1
-        val totalCount = episodes.size
-        titleView?.text = "${activity.getString(R.string.choose_episode)}($currentPos/$totalCount)"
-        val showMoreInfo = currentVideoInfo != null
-        moreInfoButton?.isVisible = showMoreInfo
-        moreInfoButton?.setOnClickListener(
-            if (showMoreInfo) {
-                View.OnClickListener {
-                    showVideoInfoDialog(
-                        restorePlayerFocus = false,
-                        onDismiss = {
-                            moreInfoButton.post { moreInfoButton.requestFocus() }
-                        }
-                    )
-                }
-            } else {
-                null
-            }
-        )
-
-        val episodeDialogAdapter = PlayerEpisodePanelAdapter { index ->
-            dialog.dismiss()
-            onHideNextPreview()
-            onPlayEpisode(index)
-        }.apply {
-            submitList(episodes)
-            setSelectedIndex(selectedEpisodeIndex)
-        }
-
-        recyclerView?.apply {
-            layoutManager = WrapContentGridLayoutManager(activity, 2)
-            adapter = episodeDialogAdapter
-        }
-
-        dialog.setOnDismissListener {
-            uiCoordinator.transition(UiEvent.PanelClosed)
-            if (isViewActive()) {
-                restoreControllerAfterOverlay()
-            }
-        }
-        dialog.show()
+        // 合集、番剧、独立多P统一走贴右侧的合集面板（issue#190 3-4）：
+        // 一个稿件一张主卡片 + 可展开的 2 列分P宫格；不再用画面中间的旧选集小窗。
+        showSeasonEpisodeDialog(episodes, selectedEpisodeIndex, fromHiddenDpad)
     }
 
     /**
@@ -274,17 +193,23 @@ class VideoPlayerOverlayController(
         keepControllerVisibleForOverlay(forceShowController = !fromHiddenDpad)
         uiCoordinator.transition(UiEvent.PanelOpened(PanelType.EPISODE))
 
-        val posText = "(${selectedEpisodeIndex + 1}/${episodes.size})"
+        // 分组后列表以「稿件」为单位，标题里的序号也按稿件计（多P稿件算一项）
+        val allGroups = SeasonArchiveGrouping.build(episodes)
+        val groupIndex = SeasonArchiveGrouping.groupIndexOf(allGroups, selectedEpisodeIndex)
+            .takeIf { it >= 0 } ?: 0
+        val posText = "(${groupIndex + 1}/${allGroups.size})"
         val title = when (episodes.firstOrNull()?.source) {
             // 连续剧/番剧：标题栏直接用剧名（与原居中弹窗的标题规则一致）
             VideoPlayerViewModel.EpisodeCatalogSource.PGC_EPISODES -> {
                 val pgcTitle = latestVideoInfoProvider()?.view?.title.orEmpty()
                 "${if (pgcTitle.isNotBlank()) pgcTitle else activity.getString(R.string.choose_episode)}$posText"
             }
-            else -> {
+            VideoPlayerViewModel.EpisodeCatalogSource.UGC_SEASON -> {
                 val seasonTitle = latestVideoInfoProvider()?.view?.ugcSeason?.title.orEmpty()
                 "${activity.getString(R.string.player_collection)}${if (seasonTitle.isNotBlank()) "·$seasonTitle" else ""}$posText"
             }
+            // 未收录合集的独立多P：只显示「选集」标题
+            else -> "${activity.getString(R.string.choose_episode)}$posText"
         }
 
         showSeasonEpisodePanelDialog(
@@ -303,49 +228,6 @@ class VideoPlayerOverlayController(
                 }
             }
         )
-    }
-
-    /**
-     * Called when the episode dialog window actually gains focus.
-     * Tries to focus the target item synchronously (layout is done by this point).
-     * Falls back to a double-post if the ViewHolder isn't available yet.
-     */
-    private fun focusTargetEpisode(recyclerView: RecyclerView?, targetIndex: Int) {
-        val rv = recyclerView ?: return
-        // Fast path: items should already be laid out when the window gets focus
-        val holder = rv.findViewHolderForAdapterPosition(targetIndex)
-        if (holder?.itemView != null) {
-            holder.itemView.requestFocus()
-            // Center in next frame (doesn't affect focus)
-            rv.post {
-                centerItemInView(rv, targetIndex)
-            }
-            return
-        }
-        // Slow path: target item is off-screen, scroll to it first then focus after layout
-        if (targetIndex in 0 until (rv.adapter?.itemCount ?: 0)) {
-            rv.scrollToPosition(targetIndex)
-        }
-        rv.post {
-            // First post: layout pass after scrollToPosition
-            rv.post {
-                // Second post: ViewHolder should now be available
-                val h = rv.findViewHolderForAdapterPosition(targetIndex)
-                if (h?.itemView != null) {
-                    h.itemView.requestFocus()
-                    centerItemInView(rv, targetIndex)
-                }
-            }
-        }
-    }
-
-    private fun centerItemInView(rv: RecyclerView, position: Int) {
-        val lm = rv.layoutManager as? WrapContentGridLayoutManager ?: return
-        val holder = rv.findViewHolderForAdapterPosition(position) ?: return
-        if (rv.height > 0 && holder.itemView.height > 0) {
-            val centerOffset = (rv.height - holder.itemView.height) / 2
-            lm.scrollToPositionWithOffset(position, centerOffset)
-        }
     }
 
     private var relatedPanelFocusListener: ViewTreeObserver.OnGlobalFocusChangeListener? = null

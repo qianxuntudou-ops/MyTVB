@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.appcompat.widget.LinearLayoutCompat xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/page_item_root"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:background="@drawable/bg_detail_page_item"
+    android:focusable="true"
+    android:clickable="true"
+    android:paddingStart="@dimen/px20"
+    android:paddingEnd="@dimen/px20"
+    android:layout_width="@dimen/px240"
+    android:layout_height="@dimen/px76">
+
+    <com.mytvb.core.ui.view.PlayingEqualizerView
+        android:id="@+id/iv_page_playing"
+        android:layout_width="@dimen/px28"
+        android:layout_height="@dimen/px22"
+        android:layout_marginEnd="@dimen/px10"
+        android:visibility="gone"
+        android:clickable="false"
+        android:focusable="false"
+        android:contentDescription="@null" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/text_page_no"
+        android:textSize="@dimen/px22"
+        android:singleLine="true"
+        android:layout_marginEnd="@dimen/px10"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/text_page_name"
+        android:textSize="@dimen/px28"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:layout_width="0dp"
+        android:layout_weight="1"
+        android:layout_height="wrap_content" />
+</androidx.appcompat.widget.LinearLayoutCompat>

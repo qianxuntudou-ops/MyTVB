@@ -19,6 +19,7 @@
     <string name="cancel">Cancel</string>
     <string name="cartoon">Animation</string>
     <string name="choose_episode">Episodes</string>
+    <string name="player_archive_pages_hint">%1$d pages · OK to expand</string>
     <string name="chapter_list">Chapters</string>
     <string name="video_chapter">Video chapters</string>
     <string name="chapter_playing">Now playing</string>

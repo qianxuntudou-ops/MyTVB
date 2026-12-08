@@ -19,6 +19,7 @@
     <string name="cancel">取消</string>
     <string name="cartoon">動畫</string>
     <string name="choose_episode">選集</string>
+    <string name="player_archive_pages_hint">選集 · 共 %1$d P · OK 展開</string>
     <string name="chapter_list">章節列表</string>
     <string name="video_chapter">影片章節</string>
     <string name="chapter_playing">正在播放</string>
@@ -172,7 +173,7 @@
     <string name="hongguo_seen_episode">%1$d集/%2$d集</string>
     <string name="hongguo_seen_done">已看完</string>
     <string name="hongguo_watching_progress">正在看第 %1$d 集 · 共 %2$d 集</string>
-    <string name="hongguo_continue_episode">繼續播放 第%1$d集</string>
+    <string name="hongguo_continue_episode">繼續觀看 第%1$d集</string>
     <string name="hongguo_start_watching">開始觀看 第1集</string>
     <string name="hongguo_not_aired">該劇尚未開播</string>
     <string name="hongguo_coming_soon_btn">即將上線，敬請期待</string>
@@ -498,7 +499,7 @@
     <string name="search">搜尋</string>
     <string name="search_empty">搜不到東西，換個關鍵字試試</string>
     <string name="user_space_video_count">投稿影片：%1$d</string>
-    <string name="video_detail_pages_title">選集 (%1$d)</string>
+    <string name="video_detail_pages_title">分集（%1$d）</string>
     <string name="series">電視劇</string>
     <string name="series_already_open">選中的內容和目前頁面是同一個</string>
     <string name="setting">設定</string>

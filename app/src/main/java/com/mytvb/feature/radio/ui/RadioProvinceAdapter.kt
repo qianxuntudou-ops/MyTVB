@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.mytvb.R
+import com.mytvb.core.ui.focus.FocusAutoSwitch
 import com.mytvb.core.ui.focus.VideoCardFocusHelper
 import com.mytvb.databinding.CellRadioProvinceBinding
 import com.mytvb.feature.radio.model.RadioProvince
@@ -86,6 +87,9 @@ class RadioProvinceAdapter(
             com.google.android.material.R.attr.colorOnPrimary,
         ).takeIf { it != 0 } ?: ContextCompat.getColor(binding.root.context, R.color.white)
 
+        /** 省份小页签的焦点停留自动切换（issue#190 5）：token 防连发划过时连续切省。 */
+        private var autoSwitchToken = 0
+
         init {
             binding.root.setOnClickListener {
                 val position = bindingAdapterPosition
@@ -95,6 +99,17 @@ class RadioProvinceAdapter(
             }
             binding.root.setOnFocusChangeListener { _, hasFocus ->
                 applyTextColor(hasFocus)
+                autoSwitchToken++
+                if (!hasFocus || !FocusAutoSwitch.enabled()) return@setOnFocusChangeListener
+                val token = autoSwitchToken
+                binding.root.postDelayed({
+                    if (token != autoSwitchToken) return@postDelayed
+                    if (!binding.root.hasFocus()) return@postDelayed
+                    val position = bindingAdapterPosition
+                    if (position == RecyclerView.NO_POSITION) return@postDelayed
+                    val province = items[position]
+                    if (province.code != selectedCode) onSelect(province)
+                }, FocusAutoSwitch.DWELL_DELAY_MS)
             }
             val edgeKeyListener = View.OnKeyListener { _, keyCode, event ->
                 if (event.action != KeyEvent.ACTION_DOWN) return@OnKeyListener false

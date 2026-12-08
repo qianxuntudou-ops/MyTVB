@@ -108,6 +108,22 @@ internal object PlayerScreenLogic {
         if (episodeTitle.isBlank() || episodeTitle == videoTitle) {
             return videoTitle
         }
+        // 合集内多P的 title 是「P号 · 分P名 · 稿件名」，控制栏又拼一次稿件名就成了
+        // 「…主标题 ｜ 主标题」。截掉重复的稿件名与 P 号，只留「分P名 ｜ 主标题」
+        // （issue#190 3-1；独立多P/PGC 的 title 不含稿件名，走原样拼接）。
+        if (episodeTitle.contains(videoTitle)) {
+            val compactTitle = episodeTitle
+                .substringBefore(videoTitle)
+                .trim()
+                .trimEnd('·', '、', ' ', '｜')
+                .replaceFirst(Regex("^P-?\\d+\\s*[·、]\\s*"), "")
+                .trim()
+            return if (compactTitle.isBlank()) {
+                videoTitle
+            } else {
+                "$compactTitle ｜ $videoTitle"
+            }
+        }
         return "$episodeTitle ｜ $videoTitle"
     }
 

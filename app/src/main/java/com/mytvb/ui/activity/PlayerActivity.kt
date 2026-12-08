@@ -155,7 +155,13 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         ) {
             val resolvedAid = aid.takeIf { it > 0L } ?: initialVideo?.aid ?: 0L
             val resolvedBvid = bvid.takeIf { it.isNotBlank() } ?: initialVideo?.bvid.orEmpty()
-            val resolvedCid = cid.takeIf { it > 0L } ?: initialVideo?.cid ?: 0L
+            // 只带 bvid 的入口（评论内视频链接等）拿本地记录补上次观看的分P；
+            // 已带 cid 的入口保持原样，明确点 P 的意图由 VideoRouteNavigator 负责。
+            val resolvedCid = cid.takeIf { it > 0L }
+                ?: initialVideo?.cid
+                ?: com.mytvb.feature.player.progress.PlaybackProgressStore
+                    .getLastWatchedCid(resolvedBvid).takeIf { it > 0L }
+                ?: 0L
             val resolvedEpId = epId.takeIf { it > 0L } ?: initialVideo?.playbackEpId ?: 0L
             val resolvedSeasonId = seasonId.takeIf { it > 0L }
                 ?: initialVideo?.playbackSeasonId

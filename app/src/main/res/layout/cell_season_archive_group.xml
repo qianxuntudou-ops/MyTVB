@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 合集面板单个稿件组（issue#190 3-4）：一张主卡片 + 可展开的 2 列分P宫格。
+     整块背景 bg_season_archive_group 负责「当前播放」的粉色打底，卡片行/分P格各自只画焦点态。 -->
+<androidx.appcompat.widget.LinearLayoutCompat xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/group_root"
+    android:orientation="vertical"
+    android:background="@drawable/bg_season_archive_group"
+    android:padding="@dimen/px10"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/card_row"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:background="@drawable/cell_background"
+        android:focusable="true"
+        android:clickable="true"
+        android:padding="@dimen/px10"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <FrameLayout
+            android:layout_width="@dimen/px240"
+            android:layout_height="@dimen/px147">
+
+            <androidx.appcompat.widget.AppCompatImageView
+                android:id="@+id/image_cover"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="centerCrop"
+                android:src="@drawable/default_video" />
+
+            <LinearLayout
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:background="@drawable/bg_cover_meta_gradient"
+                android:paddingStart="@dimen/px6"
+                android:paddingTop="@dimen/px44"
+                android:paddingBottom="@dimen/px10"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom">
+
+                <!-- 与首页视频卡片同款：播放/弹幕图标+数字，时长右对齐（issue#190 反馈） -->
+                <LinearLayout
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1">
+
+                    <LinearLayout
+                        android:id="@+id/group_play"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content">
+
+                        <androidx.appcompat.widget.AppCompatImageView
+                            android:layout_width="@dimen/px20"
+                            android:layout_height="@dimen/px20"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_video_play_count" />
+
+                        <androidx.appcompat.widget.AppCompatTextView
+                            android:id="@+id/text_play_count"
+                            android:textSize="@dimen/px18"
+                            android:textColor="@color/white"
+                            android:singleLine="true"
+                            android:maxLines="1"
+                            android:layout_marginStart="@dimen/px4"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/group_danmaku"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:layout_marginStart="@dimen/px6"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content">
+
+                        <androidx.appcompat.widget.AppCompatImageView
+                            android:layout_width="@dimen/px20"
+                            android:layout_height="@dimen/px20"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_video_danmaku" />
+
+                        <androidx.appcompat.widget.AppCompatTextView
+                            android:id="@+id/text_danmaku"
+                            android:textSize="@dimen/px18"
+                            android:textColor="@color/white"
+                            android:singleLine="true"
+                            android:maxLines="1"
+                            android:layout_marginStart="@dimen/px4"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <androidx.appcompat.widget.AppCompatTextView
+                    android:id="@+id/text_duration"
+                    android:textSize="@dimen/px18"
+                    android:textColor="@color/white"
+                    android:singleLine="true"
+                    android:maxLines="1"
+                    android:layout_marginEnd="@dimen/px10"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:orientation="vertical"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="@dimen/px20">
+
+            <com.mytvb.core.ui.view.TwoLineScrollTextView
+                android:id="@+id/text_title"
+                android:textSize="@dimen/px30"
+                android:textColor="?android:attr/textColorPrimary"
+                android:maxLines="2"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/text_pub_date"
+                android:textSize="@dimen/px26"
+                android:textColor="?android:attr/textColorSecondary"
+                android:layout_marginTop="@dimen/px10"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/text_more_pages"
+                android:textSize="@dimen/px24"
+                android:textColor="?android:attr/textColorSecondary"
+                android:visibility="gone"
+                android:layout_marginTop="@dimen/px8"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+        </androidx.appcompat.widget.LinearLayoutCompat>
+    </androidx.appcompat.widget.LinearLayoutCompat>
+
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/pages_container"
+        android:orientation="vertical"
+        android:visibility="gone"
+        android:layout_marginTop="@dimen/px10"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+</androidx.appcompat.widget.LinearLayoutCompat>

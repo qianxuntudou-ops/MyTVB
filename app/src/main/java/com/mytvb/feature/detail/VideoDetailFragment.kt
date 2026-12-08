@@ -556,6 +556,7 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
         if (pageItems.size > 1) {
             rows.add(
                 VideoDetailContentAdapter.Row.Pages(
+                    currentCid = view.cid,
                     items = pageItems.mapIndexed { index, page ->
                         VideoModel(
                             aid = view.aid,
@@ -571,21 +572,6 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
         }
 
         val hasSeason = ugcEpisodes.isNotEmpty()
-        rows.add(
-            VideoDetailContentAdapter.Row.TabBar(
-                contentTabText = getString(
-                    if (hasSeason) R.string.detail_tab_collection_recommend else R.string.recommend
-                ),
-                commentTabSelected = selectedTab == DetailTab.COMMENT,
-                commentCountText = formatCommentCount()
-            )
-        )
-
-        if (selectedTab == DetailTab.COMMENT) {
-            buildCommentRows(rows)
-            return rows
-        }
-
         if (hasSeason) {
             val videos = buildUgcSeasonVideos()
             val ordered = if (ugcReverseOrder) {
@@ -595,13 +581,14 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
             }
             if (ordered.isNotEmpty()) {
                 val rawTitle = view.ugcSeason?.title.orEmpty()
-                val currentIdx = ordered.indexOfFirst { it.aid == view.aid }.let { if (it >= 0) it + 1 else 0 }
+                // issue#190：合集标题显示合集内视频数量（view.ugcSeason.ep_count，缺失时数已加载条目）
+                val seasonTotal = view.ugcSeason?.epCount?.takeIf { it > 0 } ?: ordered.size
                 val seasonTitle = buildString {
                     append(getString(R.string.detail_ugc_collection))
+                    append("（").append(seasonTotal).append("）")
                     if (rawTitle.isNotBlank()) {
                         append("·").append(rawTitle)
                     }
-                    append("（").append(currentIdx).append("/").append(ordered.size).append("）")
                 }
                 rows.add(
                     VideoDetailContentAdapter.Row.UgcSeason(
@@ -612,6 +599,20 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
                     )
                 )
             }
+        }
+
+        rows.add(
+            VideoDetailContentAdapter.Row.TabBar(
+                // 目录（分集/合集）已在 TabBar 上方，这里只切「推荐 / 评论」
+                contentTabText = getString(R.string.recommend),
+                commentTabSelected = selectedTab == DetailTab.COMMENT,
+                commentCountText = formatCommentCount()
+            )
+        )
+
+        if (selectedTab == DetailTab.COMMENT) {
+            buildCommentRows(rows)
+            return rows
         }
 
         detail.related?.let { rawRelated ->
@@ -777,7 +778,9 @@ class VideoDetailFragment : androidx.fragment.app.Fragment() {
                 },
                 model
             ),
-            forcePlayer = true
+            forcePlayer = true,
+            // 用户点的就是这一 P，不要被「上次观看分P」覆盖
+            preferLastWatchedPage = false
         )
     }
 

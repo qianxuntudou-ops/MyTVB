@@ -170,14 +170,19 @@ class VideoPlayerEpisodeCatalogBuilder(
         index: Int,
         view: com.mytvb.model.video.detail.VideoView
     ): VideoPlayerViewModel.PlayableEpisode {
+        val pageNo = page.takeIf { it > 0 } ?: index + 1
+        val partTitle = part.takeIf { it.isNotBlank() } ?: "P$pageNo"
         return VideoPlayerViewModel.PlayableEpisode(
             cid = cid,
-            title = part.takeIf { it.isNotBlank() } ?: "P${page.takeIf { it > 0 } ?: index + 1}",
-            panelTitle = part.takeIf { it.isNotBlank() } ?: "P${page.takeIf { it > 0 } ?: index + 1}",
-            subtitle = context.getString(R.string.player_page_p_format, page.takeIf { it > 0 } ?: index + 1),
+            title = partTitle,
+            panelTitle = partTitle,
+            subtitle = context.getString(R.string.player_page_p_format, pageNo),
             cover = view.pic,
             aid = view.aid,
             bvid = view.bvid,
+            archiveTitle = view.title.takeIf { it.isNotBlank() } ?: partTitle,
+            pageTitle = partTitle,
+            pageNo = pageNo,
             source = VideoPlayerViewModel.EpisodeCatalogSource.PAGES
         )
     }
@@ -279,6 +284,7 @@ class VideoPlayerEpisodeCatalogBuilder(
                     playCount = archivePlayCount,
                     danmakuCount = archiveDanmakuCount,
                     duration = archiveDuration,
+                    archiveTitle = fallbackTitle,
                     source = VideoPlayerViewModel.EpisodeCatalogSource.UGC_SEASON
                 )
             )
@@ -312,6 +318,9 @@ class VideoPlayerEpisodeCatalogBuilder(
                 playCount = archivePlayCount,
                 danmakuCount = archiveDanmakuCount,
                 duration = page.duration.takeIf { it > 0L } ?: archiveDuration,
+                archiveTitle = baseName,
+                pageTitle = partTitle ?: "P$pageNo",
+                pageNo = pageNo,
                 source = VideoPlayerViewModel.EpisodeCatalogSource.UGC_SEASON
             )
         }

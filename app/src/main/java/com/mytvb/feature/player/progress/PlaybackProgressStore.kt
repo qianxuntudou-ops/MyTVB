@@ -19,11 +19,14 @@ object PlaybackProgressStore {
     private const val MAX_PERCENT_TO_RESTORE = 0.95f
     // 每视频最多 2 个 key，4096 条可覆盖极长观看历史
     private const val MAX_CACHED_ENTRIES = 4096
+    // bvid → 最后观看分P cid；与进度 key 同库不同前缀，避免和 "bvid" / "bvid#cid" 冲突
+    private const val LAST_PAGE_KEY_PREFIX = "last_page:"
 
     private data class ProgressEntry(val positionMs: Long, val savedAtMs: Long)
 
     private var prefs: SharedPreferences? = null
     private val memoryCache = ConcurrentHashMap<String, ProgressEntry>()
+    private val lastPageCache = ConcurrentHashMap<String, Long>()
 
     /** Application 启动时同步装载（文件小、毫秒级），未 init 时读写均安全 no-op。 */
     fun init(context: Context) {
@@ -34,16 +37,25 @@ object PlaybackProgressStore {
     internal fun attach(sharedPreferences: SharedPreferences) {
         prefs = sharedPreferences
         memoryCache.clear()
+        lastPageCache.clear()
         // savedAtMs 只用于淘汰排序不落盘；装载顺序即写入顺序
         var loadOrder = 0L
         sharedPreferences.all.forEach { (key, value) ->
-            val positionMs = (value as? Long) ?: return@forEach
-            memoryCache[key] = ProgressEntry(positionMs, loadOrder++)
+            val stored = (value as? Long) ?: return@forEach
+            if (key.startsWith(LAST_PAGE_KEY_PREFIX)) {
+                lastPageCache[key.removePrefix(LAST_PAGE_KEY_PREFIX)] = stored
+            } else {
+                memoryCache[key] = ProgressEntry(stored, loadOrder++)
+            }
         }
     }
 
     fun savePosition(bvid: String, cid: Long, positionMs: Long, durationMs: Long) {
-        if (bvid.isBlank() || positionMs < MIN_PROGRESS_TO_SAVE_MS) return
+        if (bvid.isBlank()) return
+        // 「上次观看的分P」即使只看了几秒也要记：它是稿件级入口（首页卡片/详情页大封面）
+        // 续播时定位 P 的唯一依据，不能挂在 5 秒进度门槛后面（issue#190 3-3）。
+        rememberWatchedPage(bvid, cid)
+        if (positionMs < MIN_PROGRESS_TO_SAVE_MS) return
         if (durationMs > 0 && positionMs.toFloat() / durationMs.toFloat() > MAX_PERCENT_TO_RESTORE) {
             // 视为看完：双 key 一起清除，卡片不再显示、续播归零
             clearPosition(bvid, cid)
@@ -76,6 +88,27 @@ object PlaybackProgressStore {
             return memoryCache[exactKey(bvid, cid)]?.positionMs ?: 0L
         }
         return memoryCache[bvid]?.positionMs ?: 0L
+    }
+
+    /**
+     * 该稿件最后观看的分P cid（多P稿件所有分P共用 bvid）。
+     * 供稿件级入口（首页卡片、详情页顶部播放）在没带明确分P cid 时定位续播分P；
+     * 明确点选某一 P 的入口不要调用它覆盖用户意图。
+     */
+    fun getLastWatchedCid(bvid: String): Long =
+        if (bvid.isBlank()) 0L else lastPageCache[bvid] ?: 0L
+
+    /** 记录该稿件最后观看的分P（不要求达到进度落盘门槛）。 */
+    fun rememberWatchedPage(bvid: String, cid: Long) {
+        if (bvid.isBlank()) return
+        rememberLastPage(bvid, cid)
+    }
+
+    private fun rememberLastPage(bvid: String, cid: Long) {
+        if (cid <= 0L) return
+        val previous = lastPageCache.put(bvid, cid)
+        if (previous == cid) return
+        prefs?.edit()?.putLong(LAST_PAGE_KEY_PREFIX + bvid, cid)?.apply()
     }
 
     fun clearPosition(bvid: String, cid: Long = 0L) {

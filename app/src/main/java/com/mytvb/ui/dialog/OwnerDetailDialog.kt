@@ -395,7 +395,10 @@ class OwnerDetailDialog(
         // 独立背景/焦点文字色/DPAD 上下导航（该扩展幂等，重复绑定无害）。
         binding.tabLayout.enableDirectTabNavigation(
             onNavigateDown = {
-                tvFocusController?.focusPrimary() == true
+                // 焦点下探到内容列表；列表空/未布局时也吞掉按键，
+                // 避免几何搜索把焦点甩到相邻 tab（issue#190 4：下键隔一个合集跳）
+                tvFocusController?.focusPrimary()
+                true
             },
             onNavigateUp = {
                 // tab 正上方最近的可达控件是头部行排序按钮（全屏页同款：tab UP → 排序按钮）
@@ -942,7 +945,9 @@ class OwnerDetailDialog(
         tabLayout.visibility = View.VISIBLE
         tabLayout.enableDirectTabNavigation(
             onNavigateDown = {
-                tvFocusController?.focusPrimary() == true
+                // 同 setupTabBar：空列表也吞键，防止焦点在 tab 栏之间乱跳
+                tvFocusController?.focusPrimary()
+                true
             },
             onNavigateUp = {
                 // tab 正上方最近的可达控件是头部行排序按钮（全屏页同款：tab UP → 排序按钮）
@@ -1011,11 +1016,15 @@ class OwnerDetailDialog(
     }
 
     private fun focusDefault() {
+        // 默认焦点落当前 tab 第一行第一个视频（与其他页面统一，issue#190 4）；
+        // 空投稿等列表无内容时才退回关注按钮。列表 diff/布局可能晚一帧，补一次 post。
         binding.recyclerView.post {
-            if (binding.buttonFollow.isVisible) {
-                binding.buttonFollow.requestFocus()
-            } else {
-                tvFocusController?.focusPrimary()
+            if (tvFocusController?.focusPrimary() == true) return@post
+            binding.recyclerView.post {
+                if (tvFocusController?.focusPrimary() == true) return@post
+                if (binding.buttonFollow.isVisible) {
+                    binding.buttonFollow.requestFocus()
+                }
             }
         }
     }

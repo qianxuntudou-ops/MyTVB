@@ -46,6 +46,7 @@
     <string name="cartoon">动画</string>
     <string name="character_counter_pattern">%1$d/%2$d</string>
     <string name="choose_episode">选集</string>
+    <string name="player_archive_pages_hint">选集 · 共 %1$d P · OK 展开</string>
     <string name="chapter_list">章节列表</string>
     <string name="video_chapter">视频章节</string>
     <string name="chapter_playing">正在播放</string>
@@ -203,7 +204,7 @@
     <string name="hongguo_not_aired">该剧暂未开播</string>
     <string name="hongguo_coming_soon_btn">即将上线，敬请期待</string>
     <string name="hongguo_coming_soon_tag">即将上线</string>
-    <string name="hongguo_continue_episode">继续播放 第%1$d集</string>
+    <string name="hongguo_continue_episode">继续观看 第%1$d集</string>
     <string name="hongguo_start_watching">开始观看 第1集</string>
     <string name="hongguo_episode_page_range">第 %1$d-%2$d 集 · 共 %3$d 集</string>
     <string name="hongguo_watching_progress">正在看第 %1$d 集 · 共 %2$d 集</string>
@@ -634,7 +635,7 @@
     <string name="search">搜索</string>
     <string name="search_empty">搜不到东西，换个词试试</string>
     <string name="user_space_video_count">投稿视频：%1$d</string>
-    <string name="video_detail_pages_title">选集 (%1$d)</string>
+    <string name="video_detail_pages_title">分集（%1$d）</string>
     <string name="searchbar_scrolling_view_behavior">com.google.android.material.search.SearchBar$ScrollingViewBehavior</string>
     <string name="searchview_clear_text_content_description">Clear text</string>
     <string name="searchview_navigation_content_description">Back</string>

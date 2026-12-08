@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 分P宫格单格（issue#190 3-4）：纯文字 + 当前播放的波形，不再重复封面。 -->
+<androidx.appcompat.widget.LinearLayoutCompat xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/page_chip"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:background="@drawable/bg_season_page_chip"
+    android:focusable="true"
+    android:clickable="true"
+    android:paddingStart="@dimen/px16"
+    android:paddingEnd="@dimen/px16"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/px64">
+
+    <com.mytvb.core.ui.view.PlayingEqualizerView
+        android:id="@+id/iv_page_playing"
+        android:layout_width="@dimen/px26"
+        android:layout_height="@dimen/px20"
+        android:layout_marginEnd="@dimen/px10"
+        android:visibility="gone"
+        android:clickable="false"
+        android:focusable="false"
+        android:contentDescription="@null" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/text_page"
+        android:textSize="@dimen/px26"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1" />
+</androidx.appcompat.widget.LinearLayoutCompat>

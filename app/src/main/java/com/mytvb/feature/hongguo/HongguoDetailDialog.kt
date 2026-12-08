@@ -105,6 +105,17 @@ class HongguoDetailDialog(
         // holder，刚点过的 chip 焦点会跟着丢
         binding.recyclerPageChips.itemAnimator = null
         binding.buttonPlay.setOnClickListener { playEpisode(lastEpisodeIndex) }
+        // 播放按钮 ↓：落进度所在分页 chip（无分页行时直接落进度集），
+        // 不再依赖几何对齐落到相邻页 chip（issue#190 7）
+        binding.buttonPlay.setOnKeyListener { _, keyCode, event ->
+            if (event.action == android.view.KeyEvent.ACTION_DOWN &&
+                keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN
+            ) {
+                focusProgressPageChip()
+            } else {
+                false
+            }
+        }
         binding.buttonFavorite.setOnClickListener { toggleFavorite() }
         // 弹窗关闭：取消协程并作废挂起的自动切页任务（原实现 scope 不 cancel 会泄漏）
         setOnDismissListener {
@@ -459,6 +470,35 @@ class HongguoDetailDialog(
         }
     }
 
+    /** 播放按钮 ↓ 的落点：进度所在分页 chip（单页形态直接落进度集/第1集）。 */
+    private fun focusProgressPageChip(): Boolean {
+        val rv = binding.recyclerPageChips
+        val idx = pageChipAdapter.indexOfPage(pageStart)
+        if (rv.visibility != View.VISIBLE || idx < 0) {
+            return focusEpisodeCell(if (hasWatched) lastEpisodeIndex - 1 else 0)
+        }
+        rv.findViewHolderForAdapterPosition(idx)?.itemView?.let { target ->
+            if (target.requestFocus()) return true
+        }
+        rv.scrollToPosition(idx)
+        rv.post { rv.findViewHolderForAdapterPosition(idx)?.itemView?.requestFocus() }
+        return true
+    }
+
+    /** 聚焦当前页选集网格的第 [localIndex] 格（越界钳到 0；列表未布局时滚动后补聚焦）。 */
+    private fun focusEpisodeCell(localIndex: Int): Boolean {
+        val rv = binding.recyclerEpisodes
+        val count = episodeAdapter.itemCount
+        if (count <= 0) return false
+        val index = localIndex.coerceIn(0, count - 1)
+        rv.findViewHolderForAdapterPosition(index)?.itemView?.let { target ->
+            if (target.requestFocus()) return true
+        }
+        rv.scrollToPosition(index)
+        rv.post { rv.findViewHolderForAdapterPosition(index)?.itemView?.requestFocus() }
+        return true
+    }
+
     private fun refreshWatchingText() {
         val d = detail ?: return
         // 没看过不显示「正在看」（lastEpisodeIndex 兜底 1 不是真实进度）
@@ -585,11 +625,29 @@ class HongguoDetailDialog(
                     }
                 }, FocusAutoSwitch.DWELL_DELAY_MS)
             }
-            // 顶行 ↑ 回按钮行
+            // 顶行 ↑ 回按钮行；↓ 落该页目标集——进度页落正在看的集，其余页落首集
             holder.chip.setOnKeyListener { _, keyCode, event ->
-                keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP &&
-                    event.action == android.view.KeyEvent.ACTION_DOWN &&
-                    (binding.buttonPlay.requestFocus() || true)
+                if (event.action != android.view.KeyEvent.ACTION_DOWN) {
+                    return@setOnKeyListener false
+                }
+                when (keyCode) {
+                    android.view.KeyEvent.KEYCODE_DPAD_UP -> {
+                        binding.buttonPlay.requestFocus()
+                        true
+                    }
+                    android.view.KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        val progressLocal = lastEpisodeIndex - 1 - range.first
+                        val local = if (range.first == pageStart && hasWatched &&
+                            progressLocal in 0 until episodeAdapter.itemCount
+                        ) {
+                            progressLocal
+                        } else {
+                            0
+                        }
+                        focusEpisodeCell(local)
+                    }
+                    else -> false
+                }
             }
         }
     }

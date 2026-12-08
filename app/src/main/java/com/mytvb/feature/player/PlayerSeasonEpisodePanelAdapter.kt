@@ -1,112 +1,115 @@
 package com.mytvb.feature.player
 
+import android.content.Context
+import android.graphics.Outline
+import android.graphics.Typeface
+import android.util.TypedValue
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.KeyEvent
 import android.view.ViewOutlineProvider
-import android.graphics.Outline
-import android.graphics.drawable.Drawable
-import android.text.Spannable
-import android.text.SpannableStringBuilder
-import android.text.style.ImageSpan
-import androidx.recyclerview.widget.RecyclerView
+import android.widget.LinearLayout
+import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
-import com.mytvb.core.ui.image.ImageLoader
-import com.mytvb.core.ui.view.PlayingEqualizerDrawable
-import com.mytvb.core.common.log.AppLog
+import androidx.recyclerview.widget.RecyclerView
 import com.mytvb.R
-import com.mytvb.core.common.time.TimeUtils
 import com.mytvb.core.common.format.NumberUtils
-import com.mytvb.databinding.CellSeasonEpisodeItemBinding
+import com.mytvb.core.common.time.TimeUtils
+import com.mytvb.core.ui.image.ImageLoader
+import com.mytvb.core.ui.video.resolveThemedTextColor
+import com.mytvb.databinding.CellSeasonArchiveGroupBinding
+import com.mytvb.databinding.CellSeasonArchivePageBinding
+import com.mytvb.feature.player.SeasonArchiveGrouping.ArchiveGroup
 
 /**
- * 合集弹窗右侧列表的单组（50 个一组）视频列表。
- * 编号为全集连续编号，[startIndexOffset] 为本组第一项的全局下标（第 2 组即 50）。
+ * 合集面板列表（issue#190 3-4）：一个稿件一张主卡片，多P稿件的分P以 2 列宫格
+ * 挂在卡片下方。当前播放稿件默认展开并整块高亮，其余多P收起，卡片上提示
+ * 「选集 · 共 N P · OK 展开」。
+ *
+ * 播放器内部仍是扁平下标：[onClick] 收到的是 PlayableEpisode 的全局下标。
  */
 @UnstableApi
 class PlayerSeasonEpisodePanelAdapter(
     private val onClick: (globalIndex: Int) -> Unit,
-    private val onBackToTab: () -> Unit
-) : RecyclerView.Adapter<PlayerSeasonEpisodePanelAdapter.SeasonEpisodeViewHolder>() {
+    private val onGroupEdge: (fromPosition: Int, down: Boolean) -> Unit
+) : RecyclerView.Adapter<PlayerSeasonEpisodePanelAdapter.ArchiveGroupViewHolder>() {
 
-    private val items = mutableListOf<VideoPlayerViewModel.PlayableEpisode>()
-    private var startIndexOffset: Int = 0
+    private var groups: List<ArchiveGroup> = emptyList()
     private var selectedGlobalIndex: Int = -1
+    private val expandedKeys = linkedSetOf<String>()
+    private var recyclerView: RecyclerView? = null
 
-    fun submitGroup(
-        newItems: List<VideoPlayerViewModel.PlayableEpisode>,
-        offset: Int,
-        selectedGlobalIndex: Int
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        this.recyclerView = recyclerView
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        super.onDetachedFromRecyclerView(recyclerView)
+        this.recyclerView = null
+    }
+
+    fun submitGroups(
+        newGroups: List<ArchiveGroup>,
+        selectedGlobalIndex: Int,
+        expandedKeys: Collection<String>
     ) {
-        items.clear()
-        items.addAll(newItems)
-        startIndexOffset = offset
+        groups = newGroups
         this.selectedGlobalIndex = selectedGlobalIndex
+        this.expandedKeys.clear()
+        this.expandedKeys.addAll(expandedKeys)
         notifyDataSetChanged()
     }
 
     fun setSelectedGlobalIndex(index: Int) {
-        val old = selectedGlobalIndex
+        if (selectedGlobalIndex == index) return
         selectedGlobalIndex = index
-        val oldLocal = old - startIndexOffset
-        if (oldLocal in items.indices) {
-            notifyItemChanged(oldLocal)
-        }
-        val newLocal = selectedGlobalIndex - startIndexOffset
-        if (newLocal in items.indices) {
-            notifyItemChanged(newLocal)
-        }
+        notifyDataSetChanged()
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): SeasonEpisodeViewHolder {
-        val binding = CellSeasonEpisodeItemBinding.inflate(
+    fun groupIndexOf(globalIndex: Int): Int =
+        SeasonArchiveGrouping.groupIndexOf(groups, globalIndex)
+
+    fun groupKeyOf(globalIndex: Int): String? =
+        groups.getOrNull(groupIndexOf(globalIndex))?.key
+
+    fun isExpanded(group: ArchiveGroup): Boolean = group.key in expandedKeys
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ArchiveGroupViewHolder {
+        val binding = CellSeasonArchiveGroupBinding.inflate(
             LayoutInflater.from(parent.context),
             parent,
             false
         )
-        return SeasonEpisodeViewHolder(binding, onBackToTab)
+        return ArchiveGroupViewHolder(binding)
     }
 
-    override fun onBindViewHolder(holder: SeasonEpisodeViewHolder, position: Int) {
-        holder.bind(
-            item = items[position],
-            number = startIndexOffset + position + 1,
-            globalIndex = startIndexOffset + position,
-            isSelected = startIndexOffset + position == selectedGlobalIndex,
-            onClick = { onClick(startIndexOffset + position) }
-        )
+    override fun onBindViewHolder(holder: ArchiveGroupViewHolder, position: Int) {
+        holder.bind(groups[position])
     }
 
-    override fun getItemCount(): Int = items.size
+    override fun getItemCount(): Int = groups.size
 
-    class SeasonEpisodeViewHolder(
-        private val binding: CellSeasonEpisodeItemBinding,
-        private val onBackToTab: () -> Unit
+    inner class ArchiveGroupViewHolder(
+        private val binding: CellSeasonArchiveGroupBinding
     ) : RecyclerView.ViewHolder(binding.root) {
 
-        private var playingDrawable: PlayingEqualizerDrawable? = null
-        private val playingAnimCallback = object : Drawable.Callback {
-            override fun invalidateDrawable(d: Drawable) {
-                // 每帧推进回调这里，驱动 TextView 重绘下一帧
-                binding.textTitle.invalidate()
-            }
-
-            override fun scheduleDrawable(d: Drawable, what: Runnable, t: Long) {}
-            override fun unscheduleDrawable(d: Drawable, what: Runnable) {}
-        }
+        private val context = binding.root.context
+        // 主题强调色：六主题各自跟随，不写死 B 站粉
+        private val accent = resolveThemeColor(context, R.attr.focusEdgeColor, 0xFFFB7299.toInt())
+        private val normalTextColor = resolveThemedTextColor(
+            context,
+            android.R.attr.textColorPrimary,
+            0xFFEEEEEE.toInt()
+        )
+        private val chipGap = context.resources.getDimensionPixelSize(R.dimen.px8)
+        private val chipHeight = context.resources.getDimensionPixelSize(R.dimen.px64)
+        private val chipViews = ArrayList<View>()
+        private var boundGroup: ArchiveGroup? = null
 
         init {
-            binding.root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-                override fun onViewAttachedToWindow(v: View) {}
-                override fun onViewDetachedFromWindow(v: View) {
-                    playingDrawable?.stop()
-                }
-            })
-            // 封面圆角与首页卡片一致（px15）。圆角裁剪必须挂在外层封面容器
-            // （imageCover.parent，无 id 的 FrameLayout）而非 imageCover：底部
-            // 信息条是 imageCover 的兄弟 View，其渐变背景为直角且贴底铺满，
-            // 只裁 imageCover 时封面下缘的两个圆角会被它盖成直角。
+            // 封面圆角与首页视频卡片一致（px15）；裁剪挂封面父容器，底部信息条一起收角
             (binding.imageCover.parent as? ViewGroup)?.let { coverBox ->
                 coverBox.clipToOutline = true
                 coverBox.outlineProvider = object : ViewOutlineProvider() {
@@ -121,54 +124,39 @@ class PlayerSeasonEpisodePanelAdapter(
                     }
                 }
             }
-            // 列表内按返回键回到分组 tab（不关闭弹窗）；DOWN/UP 都消费，
-            // 防止 DOWN 穿透后 Dialog 层开始 tracking、UP 时关闭弹窗。
-            // 第一项按“上”同理回 tab。
-            binding.clickView.setOnKeyListener { _, keyCode, event ->
-                if (keyCode == KeyEvent.KEYCODE_BACK) {
-                    AppLog.i(
-                        "SeasonPanel",
-                        "item BACK action=${event.action} repeat=${event.repeatCount} " +
-                            "pos=$bindingAdapterPosition focused=${binding.clickView.hasFocus()}"
-                    )
+            binding.cardRow.setOnFocusChangeListener { _, hasFocus ->
+                val group = boundGroup ?: return@setOnFocusChangeListener
+                val playing = group.pages.any { it.globalIndex == selectedGlobalIndex }
+                binding.textTitle.isSelected = hasFocus || playing
+            }
+            binding.cardRow.setOnClickListener {
+                val position = bindingAdapterPosition
+                val group = groups.getOrNull(position) ?: return@setOnClickListener
+                if (SeasonArchiveGrouping.isMultiPage(group)) {
+                    if (isExpanded(group)) {
+                        collapseGroupAt(position)
+                    } else {
+                        expandAt(position)
+                    }
+                } else {
+                    onClick(group.pages.first().globalIndex)
                 }
+            }
+            binding.cardRow.setOnKeyListener { _, keyCode, event ->
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                val position = bindingAdapterPosition
+                val group = groups.getOrNull(position) ?: return@setOnKeyListener false
                 when (keyCode) {
-                    // BACK 不在 view 层拦截（MuMu Android 15 实测）：BACK 的
-                    // DOWN 会到达 item listener，且同一按键内 dispatcher 的
-                    // handleOnBackPressed 仍触发（view 层消费与否不影响）——
-                    // 若在此消费并把焦点移到 tab，dispatcher 判定时焦点已不在
-                    // 列表 → 一次按键直接关弹窗。全权交 backPressedDispatcher
-                    // 的 handler 判定（其时焦点仍在列表项上未被移动）：列表内
-                    // 回 tab、tab 上关闭。
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        // 仅首项响应：DOWN 即回 tab（DOWN 消费本身也阻止默认
-                        // 焦点查找把焦点飞到列表外）。UP 只消费不触发——从
-                        // 第 2 项按“上”时焦点移动发生在 DOWN，随后的 UP 已落在
-                        // 首项 listener 上，若 UP 也触发会表现为“焦点刚移到
-                        // 首项就自动跳回 tab”。
-                        if (bindingAdapterPosition == 0) {
-                            if (event.action == KeyEvent.ACTION_DOWN &&
-                                event.repeatCount == 0
-                            ) {
-                                onBackToTab()
-                            }
-                            true
-                        } else {
-                            false
-                        }
-                    }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        // 最后一项按“下”留在原地，避免焦点飞出列表
-                        if (event.action == KeyEvent.ACTION_DOWN) {
-                            val count = bindingAdapter?.itemCount ?: -1
-                            if (count > 0 && bindingAdapterPosition == count - 1) {
-                                return@setOnKeyListener true
-                            }
+                        if (SeasonArchiveGrouping.isMultiPage(group) && isExpanded(group)) {
+                            focusPageOf(group)
+                        } else {
+                            onGroupEdge(position, true)
                         }
-                        false
+                        true
                     }
-                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        // 纵向列表内左右无移动目标，消费掉避免焦点飞到 tab
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        onGroupEdge(position, false)
                         true
                     }
                     else -> false
@@ -176,85 +164,212 @@ class PlayerSeasonEpisodePanelAdapter(
             }
         }
 
-        /** [波形占位] + "N. " + 标题：播放中条目前置手绘播放波形（正片 lane 同款） */
-        private fun buildTitleSpannable(number: Int, title: CharSequence, isSelected: Boolean): CharSequence {
-            val prefix = "$number. "
-            if (!isSelected) {
-                playingDrawable?.stop()
-                return SpannableStringBuilder(prefix).append(title)
-            }
-            val drawable = ensurePlayingDrawable()
-            val iconSize = binding.root.resources.getDimensionPixelSize(R.dimen.px30)
-            drawable.setBounds(0, 0, iconSize, iconSize)
-            drawable.stop()
-            drawable.start()
-            // 首字符占位画动效，第二个空格做图标与序号的间距
-            return SpannableStringBuilder("  ").apply {
-                setSpan(
-                    ImageSpan(drawable, ImageSpan.ALIGN_CENTER),
-                    0, 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-                append(prefix)
-                append(title)
-            }
-        }
-
-        private fun ensurePlayingDrawable(): PlayingEqualizerDrawable {
-            playingDrawable?.let { return it }
-            val drawable = PlayingEqualizerDrawable.fromThemeAccent(binding.root.context)
-            drawable.callback = playingAnimCallback
-            playingDrawable = drawable
-            return drawable
-        }
-
-        fun bind(
-            item: VideoPlayerViewModel.PlayableEpisode,
-            number: Int,
-            globalIndex: Int,
-            isSelected: Boolean,
-            onClick: () -> Unit
-        ) {
-            // 序号与播放GIF并入标题文本流（[GIF]165. 标题）：独立列会把标题区
-            // 挤窄（issue#140 验收反馈），标题双行+滚动的可读空间最大化
-            val title = item.title.ifBlank {
-                binding.root.context.getString(R.string.choose_episode)
-            }
-            binding.textTitle.text = buildTitleSpannable(number, title, isSelected)
-            binding.textPubDate.text = TimeUtils.formatPubDate(item.pubDate)
+        fun bind(group: ArchiveGroup) {
+            boundGroup = group
+            val playing = group.pages.any { it.globalIndex == selectedGlobalIndex }
+            binding.groupRoot.isSelected = playing
+            binding.textTitle.text = group.card.archiveTitle.ifBlank { group.card.title }
+            binding.textTitle.setTextColor(if (playing) accent else normalTextColor)
+            binding.textTitle.setTypeface(
+                null,
+                if (playing) Typeface.BOLD else Typeface.NORMAL
+            )
+            binding.textPubDate.text = TimeUtils.formatPubDate(group.card.pubDate)
             binding.textPubDate.visibility =
-                if (item.pubDate > 0L) View.VISIBLE else View.INVISIBLE
-            // 必须走 loadVideoCover（16:9 规格）：普通 load 拼方图规格 @480w_480h_1c，
-            // 16:9 封面先被 CDN 居中裁成 1:1、再被 5:3 框 centerCrop 二次裁切，构图严重损失
-            ImageLoader.loadVideoCover(binding.imageCover, item.cover)
-            // 封面底部信息条：样式与首页推荐卡片一致（播放量/弹幕/时长）
-            if (item.playCount > 0L) {
-                binding.groupPlay.visibility = View.VISIBLE
-                binding.textPlayCount.text = NumberUtils.formatCount(item.playCount)
+                if (group.card.pubDate > 0L) View.VISIBLE else View.GONE
+            binding.textPlayCount.text = NumberUtils.formatCount(group.card.playCount)
+            binding.groupPlay.visibility =
+                if (group.card.playCount > 0L) View.VISIBLE else View.GONE
+            binding.textDanmaku.text = NumberUtils.formatCount(group.card.danmakuCount)
+            binding.groupDanmaku.visibility =
+                if (group.card.danmakuCount > 0L) View.VISIBLE else View.GONE
+            binding.textDuration.text = NumberUtils.formatDuration(group.card.duration)
+            binding.textDuration.visibility =
+                if (group.card.duration > 0L) View.VISIBLE else View.GONE
+            ImageLoader.loadVideoCover(binding.imageCover, group.card.cover)
+
+            val multi = SeasonArchiveGrouping.isMultiPage(group)
+            val expanded = multi && isExpanded(group)
+            binding.textMorePages.visibility = if (multi && !expanded) View.VISIBLE else View.GONE
+            binding.textMorePages.text = context.getString(
+                R.string.player_archive_pages_hint,
+                group.pages.size
+            )
+            if (expanded) {
+                rebuildPageChips(group)
             } else {
-                binding.groupPlay.visibility = View.GONE
+                chipViews.clear()
+                binding.pagesContainer.removeAllViews()
             }
-            if (item.danmakuCount > 0L) {
-                binding.groupDanmaku.visibility = View.VISIBLE
-                binding.textDanmaku.text = NumberUtils.formatCount(item.danmakuCount)
+            binding.pagesContainer.visibility = if (expanded) View.VISIBLE else View.GONE
+            binding.textTitle.isSelected = playing || binding.cardRow.hasFocus()
+        }
+
+        fun focusCard() {
+            binding.cardRow.requestFocus()
+        }
+
+        /** 组内默认焦点：展开的多P稿件落当前P/第一格，其余落卡片。 */
+        fun focusDefault() {
+            val group = boundGroup ?: return
+            if (SeasonArchiveGrouping.isMultiPage(group) && isExpanded(group)) {
+                focusPageOf(group)
             } else {
-                binding.groupDanmaku.visibility = View.GONE
+                focusCard()
             }
-            // 时长缺数据（如 PGC 剧集分集）时整块隐藏，不显示假的 00:00
-            if (item.duration > 0L) {
-                binding.textDuration.visibility = View.VISIBLE
-                binding.textDuration.text = NumberUtils.formatDuration(item.duration)
+        }
+
+        fun focusPageOf(group: ArchiveGroup) {
+            val targetGlobal = if (group.pages.any { it.globalIndex == selectedGlobalIndex }) {
+                selectedGlobalIndex
             } else {
-                binding.textDuration.visibility = View.GONE
+                group.pages.first().globalIndex
             }
-            binding.clickView.isSelected = isSelected
-            binding.root.isSelected = isSelected
-            binding.clickView.setOnClickListener { onClick() }
-            binding.clickView.isFocusable = true
-            binding.clickView.isClickable = true
-            binding.clickView.setOnFocusChangeListener { _, hasFocus ->
-                binding.textTitle.isSelected = hasFocus || isSelected
+            val localIndex = group.pages.indexOfFirst { it.globalIndex == targetGlobal }
+            chipViews.getOrNull(localIndex)?.requestFocus()
+        }
+
+        /**
+         * 2 列宫格。最后一行不足 2 个时右侧补同权重空位，保证每格等宽。
+         */
+        private fun rebuildPageChips(group: ArchiveGroup) {
+            chipViews.clear()
+            binding.pagesContainer.removeAllViews()
+            val pages = group.pages
+            var rowStart = 0
+            while (rowStart < pages.size) {
+                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+                for (column in 0..1) {
+                    val index = rowStart + column
+                    if (index >= pages.size) {
+                        row.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+                        continue
+                    }
+                    val page = pages[index]
+                    val chipBinding = CellSeasonArchivePageBinding.inflate(
+                        LayoutInflater.from(context),
+                        row,
+                        false
+                    )
+                    val chip = chipBinding.root
+                    val playing = page.globalIndex == selectedGlobalIndex
+                    chipBinding.textPage.text = page.episode.pageTitle
+                        .ifBlank { page.episode.title }
+                    chipBinding.textPage.setTextColor(if (playing) accent else normalTextColor)
+                    chipBinding.textPage.setTypeface(
+                        null,
+                        if (playing) Typeface.BOLD else Typeface.NORMAL
+                    )
+                    chip.isSelected = playing
+                    chipBinding.ivPagePlaying.visibility =
+                        if (playing) View.VISIBLE else View.GONE
+                    if (playing) {
+                        chipBinding.ivPagePlaying.setBarColor(accent)
+                        chipBinding.ivPagePlaying.setPlaying(true)
+                    }
+                    chip.setOnClickListener { onClick(page.globalIndex) }
+                    chip.setOnKeyListener { _, keyCode, event ->
+                        handleChipKey(group, rowStart, column, index, keyCode, event)
+                    }
+                    val params = LinearLayout.LayoutParams(0, chipHeight, 1f).apply {
+                        if (column == 1) marginStart = chipGap
+                    }
+                    row.addView(chip, params)
+                    chipViews.add(chip)
+                }
+                val rowParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    if (rowStart > 0) topMargin = chipGap
+                }
+                binding.pagesContainer.addView(row, rowParams)
+                rowStart += 2
             }
-            binding.textTitle.isSelected = binding.clickView.hasFocus() || isSelected
+        }
+
+        private fun handleChipKey(
+            group: ArchiveGroup,
+            rowStart: Int,
+            column: Int,
+            index: Int,
+            keyCode: Int,
+            event: KeyEvent
+        ): Boolean {
+            if (event.action != KeyEvent.ACTION_DOWN) return false
+            val count = group.pages.size
+            return when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (column == 0) true else {
+                        chipViews.getOrNull(index - 1)?.requestFocus()
+                        true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (index + 1 >= count) true else {
+                        chipViews.getOrNull(index + 1)?.requestFocus()
+                        true
+                    }
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (rowStart == 0) {
+                        binding.cardRow.requestFocus()
+                    } else {
+                        chipViews.getOrNull(index - 2)?.requestFocus()
+                    }
+                    true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (index + 2 < count) {
+                        chipViews.getOrNull(index + 2)?.requestFocus()
+                    } else {
+                        val position = bindingAdapterPosition
+                        if (position != RecyclerView.NO_POSITION) {
+                            onGroupEdge(position, true)
+                        }
+                    }
+                    true
+                }
+                else -> false
+            }
         }
     }
+
+    private fun expandAt(position: Int) {
+        val group = groups.getOrNull(position) ?: return
+        expandedKeys.add(group.key)
+        notifyItemChanged(position)
+        focusGroupAfterRebind(position, group, preferPage = true, retries = 4)
+    }
+
+    fun collapseGroupAt(position: Int) {
+        val group = groups.getOrNull(position) ?: return
+        expandedKeys.remove(group.key)
+        notifyItemChanged(position)
+        focusGroupAfterRebind(position, group, preferPage = false, retries = 4)
+    }
+
+    private fun focusGroupAfterRebind(
+        position: Int,
+        group: ArchiveGroup,
+        preferPage: Boolean,
+        retries: Int
+    ) {
+        recyclerView?.post {
+            val holder = recyclerView?.findViewHolderForAdapterPosition(position)
+                as? ArchiveGroupViewHolder
+            when {
+                holder == null && retries > 0 ->
+                    focusGroupAfterRebind(position, group, preferPage, retries - 1)
+                holder != null ->
+                    if (preferPage) holder.focusPageOf(group) else holder.focusCard()
+            }
+        }
+    }
+private fun resolveThemeColor(context: Context, attr: Int, fallback: Int): Int {
+    val value = TypedValue()
+    if (!context.theme.resolveAttribute(attr, value, true)) return fallback
+    return if (value.resourceId != 0) ContextCompat.getColor(context, value.resourceId) else value.data
+}
+
 }

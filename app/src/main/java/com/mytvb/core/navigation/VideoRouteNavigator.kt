@@ -26,7 +26,10 @@ object VideoRouteNavigator {
         playQueue: List<VideoModel> = emptyList(),
         seekPositionMs: Long = 0L,
         startEpisodeIndex: Int = -1,
-        forcePlayer: Boolean = false
+        forcePlayer: Boolean = false,
+        // 稿件级入口（首页卡片、详情页顶部播放）默认续播上次观看的分P；
+        // 用户明确点选某一 P 的入口（详情页分P列表）传 false，保留点击意图。
+        preferLastWatchedPage: Boolean = true
     ) {
         val traceId = PlaybackStartupTrace.newTraceId()
         val traceStartElapsedMs = PlaybackStartupTrace.nowMs()
@@ -76,11 +79,12 @@ object VideoRouteNavigator {
             }
         }
         AppLog.d(TAG, "openVideo: starting PlayerActivity")
+        val playbackVideo = if (preferLastWatchedPage) video.withLastWatchedPage() else video
         val shouldUseHistoryProgress = seekPositionMs <= 0L &&
             PlayerSettingsStore.load(context).resumeMode != ResumePlaybackMode.OFF
         PlayerActivity.start(
             context = context,
-            video = video,
+            video = playbackVideo,
             seekPositionMs = seekPositionMs.takeIf { it > 0L }
                 ?: if (shouldUseHistoryProgress) video.historyProgress * 1000L else 0L,
             playQueue = playQueue,
@@ -88,6 +92,23 @@ object VideoRouteNavigator {
             startupTraceId = traceId,
             startupTraceStartElapsedMs = traceStartElapsedMs
         )
+    }
+
+    /**
+     * 多P稿件所有分P共用 bvid；入口只带稿件 cid（通常是 P1）时，按本地记录换成
+     * 上次观看的分P，避免每次从详情页/首页卡片进入都回到 P1（issue#190 3-3）。
+     * PGC 集（bvid 空/带 epId）不参与。
+     */
+    private fun VideoModel.withLastWatchedPage(): VideoModel {
+        if (bvid.isBlank() || playbackEpId > 0L) return this
+        val lastCid = com.mytvb.feature.player.progress.PlaybackProgressStore
+            .getLastWatchedCid(bvid)
+        return if (lastCid > 0L && lastCid != cid) {
+            AppLog.d(TAG, "openVideo: resume last watched page bvid=$bvid cid=$cid -> $lastCid")
+            copy(cid = lastCid)
+        } else {
+            this
+        }
     }
 
     /**

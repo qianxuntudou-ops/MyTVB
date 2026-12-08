@@ -152,7 +152,9 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
 
     override fun focusEntryFromMainTab(): Boolean {
         if (_binding == null) return false
-        return focusTopTab()
+        // 与其他页面统一：进入电台页直接落第一个电台（issue#190 5），
+        // 列表未就绪（加载中/空）才退回页签，保证焦点不丢。
+        return focusStationListOrFallback() || focusTopTab()
     }
 
     override fun onBackPressed(): Boolean {

@@ -3,6 +3,7 @@ package com.mytvb.feature.cctv.vod
 import com.mytvb.core.ui.video.resolveThemedTextColor
 
 import android.content.Intent
+import android.os.Bundle
 import android.content.res.ColorStateList
 import android.util.TypedValue
 import android.view.KeyEvent
@@ -233,6 +234,9 @@ class CctvVodFragment : BaseFragment<FragmentCctvVodBinding>(),
         binding.tabSource.addTab(
             binding.tabSource.newTab().setText(R.string.cctv_vod_source_favorite)
         )
+        // 先按已保存的 source 选中再注册监听：addTab 默认选中第 0 个，若先挂监听
+        // 会把收藏页签的 source 重置成片库（issue#190 切走回来回到片库的根因）。
+        binding.tabSource.getTabAt(if (source == Source.FAVORITE) 1 else 0)?.select()
         binding.tabSource.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab) {
                 val next = if (tab.position == 0) Source.LIBRARY else Source.FAVORITE
@@ -655,8 +659,35 @@ class CctvVodFragment : BaseFragment<FragmentCctvVodBinding>(),
      * 从播放页返回时把焦点放回进入前那张卡片：否则焦点会落在侧边栏或列表首项，
      * 用户要继续挑下一部得重新找位置。
      */
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState?.getBoolean(KEY_SOURCE_FAVORITE, false) == true) {
+            source = Source.FAVORITE
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_SOURCE_FAVORITE, source == Source.FAVORITE)
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        if (!hidden) syncSourceTabSelection()
+    }
+
+    /** 切走再回来时 TabLayout 可能回到默认第 0 个 tab：按内存中的 source 重新选中（不触发重载）。 */
+    private fun syncSourceTabSelection() {
+        if (view == null) return
+        val index = if (source == Source.FAVORITE) 1 else 0
+        if (binding.tabSource.selectedTabPosition != index) {
+            binding.tabSource.getTabAt(index)?.select()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        syncSourceTabSelection()
         val albumId = lastLaunchedAlbumId ?: return
         lastLaunchedAlbumId = null
         if (view == null) return
@@ -678,10 +709,13 @@ class CctvVodFragment : BaseFragment<FragmentCctvVodBinding>(),
         }
     }
 
-    override fun focusEntryFromMainTab(): Boolean = focusPrimaryCard() || focusCategoryRow()
+    override fun focusEntryFromMainTab(): Boolean =
+        focusPrimaryCard() || focusCategoryRow() || focusSourceTabs()
 
     override fun focusEntryFromMainTab(anchorView: View?, preferSpatialEntry: Boolean): Boolean {
-        return focusPrimaryCard()
+        // 收藏页签可能为空（无卡片可聚焦）：逐级退回子分类行 / 片库·收藏页签，
+        // 保证从侧栏 RIGHT 回来时焦点一定落在本页可操作区域（issue#190 6）
+        return focusPrimaryCard() || focusCategoryRow() || focusSourceTabs()
     }
 
     override fun onBackPressed(): Boolean {
@@ -719,6 +753,7 @@ class CctvVodFragment : BaseFragment<FragmentCctvVodBinding>(),
         /** 筛选行里「首字母」chip 的位置（类型/地区/年份/首字母）。 */
         private const val LETTER_FILTER_INDEX = 3
         private const val DISABLED_ALPHA = 0.4f
+        private const val KEY_SOURCE_FAVORITE = "cctv_vod_source_favorite"
 
         fun newInstance(): CctvVodFragment = CctvVodFragment()
     }

@@ -295,6 +295,11 @@ class VideoPlayerViewModel(
         val playCount: Long = 0L,
         val danmakuCount: Long = 0L,
         val duration: Long = 0L,
+        // 合集面板「稿件卡片」与「分P宫格」两级标题（issue#190 3-4）：
+        // archiveTitle = 卡片主标题（稿件名），pageTitle = 分P短名（单P为空）。
+        val archiveTitle: String = title,
+        val pageTitle: String = "",
+        val pageNo: Int = 0,
         val source: EpisodeCatalogSource = EpisodeCatalogSource.PAGES
     )
 
@@ -1976,6 +1981,8 @@ class VideoPlayerViewModel(
             AppLog.i(TAG, "local_progress_skip no_identity bvid=$bvid cid=$currentCid")
             return
         }
+        // 看了几秒就退出的分P也要记下来（issue#190 3-3：下次从稿件级入口续播要回到这一 P）
+        PlaybackProgressStore.rememberWatchedPage(bvid, currentCid)
         val positionMs = PlayerInstancePool.attachedPlayerPositionMs()
             ?: _currentPosition.value
         if (positionMs < 5000L) {

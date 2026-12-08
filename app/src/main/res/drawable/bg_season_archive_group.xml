@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 合集面板「当前播放」整块高亮（issue#190 3-4）：卡片 + 分P宫格共用一层主题高亮底与描边。
+     色值走主题 attr（focusFillColor/focusEdgeColor），六主题各自跟随；不再写死 B 站粉。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true">
+        <shape>
+            <solid android:color="?attr/focusFillColor" />
+            <stroke android:width="@dimen/px3" android:color="?attr/focusEdgeColor" />
+            <corners android:radius="@dimen/px20" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <solid android:color="@android:color/transparent" />
+            <corners android:radius="@dimen/px20" />
+        </shape>
+    </item>
+</selector>
