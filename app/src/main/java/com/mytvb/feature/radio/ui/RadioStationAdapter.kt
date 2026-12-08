@@ -30,22 +30,24 @@ class RadioStationAdapter(
     private val onRightEdge: (() -> Boolean)? = null,
 ) : ListAdapter<RadioStation, RadioStationAdapter.ViewHolder>(DIFF_CALLBACK) {
 
+    enum class PlaybackVisual { NONE, LOADING, PLAYING }
+
     private var favoriteIds: Set<String> = emptySet()
     private var playingStationId: String? = null
-    private var playingAnimating: Boolean = false
+    private var playbackVisual: PlaybackVisual = PlaybackVisual.NONE
 
     fun updateFavoriteIds(ids: Set<String>) {
         favoriteIds = ids
     }
 
-    fun updatePlayingStationId(stationId: String?, animating: Boolean) {
-        if (playingStationId == stationId && playingAnimating == animating) return
+    fun updatePlayingStationId(stationId: String?, visual: PlaybackVisual) {
+        if (playingStationId == stationId && playbackVisual == visual) return
         val previousId = playingStationId
         playingStationId = stationId
-        playingAnimating = animating
+        playbackVisual = visual
         val list = currentList
         if (previousId == stationId) {
-            // 同一台的播放/暂停切换,只刷新该条目
+            // 同一台的连接中/播放/暂停切换,只刷新该条目
             if (stationId != null) {
                 val index = list.indexOfFirst { it.id == stationId }
                 if (index >= 0) {
@@ -223,14 +225,18 @@ class RadioStationAdapter(
 
         fun bindPlayingState(stationId: String) {
             boundStationId = stationId
-            val showPlaying = boundStationId == playingStationId && playingAnimating
+            val visual = if (boundStationId == playingStationId) playbackVisual else PlaybackVisual.NONE
+            val showPlaying = visual == PlaybackVisual.PLAYING
+            val showLoading = visual == PlaybackVisual.LOADING
             binding.ivStationPlaying.visibility = if (showPlaying) View.VISIBLE else View.GONE
             binding.ivStationPlaying.setPlaying(showPlaying)
+            binding.flStationLoading.visibility = if (showLoading) View.VISIBLE else View.GONE
             applyFocusColors(binding.root.isFocused)
         }
 
         fun onRecycled() {
             binding.ivStationPlaying.setPlaying(false)
+            binding.flStationLoading.visibility = View.GONE
         }
 
         private fun applyFocusColors(hasFocus: Boolean) {

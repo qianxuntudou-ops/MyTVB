@@ -22,6 +22,29 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
+    <FrameLayout
+        android:id="@+id/fl_station_loading"
+        android:layout_width="@dimen/px88"
+        android:layout_height="@dimen/px88"
+        android:background="@drawable/bg_radio_station_loading"
+        android:clickable="false"
+        android:focusable="false"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="@id/iv_station_logo"
+        app:layout_constraintEnd_toEndOf="@id/iv_station_logo"
+        app:layout_constraintStart_toStartOf="@id/iv_station_logo"
+        app:layout_constraintTop_toTopOf="@id/iv_station_logo">
+
+        <com.mytvb.core.ui.view.LoadingSpinnerView
+            android:id="@+id/pb_station_loading"
+            android:layout_width="@dimen/px44"
+            android:layout_height="@dimen/px44"
+            android:layout_gravity="center"
+            android:clickable="false"
+            android:focusable="false" />
+
+    </FrameLayout>
+
     <TextView
         android:id="@+id/tv_station_name"
         android:layout_width="0dp"

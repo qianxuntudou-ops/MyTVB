@@ -289,9 +289,18 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
                     } else {
                         errorToastShown = false
                     }
+                    val visual = when {
+                        playbackState.status == RadioPlaybackStatus.CONNECTING ->
+                            RadioStationAdapter.PlaybackVisual.LOADING
+                        playbackState.status == RadioPlaybackStatus.PLAYING && playbackState.buffering ->
+                            RadioStationAdapter.PlaybackVisual.LOADING
+                        playbackState.status == RadioPlaybackStatus.PLAYING ->
+                            RadioStationAdapter.PlaybackVisual.PLAYING
+                        else -> RadioStationAdapter.PlaybackVisual.NONE
+                    }
                     stationAdapter.updatePlayingStationId(
                         if (playbackState.isActive) playbackState.station?.id else null,
-                        playbackState.status == RadioPlaybackStatus.PLAYING,
+                        visual,
                     )
                     updateSidebarPlayingIndicator()
                 }
