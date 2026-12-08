@@ -136,10 +136,13 @@ fun DynamicFeedItem.toVideoModel(): VideoModel? {
     val badgeText = archive.badge?.text.orEmpty().trim()
     val isCharging = basic?.isOnlyFans == true || badgeText == BADGE_CHARGING_EXCLUSIVE
     val isCoop = badgeText == BADGE_COOP_VIDEO || author?.pubAction == PUB_ACTION_COOP
-    val dynamicBadge = if (badgeText == DynamicVideoClassifier.BADGE_TEXT_DYNAMIC_VIDEO) {
-        DynamicVideoClassifier.BADGE_TEXT_DYNAMIC_VIDEO
-    } else {
-        ""
+    // 角标文本透传（卡片右上官方深玫红圆角标同款文案）：「投稿视频/充电专属」不进文本标
+    // （充电走 isCharging 布尔标带闪电渲染），「合作视频/动态视频」透传；badge 缺失时按 pub_action 兜底
+    val dynamicBadge = when {
+        badgeText == BADGE_COOP_VIDEO -> BADGE_COOP_VIDEO
+        badgeText == DynamicVideoClassifier.BADGE_TEXT_DYNAMIC_VIDEO -> DynamicVideoClassifier.BADGE_TEXT_DYNAMIC_VIDEO
+        isCoop -> BADGE_COOP_VIDEO
+        else -> ""
     }
     return VideoModel(
         aid = archive.aid.trim().toLongOrNull() ?: 0L,

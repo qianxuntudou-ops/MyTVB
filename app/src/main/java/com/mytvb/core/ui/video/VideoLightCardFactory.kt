@@ -39,6 +39,9 @@ enum class VideoCardCoverRatio(val aspectWidth: Int, val aspectHeight: Int) {
     POSTER_4_5(4, 5)
 }
 
+/** B 站内容角标官方底色（2026-12 官方高清取样 #8A2A4A）：封面 overlay 与历史页 adapter 共用 */
+internal val VIDEO_BADGE_COLOR_OFFICIAL = 0xFF8A2A4A.toInt()
+
 object VideoLightCardFactory {
 
     fun create(
@@ -463,7 +466,7 @@ class VideoCoverMetaOverlayView @JvmOverloads constructor(
         if (rankBadgeText.isNotBlank()) {
             drawBadgeFlushLeft(canvas, rankBadgeText, rankBadgeColor, rankBadgeTextColor)
         }
-        // 右上 flush 角标链：季数贴角，状态标签在其左；typeBadge（B站历史/直播）保持浮层位不变
+        // 右上 flush 角标链：季数贴角，状态标签在其左；与 B 站缎带链不同卡（红果/红果路径互斥）
         var flushRight = width.toFloat()
         if (seasonBadgeText.isNotBlank()) {
             flushRight = drawBadgeFlushRight(canvas, seasonBadgeText, flushRight, seasonBadgeColor) - metrics.badgeGap
@@ -471,20 +474,22 @@ class VideoCoverMetaOverlayView @JvmOverloads constructor(
         if (statusBadgeText.isNotBlank()) {
             drawBadgeFlushRight(canvas, statusBadgeText, flushRight, statusBadgeColor, statusBadgeTextColor)
         }
-        if (showChargeBadge) {
-            right = drawBadge(canvas, context.getString(R.string.core_badge_charge_exclusive), right, top, 0xFFF6A11B.toInt()) - metrics.badgeGap
+        // B 站内容角标（官方动态流同款：深玫红圆角矩形、右上浮层位，充电专属带白色闪电）：
+        // 类型标最右，充电/合作/互动依次向左。动态流 v1 已把「合作视频」并入 typeBadgeText，
+        // 布尔兜底与文本标重复时跳过防双标
+        val chargeBadgeText = context.getString(R.string.core_badge_charge_exclusive)
+        val coopBadgeText = context.getString(R.string.core_badge_coop_video)
+        if (typeBadgeText.isNotBlank()) {
+            right = drawBadge(canvas, typeBadgeText, right, top, typeBadgeColor) - metrics.badgeGap
+        }
+        if (showChargeBadge && typeBadgeText != chargeBadgeText) {
+            right = drawBadge(canvas, chargeBadgeText, right, top, BADGE_COLOR_OFFICIAL, showFlash = true) - metrics.badgeGap
+        }
+        if (showCoopBadge && typeBadgeText != coopBadgeText) {
+            right = drawBadge(canvas, coopBadgeText, right, top, BADGE_COLOR_OFFICIAL) - metrics.badgeGap
         }
         if (showInteractionBadge) {
-            right = drawBadge(canvas, context.getString(R.string.core_badge_interaction), right, top, 0xFFFB7299.toInt()) - metrics.badgeGap
-        }
-        // 联合投稿「合作」胶囊标（issue#157）：与详情页/评论区 UP 标同款粉胶囊
-        if (showCoopBadge) {
-            right = drawBadgePill(canvas, context.getString(R.string.core_badge_coop), right, top, COOP_BADGE_COLOR) - metrics.badgeGap
-        }
-        // 类型角标（历史记录「国创/电视剧/番剧…」与直播「直播中/未开播」），
-        // 对齐官方：粉底白字（未开播灰底），排在功能角标左侧
-        if (typeBadgeText.isNotBlank()) {
-            drawBadge(canvas, typeBadgeText, right, top, typeBadgeColor)
+            drawBadge(canvas, context.getString(R.string.core_badge_interaction), right, top, BADGE_COLOR_OFFICIAL)
         }
     }
 
@@ -545,46 +550,33 @@ class VideoCoverMetaOverlayView @JvmOverloads constructor(
         return left
     }
 
-    private fun drawBadge(canvas: Canvas, text: String, right: Float, top: Float, color: Int): Float {
+    /** B 站内容角标（官方动态流同款深玫红圆角矩形）：右上浮层位，返回左边界供链式排布。
+     *  [showFlash] 时文字左侧画白色闪电（充电专属官方同款）。 */
+    private fun drawBadge(canvas: Canvas, text: String, right: Float, top: Float, color: Int, showFlash: Boolean = false): Float {
         val fm = badgeTextPaint.fontMetrics
         val textWidth = badgeTextPaint.measureText(text)
-        val badgeWidth = textWidth + metrics.px8 * 2
+        val flashSize = if (showFlash) (fm.bottom - fm.top) * FLASH_ICON_RATIO else 0f
+        val badgeWidth = textWidth + metrics.px8 * 2 + flashSize + if (showFlash) metrics.px4.toFloat() else 0f
         val badgeHeight = ceil((fm.bottom - fm.top).toDouble()).toFloat() + metrics.px3 * 2
         val left = right - badgeWidth
         badgeRect.set(left, top, right, top + badgeHeight)
         badgePaint.color = color
         canvas.drawRoundRect(badgeRect, metrics.badgeRadius.toFloat(), metrics.badgeRadius.toFloat(), badgePaint)
-        canvas.drawText(text, left + metrics.px8, top + metrics.px3 - fm.top, badgeTextPaint)
+        var textX = left + metrics.px8
+        if (showFlash) {
+            val savedColor = badgePaint.color
+            badgePaint.color = Color.WHITE
+            canvas.save()
+            canvas.translate(textX, top + (badgeHeight - flashSize) / 2f)
+            val scale = flashSize / FLASH_PATH_BOX
+            canvas.scale(scale, scale)
+            canvas.drawPath(FLASH_BADGE_PATH, badgePaint)
+            canvas.restore()
+            badgePaint.color = savedColor
+            textX += flashSize + metrics.px4
+        }
+        canvas.drawText(text, textX, top + metrics.px3 - fm.top, badgeTextPaint)
         return left
-    }
-
-    /**
-     * 全圆角胶囊标（issue#157 联合投稿「合作」）：与详情页/评论区 UP 标同款粉胶囊；
-     * 不同于 [drawBadge] 的 px5 小圆角，胶囊半径取半高。
-     */
-    private fun drawBadgePill(canvas: Canvas, text: String, right: Float, top: Float, color: Int): Float {
-        val fm = badgeTextPaint.fontMetrics
-        val textWidth = badgeTextPaint.measureText(text)
-        val w = textWidth + metrics.px8 * 2
-        val h = ceil((fm.bottom - fm.top).toDouble()).toFloat() + metrics.px3 * 2
-        val left = right - w
-        badgeRect.set(left, top, right, top + h)
-        badgePaint.color = color
-        canvas.drawRoundRect(badgeRect, h / 2f, h / 2f, badgePaint)
-        canvas.drawText(text, left + metrics.px8, top + metrics.px3 - fm.top, badgeTextPaint)
-        return left
-    }
-
-    /** 左上角标变体：锚定 [left] 从左往右画，返回右边界。 */    private fun drawBadgeLeft(canvas: Canvas, text: String, left: Float, top: Float, color: Int): Float {
-        val fm = badgeTextPaint.fontMetrics
-        val textWidth = badgeTextPaint.measureText(text)
-        val badgeWidth = textWidth + metrics.px8 * 2
-        val badgeHeight = ceil((fm.bottom - fm.top).toDouble()).toFloat() + metrics.px3 * 2
-        badgeRect.set(left, top, left + badgeWidth, top + badgeHeight)
-        badgePaint.color = color
-        canvas.drawRoundRect(badgeRect, metrics.badgeRadius.toFloat(), metrics.badgeRadius.toFloat(), badgePaint)
-        canvas.drawText(text, left + metrics.px8, top + metrics.px3 - fm.top, badgeTextPaint)
-        return left + badgeWidth
     }
 
     fun bindProgress(max: Int, progress: Int, visible: Boolean) {
@@ -618,10 +610,28 @@ class VideoCoverMetaOverlayView @JvmOverloads constructor(
     private companion object {
         // 官方历史记录观看进度条同款 B 站粉
         private const val PLAYER_PROGRESS_COLOR = 0xFFFB7299.toInt()
-        private val TYPE_BADGE_COLOR_DEFAULT = 0xFFFB7299.toInt()
 
-        /** 「合作」胶囊标底色：与详情页/评论区 UP 标（@color/pink）同款 */
-        private val COOP_BADGE_COLOR = 0xFFE9618D.toInt()
+        /** B 站内容角标官方底色（合作视频/充电专属/动态视频/互动等） */
+        private val BADGE_COLOR_OFFICIAL = VIDEO_BADGE_COLOR_OFFICIAL
+        private val TYPE_BADGE_COLOR_DEFAULT = BADGE_COLOR_OFFICIAL
+
+        /** 充电专属闪电图标高占角标文字行高比例（官方约 0.6） */
+        private const val FLASH_ICON_RATIO = 0.62f
+
+        /** 闪电矢量原始坐标盒（24x24 标准图标栅格） */
+        private const val FLASH_PATH_BOX = 24f
+
+        /** 充电专属闪电（白色，绘制时按角标行高缩放平移） */
+        private val FLASH_BADGE_PATH = Path().apply {
+            moveTo(7f, 2f)
+            lineTo(7f, 13f)
+            lineTo(10f, 13f)
+            lineTo(10f, 22f)
+            lineTo(17f, 10f)
+            lineTo(13f, 10f)
+            lineTo(17f, 2f)
+            close()
+        }
     }
 
     private class OverlayAssets(

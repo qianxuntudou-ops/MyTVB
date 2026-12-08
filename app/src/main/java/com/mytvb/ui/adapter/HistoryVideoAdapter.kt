@@ -15,6 +15,7 @@ import com.mytvb.core.common.format.NumberUtils
 import com.mytvb.core.common.log.VideoCardPerfLogger
 import com.mytvb.core.common.time.TimeUtils
 import com.mytvb.core.ui.focus.VideoCardFocusHelper
+import com.mytvb.core.ui.video.VIDEO_BADGE_COLOR_OFFICIAL
 import com.mytvb.core.ui.video.VideoCardViews
 import com.mytvb.core.ui.video.VideoLightCardFactory
 import com.mytvb.ui.dialog.VideoCardMenuDialog
@@ -317,14 +318,14 @@ class HistoryVideoAdapter(
             if (isLive) {
                 if (item.liveStatus == 1) {
                     typeBadgeText = item.badge.ifBlank { views.root.context.getString(R.string.adapter_live_streaming) }
-                    typeBadgeColor = 0xFFFB7299.toInt()
+                    typeBadgeColor = VIDEO_BADGE_COLOR_OFFICIAL
                 } else {
                     typeBadgeText = item.badge.ifBlank { views.root.context.getString(R.string.adapter_live_not_started) }
                     typeBadgeColor = 0xFF999999.toInt()
                 }
             } else {
                 typeBadgeText = item.badge
-                typeBadgeColor = 0xFFFB7299.toInt()
+                typeBadgeColor = VIDEO_BADGE_COLOR_OFFICIAL
             }
             views.coverMetaOverlay.bind(
                 showPlayCount = false,
