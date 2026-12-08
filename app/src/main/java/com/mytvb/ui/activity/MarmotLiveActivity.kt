@@ -73,6 +73,8 @@ import kotlin.math.abs
  */
 class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
+    override fun shouldForceLandscape(): Boolean = true
+
     companion object {
         private const val TAG = "MarmotLiveActivity"
         /** 播放UI无操作自动隐藏延时（对齐普通视频播放器控制栏 5s）。 */

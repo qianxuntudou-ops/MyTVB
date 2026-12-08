@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="utf-8"?>
+<HorizontalScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/px96"
+    android:background="@color/transparent"
+    android:clipToPadding="false"
+    android:fillViewport="true"
+    android:overScrollMode="never"
+    android:scrollbars="none">
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/px14"
+        android:paddingEnd="@dimen/px14">
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/button_home"
+            android:layout_width="@dimen/px76"
+            android:layout_height="@dimen/px76"
+            android:layout_marginStart="@dimen/px6"
+            android:layout_marginEnd="@dimen/px6"
+            android:background="@drawable/tab_round_background"
+            android:clickable="true"
+            android:contentDescription="@string/home"
+            android:focusable="true"
+            android:padding="@dimen/px12"
+            android:stateListAnimator="@animator/scale_focus_press"
+            app:srcCompat="@drawable/ic_home"
+            app:tint="?attr/tabBarNormal" />
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/button_category"
+            android:layout_width="@dimen/px76"
+            android:layout_height="@dimen/px76"
+            android:layout_marginStart="@dimen/px6"
+            android:layout_marginEnd="@dimen/px6"
+            android:background="@drawable/tab_round_background"
+            android:clickable="true"
+            android:contentDescription="@string/zone"
+            android:focusable="true"
+            android:padding="@dimen/px12"
+            android:stateListAnimator="@animator/scale_focus_press"
+            app:srcCompat="@drawable/tab_recommend"
+            app:tint="?attr/tabBarNormal" />
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/button_dynamic"
+            android:layout_width="@dimen/px76"
+            android:layout_height="@dimen/px76"
+            android:layout_marginStart="@dimen/px6"
+            android:layout_marginEnd="@dimen/px6"
+            android:background="@drawable/tab_round_background"
+            android:clickable="true"
+            android:contentDescription="@string/dynamic"
+            android:focusable="true"
+            android:padding="@dimen/px14"
+            android:stateListAnimator="@animator/scale_focus_press"
+            app:srcCompat="@drawable/tab_dynamic"
+            app:tint="?attr/tabBarNormal" />
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/button_live"
+            android:layout_width="@dimen/px76"
+            android:layout_height="@dimen/px76"
+            android:layout_marginStart="@dimen/px6"
+            android:layout_marginEnd="@dimen/px6"
+            android:background="@drawable/tab_round_background"
+            android:clickable="true"
+            android:contentDescription="@string/live"
+            android:focusable="true"
+            android:padding="@dimen/px14"
+            android:stateListAnimator="@animator/scale_focus_press"
+            app:srcCompat="@drawable/tab_live"
+            app:tint="?attr/tabBarNormal" />
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/button_cctv_live"
+            android:layout_width="@dimen/px76"
+            android:layout_height="@dimen/px76"
+            android:layout_marginStart="@dimen/px6"
+            android:layout_marginEnd="@dimen/px6"
+            android:background="@drawable/tab_round_background"
+            android:clickable="true"
+            android:contentDescription="@string/cctv_live"
+            android:focusable="true"
+            android:padding="@dimen/px14"
+            android:stateListAnimator="@animator/scale_focus_press"
+            android:visibility="gone"
+            app:srcCompat="@drawable/ic_tv"
+            app:tint="?attr/tabBarNormal" />
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/button_cctv_vod"
+            android:layout_width="@dimen/px76"
+            android:layout_height="@dimen/px76"
+            android:layout_marginStart="@dimen/px6"
+            android:layout_marginEnd="@dimen/px6"
+            android:background="@drawable/tab_round_background"
+            android:clickable="true"
+            android:contentDescription="@string/cctv_vod"
+            android:focusable="true"
+            android:padding="@dimen/px14"
+            android:stateListAnimator="@animator/scale_focus_press"
+            app:srcCompat="@drawable/ic_cctv"
+            app:tint="?attr/tabBarNormal" />
+
+        <FrameLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content">
+
+            <androidx.appcompat.widget.AppCompatImageView
+                android:id="@+id/button_radio"
+                android:layout_width="@dimen/px76"
+                android:layout_height="@dimen/px76"
+                android:layout_marginStart="@dimen/px6"
+                android:layout_marginEnd="@dimen/px6"
+                android:background="@drawable/tab_round_background"
+                android:clickable="true"
+                android:contentDescription="@string/radio_entry"
+                android:focusable="true"
+                android:padding="@dimen/px14"
+                android:stateListAnimator="@animator/scale_focus_press"
+                android:visibility="gone"
+                app:srcCompat="@drawable/ic_radio"
+                app:tint="?attr/tabBarNormal" />
+
+            <com.mytvb.core.ui.view.PlayingEqualizerView
+                android:id="@+id/iv_radio_playing"
+                android:layout_width="@dimen/px28"
+                android:layout_height="@dimen/px20"
+                android:layout_gravity="bottom|end"
+                android:layout_marginEnd="@dimen/px10"
+                android:layout_marginBottom="@dimen/px6"
+                android:clickable="false"
+                android:contentDescription="@null"
+                android:focusable="false"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/button_hongguo"
+            android:layout_width="@dimen/px76"
+            android:layout_height="@dimen/px76"
+            android:layout_marginStart="@dimen/px6"
+            android:layout_marginEnd="@dimen/px6"
+            android:background="@drawable/tab_round_background"
+            android:clickable="true"
+            android:contentDescription="@string/hongguo"
+            android:focusable="true"
+            android:padding="@dimen/px14"
+            android:stateListAnimator="@animator/scale_focus_press"
+            android:visibility="gone"
+            app:srcCompat="@drawable/ic_hongguo"
+            app:tint="?attr/tabBarNormal" />
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/button_me"
+            android:layout_width="@dimen/px76"
+            android:layout_height="@dimen/px76"
+            android:layout_marginStart="@dimen/px6"
+            android:layout_marginEnd="@dimen/px6"
+            android:background="@drawable/tab_round_background"
+            android:clickable="true"
+            android:contentDescription="@string/me"
+            android:focusable="true"
+            android:padding="@dimen/px14"
+            android:stateListAnimator="@animator/scale_focus_press"
+            app:srcCompat="@drawable/tab_me"
+            app:tint="?attr/tabBarNormal" />
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/button_search"
+            android:layout_width="@dimen/px76"
+            android:layout_height="@dimen/px76"
+            android:layout_marginStart="@dimen/px6"
+            android:layout_marginEnd="@dimen/px6"
+            android:background="@drawable/tab_round_background"
+            android:clickable="true"
+            android:contentDescription="@string/search"
+            android:focusable="true"
+            android:padding="@dimen/px18"
+            android:stateListAnimator="@animator/scale_focus_press"
+            app:srcCompat="@drawable/ic_search"
+            app:tint="?attr/tabBarNormal" />
+
+        <com.mytvb.core.ui.image.AvatarBadgeView
+            android:id="@+id/image_avatar"
+            android:layout_width="@dimen/px76"
+            android:layout_height="@dimen/px76"
+            android:layout_marginStart="@dimen/px6"
+            android:layout_marginEnd="@dimen/px6"
+            android:background="@drawable/tab_round_background"
+            android:clickable="true"
+            android:contentDescription="@string/user"
+            android:focusable="true"
+            android:padding="@dimen/px12"
+            android:scaleType="centerCrop"
+            android:stateListAnimator="@animator/scale_focus_press"
+            app:srcCompat="@drawable/default_avatar" />
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/button_setting"
+            android:layout_width="@dimen/px76"
+            android:layout_height="@dimen/px76"
+            android:layout_marginStart="@dimen/px6"
+            android:layout_marginEnd="@dimen/px6"
+            android:background="@drawable/tab_round_background"
+            android:clickable="true"
+            android:contentDescription="@string/setting"
+            android:focusable="true"
+            android:padding="@dimen/px16"
+            android:stateListAnimator="@animator/scale_focus_press"
+            app:srcCompat="@drawable/ic_setting"
+            app:tint="?android:attr/textColorPrimary" />
+    </LinearLayout>
+</HorizontalScrollView>

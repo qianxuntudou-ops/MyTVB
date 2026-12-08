@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mytvb.R
 import com.mytvb.core.ui.base.DialogWindowFit
+import com.mytvb.core.ui.base.isPortraitScreen
 import com.mytvb.databinding.CellHongguoPanelItemBinding
 import com.mytvb.databinding.DialogHongguoRightPanelBinding
 
@@ -56,16 +57,29 @@ class HongguoRightPanelDialog private constructor(
         super.onCreate(savedInstanceState)
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         binding = DialogHongguoRightPanelBinding.inflate(LayoutInflater.from(hostContext))
-        DialogWindowFit.overlay(
-            dialog = this,
-            content = binding.root,
-            widthPx = context.resources.getDimensionPixelSize(R.dimen.px600),
-            fillHeight = true,
-            gravity = Gravity.END,
-            tag = "hongguo_right_panel"
-        )
-        // 右侧抽屉动画：开=右缘滑入，关=右飞出（CommentPanelDialog 同款）
-        window?.setWindowAnimations(R.style.CommentPanelWindowAnimation)
+        if (hostContext.resources.isPortraitScreen()) {
+            val dm = hostContext.resources.displayMetrics
+            DialogWindowFit.overlay(
+                dialog = this,
+                content = binding.root,
+                widthPx = dm.widthPixels,
+                heightPx = (dm.heightPixels * 0.65f).toInt(),
+                fillHeight = false,
+                gravity = Gravity.BOTTOM,
+                tag = "hongguo_right_panel"
+            )
+        } else {
+            DialogWindowFit.overlay(
+                dialog = this,
+                content = binding.root,
+                widthPx = context.resources.getDimensionPixelSize(R.dimen.px600),
+                fillHeight = true,
+                gravity = Gravity.END,
+                tag = "hongguo_right_panel"
+            )
+            // 右侧抽屉动画：开=右缘滑入，关=右飞出（CommentPanelDialog 同款）
+            window?.setWindowAnimations(R.style.CommentPanelWindowAnimation)
+        }
 
         binding.textTitle.text = title
         binding.recyclerOptions.isFocusable = false

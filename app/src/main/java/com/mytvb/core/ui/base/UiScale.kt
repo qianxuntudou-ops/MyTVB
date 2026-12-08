@@ -88,6 +88,11 @@ object UiScale {
      * inflate 的 View 创建前调用，不能在此产生临时对象。
      */
     fun designScale(screenW: Int, screenH: Int): Float {
+        // 竖屏手机/平板模式：按 720×1280 竖屏基准换算（1080×2400 手机 → 1.5x，
+        // px30 正文渲染为 45px ≈ 15dp，视觉与原生手机端一致；横屏逻辑保持零改动）。
+        if (screenW in 1 until screenH) {
+            return minOf(screenW / 720f, screenH / 1280f).coerceAtLeast(0.45f)
+        }
         var tierScale = TIERS.first().scale
         var bestW = -1
         for (tier in TIERS) {

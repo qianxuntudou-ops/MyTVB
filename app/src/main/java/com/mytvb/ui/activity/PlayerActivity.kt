@@ -69,6 +69,7 @@ import com.mytvb.feature.player.PlaybackStartupTrace
 import com.mytvb.feature.player.PlaybackUiCoordinator
 import com.mytvb.feature.player.PlayerOverlayCoordinator
 import com.mytvb.feature.player.PlayerSessionCoordinator
+import com.mytvb.feature.player.PortraitPlayerHalfScreenController
 import com.mytvb.feature.player.SeekSession
 import com.mytvb.feature.player.SlimTimelineRenderer
 import com.mytvb.feature.player.VideoPlayerAutoPlayController
@@ -414,6 +415,16 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
     private lateinit var playbackEndPanelController: PlaybackEndPanelController
     private lateinit var overlayUiController: VideoPlayerOverlayController
     private lateinit var resumeHintController: VideoPlayerResumeHintController
+    private var portraitHalfScreenController: PortraitPlayerHalfScreenController? = null
+
+    override fun recreateOnOrientationChange(): Boolean = false
+
+    override fun applyPortraitCutoutInset(): Boolean = false
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        portraitHalfScreenController?.onConfigurationChanged()
+    }
 
     private var latestVideoInfo: VideoDetailModel? = null
     private lateinit var playerSettings: PlayerSettings
@@ -1300,6 +1311,7 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         playerView.setControllerVisibilityListener(object : MyPlayerView.ControllerVisibilityListener {
             override fun onVisibilityChanged(visibility: Int) {
                 renderControllerChrome(visibility)
+                portraitHalfScreenController?.onControllerVisibilityChanged(visibility)
                 if (visibility != View.VISIBLE) {
                     progressCoordinator.syncNow(publishProgressState = true)
                 }
@@ -1441,6 +1453,26 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         // UP 直达选集/合集面板来自控制栏隐藏态：不弹控制栏，面板关闭后保持隐藏
         playerView.onEpisodePanelRequestListener = { showChooseEpisodeDialog(fromHiddenDpad = true) }
         renderControllerChrome(View.GONE)
+
+        portraitHalfScreenController = PortraitPlayerHalfScreenController(
+            activity = this,
+            onOpenUploader = { showOwnerDetailDialog() },
+            onOpenActions = { showPlayerActionDialog() },
+            onOpenEpisodes = { showChooseEpisodeDialog() },
+            onOpenSettings = { playerView.showHideSettingView(true) },
+            onPlayRelatedVideo = { item ->
+                if (isVideoBlockedByMinorProtection(item)) {
+                    toast(getString(R.string.activity_teen_mode_blocked_video))
+                } else {
+                    playerView.hideController()
+                    hideContentPanel()
+                    hideNextPreview()
+                    sessionCoordinator.replacePlayQueue(buildPlayQueue(relatedAdapter.getItemsSnapshot(), item))
+                    sessionCoordinator.updateCurrentVideo(item)
+                    viewModel.playRelatedVideo(item)
+                }
+            }
+        ).also { it.attach(binding.root) }
     }
 
     private fun enableVideoTrack(targetPlayer: ExoPlayer) {
@@ -1455,6 +1487,10 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
             override fun handleOnBackPressed() {
                 // 公益广告锁死模式：吞掉返回键，不允许退出（dispatchKeyEvent 已拦截，这里是双重保险）
                 if (psasLocked) return
+                // 竖屏模式临时切横屏全屏时，返回键优先退回竖屏半屏态
+                if (portraitHalfScreenController?.handleBackFromFullscreen() == true) {
+                    return
+                }
                 if (cancelResume()) {
                     AppLog.i(TAG, "BACK consumed by cancelResume")
                     return
@@ -1869,6 +1905,7 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         lifecycleScope.launch {
             viewModel.videoInfo.collect { info ->
                 latestVideoInfo = info
+                portraitHalfScreenController?.onVideoInfoUpdated(info)
                 maybeShowChargeExclusiveHint(info)
                 sessionCoordinator.updateVideoInfo(info)
                 douyinCoordinator.resetIfNeeded()
@@ -1995,6 +2032,7 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         lifecycleScope.launch {
             viewModel.episodes.collect { episodes ->
                 sessionCoordinator.updateEpisodes(episodes)
+                portraitHalfScreenController?.onEpisodesCountUpdated(episodes.size)
                 schedulePreloadAndHeaderRefresh()
                 playerView.showHideEpisodeButton(episodes.isNotEmpty())
                 updateEpisodeNavigationVisibility()
@@ -2206,6 +2244,8 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         playerView.removeCallbacks(resumePlaybackRunnable)
         stopProgressUpdates()
         stopTeenModeTicker()
+        portraitHalfScreenController?.release()
+        portraitHalfScreenController = null
         resumeHintController.release()
         player?.removeListener(playerListener)
         // 播放器是跨会话复用的池化实例：不移除的话，本 Activity 的监听器会一直挂在上面，
@@ -2393,6 +2433,7 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         sessionCoordinator.updateRelatedVideos(related)
         schedulePreloadAndHeaderRefresh()
         relatedAdapter.setData(related)
+        portraitHalfScreenController?.onRelatedVideosUpdated(related)
         playerView.showHideRelatedButton(related.isNotEmpty())
     }
 

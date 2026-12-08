@@ -1,0 +1,292 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/black"
+    android:keepScreenOn="true">
+
+    <androidx.media3.ui.PlayerView
+        android:id="@+id/player_view"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- 顶栏：退出 + 清晰度 + 时钟（竖屏增加顶部留白避让挖孔） -->
+    <LinearLayout
+        android:id="@+id/panel_top"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/hongguo_cover_bottom_shade"
+        android:clipToPadding="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/px20"
+        android:paddingTop="@dimen/px40"
+        android:paddingEnd="@dimen/px20"
+        android:paddingBottom="@dimen/px16">
+
+        <com.mytvb.feature.player.view.PlayerControlButton
+            android:id="@+id/button_exit"
+            android:layout_width="@dimen/px76"
+            android:layout_height="@dimen/px76"
+            android:background="@drawable/cell_background"
+            android:clickable="true"
+            android:contentDescription="@string/back"
+            android:focusable="true"
+            android:nextFocusDown="@id/time_bar"
+            android:padding="@dimen/px18"
+            android:src="@drawable/ic_back" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="@dimen/px1"
+            android:layout_weight="1" />
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:id="@+id/text_quality"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="@dimen/px8"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:paddingStart="@dimen/px12"
+            android:paddingTop="@dimen/px8"
+            android:paddingEnd="@dimen/px12"
+            android:paddingBottom="@dimen/px8"
+            android:textColor="#FFB28F"
+            android:textSize="@dimen/px22" />
+
+        <TextClock
+            android:id="@+id/text_clock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- 底栏：紧凑竖屏布局 -->
+    <LinearLayout
+        android:id="@+id/panel_bottom"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/focus_background"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/px20"
+        android:paddingTop="@dimen/px20"
+        android:paddingEnd="@dimen/px20"
+        android:paddingBottom="@dimen/px28">
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:id="@+id/text_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="marquee"
+            android:shadowColor="@color/black"
+            android:shadowDx="1.5"
+            android:shadowDy="1.3"
+            android:shadowRadius="1.6"
+            android:singleLine="true"
+            android:textColor="@color/white"
+            android:textSize="@dimen/px32"
+            android:textStyle="bold" />
+
+        <com.mytvb.feature.player.view.DefaultTimeBar
+            android:id="@+id/time_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/px5"
+            android:nextFocusDown="@+id/button_play"
+            app:bar_height="@dimen/px6"
+            app:played_color="#E6FB7299"
+            app:scrubber_dragged_size="40dp"
+            app:scrubber_drawable="@drawable/ic_progress_head"
+            app:scrubber_enabled_size="30dp"
+            app:scrubber_focus_peak_size="46dp"
+            app:touch_target_height="52dp"
+            app:unplayed_color="#40FFFFFF" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <com.mytvb.feature.player.view.PlayerControlButton
+                android:id="@+id/button_play"
+                android:layout_width="@dimen/px85"
+                android:layout_height="@dimen/px85"
+                android:background="@drawable/cell_background"
+                android:clickable="true"
+                android:contentDescription="@string/play_pause"
+                android:focusable="true"
+                android:nextFocusUp="@id/time_bar"
+                android:padding="@dimen/px22"
+                android:src="@drawable/ic_play">
+                <requestFocus />
+            </com.mytvb.feature.player.view.PlayerControlButton>
+
+            <com.mytvb.feature.player.view.PlayerControlButton
+                android:id="@+id/button_quality"
+                android:layout_width="@dimen/px85"
+                android:layout_height="@dimen/px85"
+                android:layout_marginStart="@dimen/px6"
+                android:background="@drawable/cell_background"
+                android:clickable="true"
+                android:contentDescription="@string/video_quality"
+                android:focusable="true"
+                android:nextFocusUp="@id/time_bar"
+                android:padding="@dimen/px22"
+                android:src="@drawable/ic_player_setting" />
+
+            <com.mytvb.feature.player.view.PlayerControlButton
+                android:id="@+id/button_episodes"
+                android:layout_width="@dimen/px85"
+                android:layout_height="@dimen/px85"
+                android:layout_marginStart="@dimen/px6"
+                android:background="@drawable/cell_background"
+                android:clickable="true"
+                android:contentDescription="@string/choose_episode"
+                android:focusable="true"
+                android:nextFocusUp="@id/time_bar"
+                android:padding="@dimen/px22"
+                android:src="@drawable/ic_list" />
+
+            <com.mytvb.feature.player.view.PlayerControlButton
+                android:id="@+id/button_speed"
+                android:layout_width="@dimen/px85"
+                android:layout_height="@dimen/px85"
+                android:layout_marginStart="@dimen/px6"
+                android:background="@drawable/cell_background"
+                android:clickable="true"
+                android:contentDescription="@string/playSpeed"
+                android:focusable="true"
+                android:nextFocusUp="@id/time_bar"
+                android:padding="@dimen/px22"
+                android:src="@drawable/exo_ic_speed" />
+
+            <com.mytvb.feature.player.view.PlayerControlButton
+                android:id="@+id/button_rewind"
+                android:layout_width="@dimen/px85"
+                android:layout_height="@dimen/px85"
+                android:background="@drawable/cell_background"
+                android:clickable="true"
+                android:contentDescription="@string/rewind"
+                android:focusable="true"
+                android:nextFocusUp="@id/time_bar"
+                android:padding="@dimen/px22"
+                android:src="@drawable/ic_rewind"
+                android:visibility="gone" />
+
+            <com.mytvb.feature.player.view.PlayerControlButton
+                android:id="@+id/button_fast_forward"
+                android:layout_width="@dimen/px85"
+                android:layout_height="@dimen/px85"
+                android:background="@drawable/cell_background"
+                android:clickable="true"
+                android:contentDescription="@string/fast_forward"
+                android:focusable="true"
+                android:nextFocusUp="@id/time_bar"
+                android:padding="@dimen/px22"
+                android:src="@drawable/ic_fast_forward"
+                android:visibility="gone" />
+
+            <View
+                android:layout_width="0dp"
+                android:layout_height="@dimen/px1"
+                android:layout_weight="1" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingStart="@dimen/px6"
+                android:paddingEnd="@dimen/px6">
+
+                <androidx.appcompat.widget.AppCompatTextView
+                    android:id="@+id/text_position"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/exo_white"
+                    android:textSize="@dimen/px26" />
+
+                <androidx.appcompat.widget.AppCompatTextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="·"
+                    android:textColor="@color/exo_white_opacity_70"
+                    android:textSize="@dimen/px26" />
+
+                <androidx.appcompat.widget.AppCompatTextView
+                    android:id="@+id/text_duration"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/exo_white_opacity_70"
+                    android:textSize="@dimen/px26" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/text_episode_hint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="@dimen/px24"
+        android:layout_marginBottom="@dimen/px90"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:shadowColor="@color/black"
+        android:shadowDx="1.5"
+        android:shadowDy="1.3"
+        android:shadowRadius="1.6"
+        android:textColor="@color/white"
+        android:textSize="@dimen/px34"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <TextClock
+        android:id="@+id/text_clock_always"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="@dimen/px40"
+        android:layout_marginEnd="@dimen/px20"
+        android:background="@drawable/clock_pill_on_video"
+        android:paddingStart="@dimen/clockPillPaddingH"
+        android:paddingTop="@dimen/clockPillPaddingV"
+        android:paddingEnd="@dimen/clockPillPaddingH"
+        android:paddingBottom="@dimen/clockPillPaddingV"
+        android:textColor="@color/white"
+        android:textSize="@dimen/clockPillTextSize"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/image_pause_big"
+        android:layout_width="@dimen/px120"
+        android:layout_height="@dimen/px120"
+        android:layout_gravity="center"
+        android:alpha="0.9"
+        android:importantForAccessibility="no"
+        android:src="@drawable/ic_pause_new"
+        android:visibility="gone" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/text_seek_hint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:shadowColor="@color/black"
+        android:shadowRadius="5"
+        android:textColor="@color/white"
+        android:textSize="@dimen/px36"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <com.mytvb.core.ui.view.BiliLoadingView
+        android:id="@+id/progress_buffering"
+        android:layout_width="@dimen/px100"
+        android:layout_height="@dimen/px100"
+        android:layout_gravity="center"
+        android:contentDescription="@string/loading"
+        android:visibility="gone" />
+</FrameLayout>

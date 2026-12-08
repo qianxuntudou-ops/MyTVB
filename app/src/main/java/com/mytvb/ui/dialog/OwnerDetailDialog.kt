@@ -10,6 +10,7 @@ import android.view.LayoutInflater
 import android.view.Window
 import com.mytvb.core.ui.base.ChoiceDialog
 import com.mytvb.core.ui.base.DialogWindowFit
+import com.mytvb.core.ui.base.isPortraitScreen
 
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatDialog
@@ -207,14 +208,15 @@ class OwnerDetailDialog(
     }
 
     private fun initView() {
+        val spanCount = if (context.resources.isPortraitScreen()) 2 else 3
         val spacing = context.resources.getDimensionPixelSize(R.dimen.px10)
-        binding.recyclerView.layoutManager = WrapContentGridLayoutManager(context, 3)
+        binding.recyclerView.layoutManager = WrapContentGridLayoutManager(context, spanCount)
         binding.recyclerView.adapter = videoAdapter
         VideoRecyclerViewTuning.apply(binding.recyclerView, videoAdapter)
         binding.recyclerView.setPadding(0, -spacing, 0, binding.recyclerView.paddingBottom)
         if (binding.recyclerView.itemDecorationCount == 0) {
             binding.recyclerView.addItemDecoration(
-                GridSpacingItemDecoration(3, spacing, true)
+                GridSpacingItemDecoration(spanCount, spacing, true)
             )
         }
         videoAdapter.setOnItemClickListener { _, item ->

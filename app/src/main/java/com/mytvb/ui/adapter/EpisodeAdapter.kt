@@ -286,7 +286,12 @@ class EpisodeAdapter(
 
         private fun applyDetailCardWidth(view: View) {
             val layoutParams = view.layoutParams ?: return
-            val targetWidth = ScreenUtils.getScreenWidth(view.context) / 5
+            val screenW = ScreenUtils.getScreenWidth(view.context)
+            val targetWidth = if (view.resources.displayMetrics.widthPixels < view.resources.displayMetrics.heightPixels) {
+                (screenW * 0.44f).toInt()
+            } else {
+                screenW / 5
+            }
             if (layoutParams.width != targetWidth) {
                 layoutParams.width = targetWidth
                 view.layoutParams = layoutParams

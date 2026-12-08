@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/tabLayout"
+        android:layout_width="0dp"
+        android:layout_height="@dimen/px76"
+        android:layout_marginTop="@dimen/px10"
+        android:clipToPadding="false"
+        android:focusable="false"
+        android:paddingStart="@dimen/px16"
+        android:paddingEnd="@dimen/px12"
+        app:layout_constraintEnd_toStartOf="@+id/button_hongguo_search"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:tabBackground="@android:color/transparent"
+        app:tabIndicator="@drawable/underline"
+        app:tabIndicatorColor="?attr/colorAccent"
+        app:tabIndicatorFullWidth="false"
+        app:tabIndicatorHeight="@dimen/px8"
+        app:tabMode="scrollable"
+        app:tabPaddingEnd="@dimen/px14"
+        app:tabPaddingStart="@dimen/px14"
+        app:tabRippleColor="@android:color/transparent"
+        app:tabSelectedTextColor="?android:attr/textColorPrimary"
+        app:tabTextAppearance="@style/TopPageTabText" />
+
+    <LinearLayout
+        android:id="@+id/button_hongguo_search"
+        android:layout_width="wrap_content"
+        android:layout_height="@dimen/px56"
+        android:layout_marginEnd="@dimen/px16"
+        android:addStatesFromChildren="true"
+        android:background="@drawable/bg_search_input"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/px14"
+        android:paddingEnd="@dimen/px14"
+        app:layout_constraintBottom_toBottomOf="@+id/tabLayout"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="@+id/tabLayout">
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/image_hongguo_search_icon"
+            android:layout_width="@dimen/px34"
+            android:layout_height="@dimen/px34"
+            android:padding="@dimen/px4"
+            app:srcCompat="@drawable/ic_search"
+            app:tint="?android:attr/textColorSecondary" />
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:id="@+id/text_hongguo_search_hint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/px6"
+            android:text="@string/search"
+            android:textColor="?android:attr/textColorSecondary"
+            android:textSize="@dimen/px22" />
+    </LinearLayout>
+
+    <androidx.viewpager2.widget.ViewPager2
+        android:id="@+id/viewPager"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:descendantFocusability="afterDescendants"
+        android:focusable="false"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/tabLayout" />
+
+    <FrameLayout
+        android:id="@+id/container_hongguo_search"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="?android:attr/windowBackground"
+        android:visibility="gone" />
+
+    <FrameLayout
+        android:id="@+id/container_hongguo_shelf"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="?android:attr/windowBackground"
+        android:visibility="gone" />
+</androidx.constraintlayout.widget.ConstraintLayout>

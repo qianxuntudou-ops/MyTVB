@@ -1,0 +1,138 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="@dimen/px20"
+    android:paddingEnd="@dimen/px20"
+    android:paddingBottom="@dimen/px20">
+
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/image_top"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:scaleType="centerCrop"
+        app:layout_constraintBottom_toBottomOf="@+id/image_cover"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <View
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@drawable/series_top_cover"
+        app:layout_constraintBottom_toBottomOf="@+id/image_top"
+        app:layout_constraintEnd_toEndOf="@+id/image_top"
+        app:layout_constraintStart_toStartOf="@+id/image_top"
+        app:layout_constraintTop_toTopOf="@+id/image_top" />
+
+    <View
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@drawable/series_top_cover_2"
+        app:layout_constraintBottom_toBottomOf="@+id/image_top"
+        app:layout_constraintEnd_toEndOf="@+id/image_top"
+        app:layout_constraintStart_toStartOf="@+id/image_top"
+        app:layout_constraintTop_toTopOf="@+id/image_top" />
+
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/image_cover"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="@dimen/px105"
+        android:contentDescription="Series Cover"
+        android:elevation="@dimen/px16"
+        android:scaleType="centerCrop"
+        app:layout_constraintDimensionRatio="h,3:4"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintWidth_percent="0.32"
+        app:srcCompat="@drawable/default_video" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/text_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/px22"
+        android:lineSpacingMultiplier="1.15"
+        android:text="@string/cell_title_placeholder"
+        android:textColor="?android:attr/textColorPrimary"
+        android:textSize="@dimen/px32"
+        android:textStyle="bold"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@+id/image_cover"
+        app:layout_constraintTop_toTopOf="@+id/image_cover" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/text_subtitle"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/px10"
+        android:lineSpacingMultiplier="1.1"
+        android:text="@string/cell_title_placeholder"
+        android:textColor="?attr/tabBarNormal"
+        android:textSize="@dimen/px24"
+        app:layout_constraintEnd_toEndOf="@+id/text_title"
+        app:layout_constraintStart_toStartOf="@+id/text_title"
+        app:layout_constraintTop_toBottomOf="@+id/text_title" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/text_watch_info"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/px14"
+        android:text="@string/last_watch_"
+        android:textColor="?attr/tabBarNormal"
+        android:textSize="@dimen/px22"
+        app:layout_constraintEnd_toEndOf="@+id/text_title"
+        app:layout_constraintStart_toStartOf="@+id/text_title"
+        app:layout_constraintTop_toBottomOf="@+id/text_subtitle" />
+
+    <androidx.constraintlayout.widget.Barrier
+        android:id="@+id/barrier_series_head"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        app:barrierDirection="bottom"
+        app:constraint_referenced_ids="image_cover,text_watch_info" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/text_description"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/px16"
+        android:ellipsize="end"
+        android:maxLines="4"
+        android:text="@string/cell_title_placeholder"
+        android:textColor="?android:attr/textColorSecondary"
+        android:textSize="@dimen/px24"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/barrier_series_head" />
+
+    <androidx.appcompat.widget.AppCompatButton
+        android:id="@+id/button_continue_watch"
+        android:layout_width="0dp"
+        android:layout_height="@dimen/px72"
+        android:layout_marginTop="@dimen/px18"
+        android:layout_marginEnd="@dimen/px14"
+        android:background="@drawable/button_common"
+        android:text="@string/continue_watch"
+        android:textSize="@dimen/px26"
+        app:layout_constraintEnd_toStartOf="@+id/button_follow_series"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/text_description">
+        <requestFocus />
+    </androidx.appcompat.widget.AppCompatButton>
+
+    <androidx.appcompat.widget.AppCompatButton
+        android:id="@+id/button_follow_series"
+        android:layout_width="0dp"
+        android:layout_height="@dimen/px72"
+        android:background="@drawable/button_common"
+        android:text="@string/follow_series"
+        android:textSize="@dimen/px26"
+        app:layout_constraintBottom_toBottomOf="@+id/button_continue_watch"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@+id/button_continue_watch"
+        app:layout_constraintTop_toTopOf="@+id/button_continue_watch" />
+</androidx.constraintlayout.widget.ConstraintLayout>

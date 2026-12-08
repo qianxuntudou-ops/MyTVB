@@ -33,6 +33,7 @@ import com.mytvb.ui.activity.LivePlayerActivity
 import com.mytvb.core.common.content.ContentFilter
 import com.mytvb.core.ui.base.BaseFragment
 import com.mytvb.core.ui.base.OnBackPressedHandler
+import com.mytvb.core.ui.base.isPortraitScreen
 import com.mytvb.ui.activity.MainActivity
 import com.mytvb.ui.fragment.main.MainTabFocusTarget
 import com.mytvb.feature.detail.UserSpaceFragment
@@ -210,8 +211,8 @@ class SearchNewFragment :
     }
 
     private fun setupInput() {
-        // 焦点即呼出系统输入法：真机盒子无 IME 时 showSoftInput 静默失败，行为退回自家屏上键盘，无损
-        binding.editText.showSoftInputOnFocus = false
+        // 竖屏手机直接弹系统输入法；横屏盒子保持 showSoftInputOnFocus=false 由显式调用触发
+        binding.editText.showSoftInputOnFocus = resources.isPortraitScreen()
         binding.editText.setOnFocusChangeListener { _, hasFocus ->
             if (hasFocus) {
                 showSystemInputMethod()
@@ -582,18 +583,21 @@ class SearchNewFragment :
 
     private fun showSearchPanel() {
         isResultPanelVisible = false
+        val isPortrait = resources.isPortraitScreen()
         binding.viewSearchResult.isVisible = false
         binding.layoutSearchInput.isVisible = true
-        binding.viewKeyboard.isVisible = true
+        binding.viewKeyboard.isVisible = !isPortrait
         binding.recyclerViewEnd.isVisible = true
         binding.textSearchEmpty.isVisible = false
         handleInputChanged(binding.editText.text?.toString().orEmpty(), requestSuggest = true)
         syncCenterColumn()
-        binding.viewKeyboard.postDelayed({
-            if (isAdded && binding.viewKeyboard.isVisible && !isFocusInsideTabBar()) {
-                restoreSearchPanelFocus()
-            }
-        }, SEARCH_PANEL_FOCUS_DELAY_MS)
+        if (!isPortrait) {
+            binding.viewKeyboard.postDelayed({
+                if (isAdded && binding.viewKeyboard.isVisible && !isFocusInsideTabBar()) {
+                    restoreSearchPanelFocus()
+                }
+            }, SEARCH_PANEL_FOCUS_DELAY_MS)
+        }
     }
 
     private fun isFocusInsideTabBar(): Boolean {
@@ -620,10 +624,14 @@ class SearchNewFragment :
             return
         }
 
+        val isPortrait = resources.isPortraitScreen()
         val input = binding.editText.text?.toString().orEmpty().trim()
         if (input.isNotEmpty() && latestSuggests.isNotEmpty()) {
             centerAdapter.setData(latestSuggests)
             binding.recyclerViewCenter.isVisible = true
+            if (isPortrait) {
+                binding.recyclerViewEnd.isVisible = false
+            }
         } else {
             val historyModels = buildList {
                 if (recentSearches.isNotEmpty()) {
@@ -635,6 +643,9 @@ class SearchNewFragment :
             }
             centerAdapter.setData(historyModels)
             binding.recyclerViewCenter.isVisible = historyModels.isNotEmpty()
+            if (isPortrait) {
+                binding.recyclerViewEnd.isVisible = true
+            }
         }
     }
 

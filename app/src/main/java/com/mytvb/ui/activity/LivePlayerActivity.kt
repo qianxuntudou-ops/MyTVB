@@ -48,6 +48,8 @@ class LivePlayerActivity : BaseActivity<ActivityPlayerBinding>() {
         }
     }
 
+    override fun shouldForceLandscape(): Boolean = true
+
     override fun getViewBinding(): ActivityPlayerBinding =
         ActivityPlayerBinding.inflate(layoutInflater)
 

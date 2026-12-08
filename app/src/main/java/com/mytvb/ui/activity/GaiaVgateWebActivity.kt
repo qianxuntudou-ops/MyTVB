@@ -15,6 +15,7 @@ import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import com.mytvb.R
 import com.mytvb.core.common.log.AppLog
+import com.mytvb.core.ui.base.UiOrientation
 import com.mytvb.core.ui.base.UiScale
 
 /**
@@ -32,6 +33,7 @@ class GaiaVgateWebActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
+        UiOrientation.applyFromMirror(this)
         super.onCreate(savedInstanceState)
 
         val gt = intent.getStringExtra(EXTRA_GT).orEmpty().trim()

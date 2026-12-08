@@ -652,7 +652,8 @@ class SeriesDetailContentAdapter(
                     else -> true
                 }
             },
-            cardWidth = ScreenUtils.getScreenWidth(binding.root.context) / 7
+            cardWidth = ScreenUtils.getScreenWidth(binding.root.context) /
+                if (binding.root.resources.displayMetrics.widthPixels < binding.root.resources.displayMetrics.heightPixels) 3 else 7
         )
 
         init {
@@ -714,7 +715,8 @@ class SeriesDetailContentAdapter(
                     else -> true
                 }
             },
-            cardWidth = ScreenUtils.getScreenWidth(binding.root.context) / 7
+            cardWidth = ScreenUtils.getScreenWidth(binding.root.context) /
+                if (binding.root.resources.displayMetrics.widthPixels < binding.root.resources.displayMetrics.heightPixels) 3 else 7
         )
 
         init {

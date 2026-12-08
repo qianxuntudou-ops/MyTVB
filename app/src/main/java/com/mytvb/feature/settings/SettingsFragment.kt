@@ -51,8 +51,10 @@ import com.mytvb.core.ui.base.OnBackPressedHandler
 import com.mytvb.core.ui.base.ScaledTextView
 import com.mytvb.ui.widget.NonFocusableScrollView
 import com.mytvb.core.ui.base.UiCardSize
+import com.mytvb.core.ui.base.UiOrientation
 import com.mytvb.core.ui.base.UiTextScale
 import com.mytvb.core.ui.base.UiScale
+import com.mytvb.core.ui.base.isPortraitScreen
 import com.mytvb.core.ui.decoration.LinearSpacingItemDecoration
 import com.mytvb.core.ui.decoration.SettingGroupSpacingDecoration
 import com.mytvb.core.ui.focus.EdgeTabSwitch
@@ -417,7 +419,8 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         displayGroups = listOf(
             SettingGroup(R.string.setting_group_appearance, listOf(
                 stored(KEY_THEME, R.string.theme, "黑色"),
-                plain(KEY_UI_LANGUAGE, R.string.ui_language, currentLanguageDisplay())
+                plain(KEY_UI_LANGUAGE, R.string.ui_language, currentLanguageDisplay()),
+                stored(UiOrientation.KEY_SCREEN_ORIENTATION, R.string.screen_orientation, UiOrientation.VALUE_LANDSCAPE)
             )),
             // 页面级显示开关（原通用·浏览与入口组迁入：除来源/投屏外均属「显示什么」）
             SettingGroup(R.string.setting_group_pages, listOf(
@@ -762,10 +765,12 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         binding.buttonSettingTv.setOnClickListener { showCategory(CATEGORY_TV) }
         binding.buttonSettingTeen.setOnClickListener { showCategory(CATEGORY_TEEN) }
         binding.buttonSettingAbout.setOnClickListener { showCategory(CATEGORY_ABOUT) }
-        // 左列分类按钮按右键：焦点进入右侧列表首条，避免几何搜索落到就近条目
+        // 左列分类按钮按右键（竖屏顶栏横排时按↓）：焦点进入设置列表首条
+        val isPortrait = resources.isPortraitScreen()
         (CATEGORY_COMMON..CATEGORY_ABOUT).forEach { category ->
             categoryButtonOf(category).setOnKeyListener { _, keyCode, event ->
-                keyCode == KeyEvent.KEYCODE_DPAD_RIGHT &&
+                val triggerKey = if (isPortrait) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_RIGHT
+                keyCode == triggerKey &&
                     event.action == KeyEvent.ACTION_DOWN &&
                     focusFirstSettingItem()
             }
@@ -1013,6 +1018,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             // —— 显示·外观 ——
             KEY_THEME -> showCommonChoiceDialog(key, THEME_OPTIONS)
             KEY_UI_LANGUAGE -> showLanguageChoiceDialog()
+            UiOrientation.KEY_SCREEN_ORIENTATION -> showScreenOrientationChoiceDialog()
             // —— 显示·缩放与画质 ——
             UiScale.KEY_UI_SCALE -> showUiScaleChoiceDialog()
             UiTextScale.KEY_UI_TEXT_SCALE -> showUiTextScaleDialog()
@@ -1668,6 +1674,10 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         // —— 显示 ——
         val theme = appSettings.getCachedInt("theme", 1)
         setStored(KEY_THEME, theme.toThemeName())
+        setStored(
+            UiOrientation.KEY_SCREEN_ORIENTATION,
+            UiOrientation.normalize(appSettings.getCachedString(UiOrientation.KEY_SCREEN_ORIENTATION))
+        )
         val uiScalePercent = appSettings.getCachedString(UiScale.KEY_UI_SCALE)?.toIntOrNull()
             ?: UiScale.recommendedPercent(
                 resources.displayMetrics.widthPixels,
@@ -1835,6 +1845,23 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             )
             item.info = currentLanguageDisplay()
             refreshItem(KEY_UI_LANGUAGE)
+        }
+    }
+
+    /** 屏幕方向选择（横屏默认 / 竖屏）：持久化并同步镜像，立即旋转并重建界面以切换 layout-port/layout。 */
+    private fun showScreenOrientationChoiceDialog() {
+        val key = UiOrientation.KEY_SCREEN_ORIENTATION
+        val item = itemOf(key) ?: return
+        showStoredChoiceDialog(item.title, item.value, UiOrientation.OPTIONS) { value ->
+            val changed = value != item.value
+            updateStored(key, value)
+            UiOrientation.setAndPersist(requireContext(), appSettings, value)
+            if (changed) {
+                activity?.let { act ->
+                    UiOrientation.apply(act)
+                    act.recreate()
+                }
+            }
         }
     }
 

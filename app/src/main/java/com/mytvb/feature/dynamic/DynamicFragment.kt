@@ -25,6 +25,7 @@ import com.mytvb.core.ui.base.OnBackPressedHandler
 import com.mytvb.core.ui.base.RecyclerViewPoolPrewarmer
 import com.mytvb.core.ui.base.VideoRecyclerViewTuning
 import com.mytvb.core.ui.base.adaptiveSpanCount
+import com.mytvb.core.ui.base.isPortraitScreen
 import android.os.SystemClock
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.common.log.PagePerfLogger
@@ -125,12 +126,17 @@ class DynamicFragment : BaseFragment<FragmentDynamicBinding>(), MainTabFocusTarg
             onLeftEdge = { (activity as? MainActivity)?.focusSidebarCurrentTab() == true },
             onRightEdge = { focusNearestVideoCard() },
         )
-        binding.recyclerViewLeft.layoutManager = LinearLayoutManager(requireContext())
+        val isPortrait = resources.isPortraitScreen()
+        binding.recyclerViewLeft.layoutManager = if (isPortrait) {
+            LinearLayoutManager(requireContext(), RecyclerView.HORIZONTAL, false)
+        } else {
+            LinearLayoutManager(requireContext())
+        }
         binding.recyclerViewLeft.adapter = upAdapter
         binding.recyclerViewLeft.itemAnimator = null
         binding.recyclerViewLeft.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                if (dy > 0) checkLoadMoreFollowing()
+                if (if (isPortrait) dx > 0 else dy > 0) checkLoadMoreFollowing()
             }
         })
     }

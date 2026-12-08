@@ -67,6 +67,8 @@ import androidx.media3.exoplayer.ExoPlayer
  */
 class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
 
+    override fun shouldForceLandscape(): Boolean = true
+
     private val okHttpClient: OkHttpClient by inject()
     private val api: CctvVodApi by lazy { CctvVodApi(okHttpClient) }
 

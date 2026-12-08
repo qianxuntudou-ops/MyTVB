@@ -14,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import com.mytvb.R
 import com.mytvb.core.common.log.AppLog
+import com.mytvb.core.ui.base.UiOrientation
 import com.mytvb.core.ui.base.UiScale
 
 class SplashActivity : Activity() {
@@ -28,6 +29,7 @@ class SplashActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         AppLog.i(TAG, "STARTUP SplashActivity.onCreate start")
+        UiOrientation.applyFromMirror(this)
         if (savedInstanceState == null && shouldFinishDuplicateLauncherLaunch()) {
             super.onCreate(savedInstanceState)
             finish()

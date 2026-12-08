@@ -26,6 +26,7 @@ import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.common.settings.AppSettingsDataStore
 import com.mytvb.core.common.settings.ExitDoubleConfirm
 import com.mytvb.core.ui.base.AppToast
+import com.mytvb.core.ui.base.UiOrientation
 import com.mytvb.core.ui.base.UiScale
 import com.mytvb.databinding.ActivityHongguoPlayerBinding
 import com.mytvb.feature.player.PlayerInstancePool
@@ -176,7 +177,9 @@ class HongguoPlayerActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        UiOrientation.applyFromMirror(this)
         super.onCreate(savedInstanceState)
+        UiScale.apply(resources, "hongguo_player/onCreate")
         binding = ActivityHongguoPlayerBinding.inflate(layoutInflater)
         setContentView(binding.root)
         seriesId = intent.getStringExtra(EXTRA_SERIES_ID) ?: ""
@@ -220,6 +223,11 @@ class HongguoPlayerActivity : AppCompatActivity() {
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        UiScale.apply(resources, "hongguo_player/config")
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

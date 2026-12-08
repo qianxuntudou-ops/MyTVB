@@ -758,4 +758,11 @@
     <string name="control_bar_order_custom">Customized</string>
     <string name="control_bar_move_up">Move up</string>
     <string name="control_bar_move_down">Move down</string>
+    <string name="screen_orientation">Screen orientation</string>
+    <string name="setting_value_landscape">Landscape</string>
+    <string name="setting_value_portrait">Portrait</string>
+    <string name="player_fullscreen_toggle">Toggle fullscreen</string>
+    <string name="player_portrait_tab_intro">Details</string>
+    <string name="player_portrait_tab_comment">Comments</string>
+    <string name="player_portrait_tab_related">Related</string>
 </resources>

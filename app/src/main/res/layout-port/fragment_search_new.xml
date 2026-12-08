@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/base_container"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clipChildren="false">
+
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/layout_search_input"
+        android:layout_width="0dp"
+        android:layout_height="@dimen/px85"
+        android:layout_marginStart="@dimen/px20"
+        android:layout_marginTop="@dimen/px18"
+        android:layout_marginEnd="@dimen/px20"
+        android:addStatesFromChildren="true"
+        android:background="@drawable/bg_search_input"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/px22"
+        android:paddingEnd="@dimen/px22"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/image_search_icon"
+            android:layout_width="@dimen/px38"
+            android:layout_height="@dimen/px38"
+            android:layout_marginEnd="@dimen/px14"
+            android:contentDescription="@string/search"
+            app:srcCompat="@drawable/ic_search"
+            app:tint="?android:attr/textColorPrimary" />
+
+        <androidx.appcompat.widget.AppCompatEditText
+            android:id="@+id/edit_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@android:color/transparent"
+            android:focusable="true"
+            android:hint="@string/search"
+            android:imeOptions="actionSearch"
+            android:maxLines="1"
+            android:padding="0dp"
+            android:singleLine="true"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textColorHint="?android:attr/textColorSecondary"
+            android:textSize="@dimen/px30"
+            android:textStyle="bold" />
+    </androidx.appcompat.widget.LinearLayoutCompat>
+
+    <!-- 竖屏手机默认使用系统输入法，隐藏电视虚拟键盘 -->
+    <com.mytvb.feature.search.view.KeyboardView
+        android:id="@+id/view_keyboard"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:clipChildren="false"
+        android:visibility="gone"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/layout_search_input" />
+
+    <!-- 下方区域：历史/联想列在上 + 热搜列在下；无历史时热搜占满，有联想词时隐藏热搜让联想占满 -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:layout_marginStart="@dimen/px20"
+        android:layout_marginTop="@dimen/px16"
+        android:layout_marginEnd="@dimen/px20"
+        android:orientation="vertical"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/layout_search_input">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recycler_view_center"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="0.36"
+            android:clipChildren="true"
+            android:clipToPadding="false"
+            android:paddingBottom="@dimen/px8"
+            android:visibility="gone" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/px1"
+            android:layout_marginTop="@dimen/px4"
+            android:layout_marginBottom="@dimen/px8"
+            android:background="?attr/dividerColor" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recycler_view_end"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="0.64"
+            android:clipChildren="true"
+            android:clipToPadding="false"
+            android:paddingTop="@dimen/px4" />
+    </LinearLayout>
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/view_search_result"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="?attr/backgroundColor"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:id="@+id/button_result_back"
+            android:layout_width="@dimen/px80"
+            android:layout_height="@dimen/px80"
+            android:layout_marginStart="@dimen/px8"
+            android:background="@drawable/cell_background"
+            android:clickable="true"
+            android:contentDescription="@string/back"
+            android:focusable="true"
+            android:padding="@dimen/px22"
+            app:layout_constraintBottom_toBottomOf="@+id/layout_result_search_box"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="@+id/layout_result_search_box"
+            app:srcCompat="@drawable/ic_back"
+            app:tint="?android:attr/textColorPrimary" />
+
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:id="@+id/layout_result_search_box"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/px80"
+            android:layout_marginStart="@dimen/px8"
+            android:layout_marginTop="@dimen/px16"
+            android:layout_marginEnd="@dimen/px12"
+            android:background="@drawable/bg_search_input"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/px18"
+            android:paddingEnd="@dimen/px18"
+            app:layout_constraintEnd_toStartOf="@+id/button_order"
+            app:layout_constraintStart_toEndOf="@+id/button_result_back"
+            app:layout_constraintTop_toTopOf="parent">
+
+            <androidx.appcompat.widget.AppCompatImageView
+                android:layout_width="@dimen/px34"
+                android:layout_height="@dimen/px34"
+                android:layout_marginEnd="@dimen/px12"
+                android:contentDescription="@string/search"
+                app:srcCompat="@drawable/ic_search"
+                app:tint="?android:attr/textColorPrimary" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/text_result_keyword"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="@dimen/px28"
+                android:textStyle="bold" />
+        </androidx.appcompat.widget.LinearLayoutCompat>
+
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:id="@+id/button_order"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="@dimen/px14"
+            android:background="@drawable/cell_background"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="@dimen/px10"
+            app:layout_constraintBottom_toBottomOf="@+id/layout_result_search_box"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="@+id/layout_result_search_box">
+
+            <androidx.appcompat.widget.AppCompatImageView
+                android:layout_width="@dimen/px32"
+                android:layout_height="@dimen/px32"
+                app:srcCompat="@drawable/ic_order"
+                app:tint="?android:attr/textColorPrimary" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/text_order"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/px6"
+                android:text="@string/total_rank"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="@dimen/px24" />
+        </androidx.appcompat.widget.LinearLayoutCompat>
+
+        <com.google.android.material.tabs.TabLayout
+            android:id="@+id/tab_search_result"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/px72"
+            android:layout_marginStart="@dimen/px14"
+            android:layout_marginEnd="@dimen/px14"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@+id/layout_result_search_box"
+            app:tabBackground="@android:color/transparent"
+            app:tabIndicator="@drawable/underline"
+            app:tabIndicatorColor="?attr/colorAccent"
+            app:tabIndicatorFullWidth="false"
+            app:tabIndicatorHeight="@dimen/px8"
+            app:tabMode="scrollable"
+            app:tabRippleColor="@android:color/transparent"
+            app:tabSelectedTextColor="?android:attr/textColorPrimary"
+            app:tabTextAppearance="@style/SearchPageTabText" />
+
+        <androidx.viewpager2.widget.ViewPager2
+            android:id="@+id/view_pager_result"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:descendantFocusability="afterDescendants"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintTop_toBottomOf="@+id/tab_search_result" />
+
+        <TextView
+            android:id="@+id/text_search_empty"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/transparent_black_bg"
+            android:gravity="center"
+            android:paddingStart="@dimen/px30"
+            android:paddingTop="@dimen/px20"
+            android:paddingEnd="@dimen/px30"
+            android:paddingBottom="@dimen/px20"
+            android:text="@string/search_empty"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textSize="@dimen/px28"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="@+id/view_pager_result"
+            app:layout_constraintEnd_toEndOf="@+id/view_pager_result"
+            app:layout_constraintStart_toStartOf="@+id/view_pager_result"
+            app:layout_constraintTop_toTopOf="@+id/view_pager_result" />
+    </androidx.constraintlayout.widget.ConstraintLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>

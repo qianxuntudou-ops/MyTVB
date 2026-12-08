@@ -760,4 +760,11 @@
     <string name="control_bar_order_custom">自訂</string>
     <string name="control_bar_move_up">上移</string>
     <string name="control_bar_move_down">下移</string>
+    <string name="screen_orientation">螢幕方向</string>
+    <string name="setting_value_landscape">橫屏</string>
+    <string name="setting_value_portrait">直屏</string>
+    <string name="player_fullscreen_toggle">全螢幕切換</string>
+    <string name="player_portrait_tab_intro">簡介</string>
+    <string name="player_portrait_tab_comment">評論</string>
+    <string name="player_portrait_tab_related">推薦</string>
 </resources>

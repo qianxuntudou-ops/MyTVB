@@ -12,6 +12,7 @@ import com.mytvb.model.live.LiveAreaCategory
 import com.mytvb.model.live.LiveAreaCategoryParent
 import com.mytvb.core.ui.base.BaseFragment
 import com.mytvb.core.ui.base.RecyclerViewFocusRestoreHelper
+import com.mytvb.core.ui.base.isPortraitScreen
 import com.mytvb.core.common.ext.toast
 import com.mytvb.network.session.NetworkSessionGateway
 import com.mytvb.feature.settings.SignInFragment
@@ -64,7 +65,8 @@ class LiveAreaFragment : BaseFragment<FragmentLiveBaseListBinding>(), LiveTabPag
             onItemClick = ::openAreaDetail,
             onTopEdgeUp = ::focusTopTab
         )
-        binding.recyclerView.layoutManager = WrapContentGridLayoutManager(requireContext(), 8)
+        val spanCount = if (resources.isPortraitScreen()) 3 else 8
+        binding.recyclerView.layoutManager = WrapContentGridLayoutManager(requireContext(), spanCount)
         binding.recyclerView.adapter = adapter
         binding.recyclerView.itemAnimator = null
         binding.recyclerView.setHasFixedSize(true)

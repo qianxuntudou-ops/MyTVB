@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <com.mytvb.core.ui.focus.VerticalFocusLockRecyclerView
+        android:id="@+id/recyclerViewLeft"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:background="?attr/subBackgroundColor"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/px12"
+        android:paddingTop="@dimen/px10"
+        android:paddingEnd="@dimen/px12"
+        android:paddingBottom="@dimen/px10"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/recyclerViewRight"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:clipToPadding="false"
+        android:descendantFocusability="afterDescendants"
+        android:paddingStart="@dimen/px12"
+        android:paddingTop="@dimen/px12"
+        android:paddingEnd="@dimen/px12"
+        android:paddingBottom="@dimen/px30"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/recyclerViewLeft" />
+</androidx.constraintlayout.widget.ConstraintLayout>

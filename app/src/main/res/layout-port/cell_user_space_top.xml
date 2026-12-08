@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingBottom="@dimen/px16">
+
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/image_top"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:scaleType="centerCrop"
+        app:layout_constraintDimensionRatio="h,3:1"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <View
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@drawable/series_top_cover"
+        app:layout_constraintBottom_toBottomOf="@+id/image_top"
+        app:layout_constraintEnd_toEndOf="@+id/image_top"
+        app:layout_constraintStart_toStartOf="@+id/image_top"
+        app:layout_constraintTop_toTopOf="@+id/image_top" />
+
+    <com.mytvb.core.ui.image.AvatarBadgeView
+        android:id="@+id/image_avatar"
+        android:layout_width="@dimen/px100"
+        android:layout_height="@dimen/px100"
+        android:layout_marginStart="@dimen/px24"
+        android:layout_marginTop="@dimen/px12"
+        android:contentDescription="Avatar"
+        android:scaleType="centerCrop"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/image_top"
+        app:srcCompat="@drawable/default_avatar" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/text_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/px18"
+        android:layout_marginEnd="@dimen/px12"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="?android:attr/textColorPrimary"
+        android:textSize="@dimen/px32"
+        android:textStyle="bold"
+        app:layout_constraintEnd_toStartOf="@id/user_action_row"
+        app:layout_constraintStart_toEndOf="@id/image_avatar"
+        app:layout_constraintTop_toTopOf="@id/image_avatar" />
+
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/user_action_row"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="@dimen/px20"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        app:layout_constraintBottom_toBottomOf="@id/text_title"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="@id/text_title">
+
+        <com.mytvb.core.ui.user.UserLevelBadgeView
+            android:id="@+id/level_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/px26"
+            android:layout_marginEnd="@dimen/px10"
+            android:visibility="gone" />
+
+        <androidx.appcompat.widget.AppCompatButton
+            android:id="@+id/button_follow"
+            android:layout_width="wrap_content"
+            android:layout_height="@dimen/px52"
+            android:background="@drawable/bg_hongguo_btn_detail"
+            android:drawablePadding="@dimen/px6"
+            android:minWidth="@dimen/px40"
+            android:paddingStart="@dimen/px18"
+            android:paddingEnd="@dimen/px18"
+            android:text="@string/follow"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textSize="@dimen/px22" />
+    </androidx.appcompat.widget.LinearLayoutCompat>
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/text_subtitle"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/px18"
+        android:layout_marginTop="@dimen/px8"
+        android:layout_marginEnd="@dimen/px20"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:textColor="?attr/tabBarNormal"
+        android:textSize="@dimen/px22"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@id/image_avatar"
+        app:layout_constraintTop_toBottomOf="@id/text_title" />
+
+    <androidx.appcompat.widget.LinearLayoutCompat
+        android:id="@+id/layout_stat_actions"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/px24"
+        android:layout_marginTop="@dimen/px14"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/image_avatar">
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:id="@+id/tvFollowing"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_user_space_stat_focus"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:minWidth="@dimen/px100"
+            android:paddingStart="@dimen/px10"
+            android:paddingTop="@dimen/px6"
+            android:paddingEnd="@dimen/px10"
+            android:paddingBottom="@dimen/px6"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textSize="@dimen/px22"
+            tools:text="12 关注" />
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:id="@+id/tvFollower"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/px20"
+            android:background="@drawable/bg_user_space_stat_focus"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:minWidth="@dimen/px100"
+            android:paddingStart="@dimen/px10"
+            android:paddingTop="@dimen/px6"
+            android:paddingEnd="@dimen/px10"
+            android:paddingBottom="@dimen/px6"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textSize="@dimen/px22"
+            tools:text="34 粉丝" />
+    </androidx.appcompat.widget.LinearLayoutCompat>
+</androidx.constraintlayout.widget.ConstraintLayout>

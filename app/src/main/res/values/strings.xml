@@ -768,6 +768,13 @@
     <!-- ===== 多语言：界面语言切换 ===== -->
     <string name="ui_language">界面语言</string>
     <string name="follow_system">跟随系统</string>
+    <string name="screen_orientation">屏幕方向</string>
+    <string name="setting_value_landscape">横屏</string>
+    <string name="setting_value_portrait">竖屏</string>
+    <string name="player_fullscreen_toggle">全屏切换</string>
+    <string name="player_portrait_tab_intro">简介</string>
+    <string name="player_portrait_tab_comment">评论</string>
+    <string name="player_portrait_tab_related">推荐</string>
 
     <!-- ===== 多语言：设置页标题 ===== -->
     <string name="x5_core_replace">X5内核替换</string>

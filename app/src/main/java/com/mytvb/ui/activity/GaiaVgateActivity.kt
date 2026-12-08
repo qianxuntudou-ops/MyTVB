@@ -13,6 +13,7 @@ import androidx.lifecycle.lifecycleScope
 import com.mytvb.R
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.ui.base.ScaledTextView
+import com.mytvb.core.ui.base.UiOrientation
 import com.mytvb.core.ui.base.UiScale
 import com.mytvb.network.security.NetworkWebGateway
 import com.mytvb.network.session.SessionStateRepository
@@ -64,6 +65,7 @@ class GaiaVgateActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        UiOrientation.applyFromMirror(this)
         super.onCreate(savedInstanceState)
 
         val vVoucher = intent.getStringExtra(EXTRA_V_VOUCHER).orEmpty().trim()

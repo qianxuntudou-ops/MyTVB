@@ -1,0 +1,342 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/backgroundColor">
+
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/button_back"
+        android:layout_width="@dimen/px80"
+        android:layout_height="@dimen/px80"
+        android:layout_marginStart="@dimen/px12"
+        android:layout_marginTop="@dimen/px12"
+        android:background="@drawable/cell_background"
+        android:clickable="true"
+        android:focusable="true"
+        android:padding="@dimen/px22"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:srcCompat="@drawable/ic_back"
+        app:tint="?android:attr/textColorPrimary" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/tv_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/px16"
+        android:layout_marginEnd="@dimen/px20"
+        android:textColor="?android:attr/textColorPrimary"
+        android:textSize="@dimen/px36"
+        android:textStyle="bold"
+        app:layout_constraintBottom_toBottomOf="@id/button_back"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toEndOf="@id/button_back"
+        app:layout_constraintTop_toTopOf="@id/button_back" />
+
+    <TextClock
+        android:id="@+id/text_clock"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/content_container"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/button_back">
+
+        <HorizontalScrollView
+            android:id="@+id/scroll_setting_categories"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/px8"
+            android:clipToPadding="false"
+            android:overScrollMode="never"
+            android:paddingStart="@dimen/px16"
+            android:paddingEnd="@dimen/px16"
+            android:scrollbars="none"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingTop="@dimen/px4"
+                android:paddingBottom="@dimen/px8">
+
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/button_setting_common"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/px10"
+                    android:background="@drawable/cell_background_strip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="@dimen/px20"
+                    android:paddingTop="@dimen/px14"
+                    android:paddingEnd="@dimen/px20"
+                    android:paddingBottom="@dimen/px14"
+                    android:stateListAnimator="@animator/scale_focus_press">
+                    <androidx.appcompat.widget.AppCompatImageView
+                        android:layout_width="@dimen/px34"
+                        android:layout_height="@dimen/px34"
+                        app:srcCompat="@drawable/ic_setting"
+                        app:tint="?android:attr/textColorPrimary" />
+                    <androidx.appcompat.widget.AppCompatTextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/px10"
+                        android:text="@string/common_setting"
+                        android:textColor="?android:attr/textColorPrimary"
+                        android:textSize="@dimen/px26"
+                        android:textStyle="bold" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
+
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/button_setting_display"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/px10"
+                    android:background="@drawable/cell_background_strip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="@dimen/px20"
+                    android:paddingTop="@dimen/px14"
+                    android:paddingEnd="@dimen/px20"
+                    android:paddingBottom="@dimen/px14"
+                    android:stateListAnimator="@animator/scale_focus_press">
+                    <androidx.appcompat.widget.AppCompatImageView
+                        android:layout_width="@dimen/px34"
+                        android:layout_height="@dimen/px34"
+                        app:srcCompat="@drawable/ic_display"
+                        app:tint="?android:attr/textColorPrimary" />
+                    <androidx.appcompat.widget.AppCompatTextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/px10"
+                        android:text="@string/display_setting"
+                        android:textColor="?android:attr/textColorPrimary"
+                        android:textSize="@dimen/px26"
+                        android:textStyle="bold" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
+
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/button_setting_play"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/px10"
+                    android:background="@drawable/cell_background_strip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="@dimen/px20"
+                    android:paddingTop="@dimen/px14"
+                    android:paddingEnd="@dimen/px20"
+                    android:paddingBottom="@dimen/px14"
+                    android:stateListAnimator="@animator/scale_focus_press">
+                    <androidx.appcompat.widget.AppCompatImageView
+                        android:layout_width="@dimen/px34"
+                        android:layout_height="@dimen/px34"
+                        app:srcCompat="@drawable/ic_video_play_count"
+                        app:tint="?android:attr/textColorPrimary" />
+                    <androidx.appcompat.widget.AppCompatTextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/px10"
+                        android:text="@string/play_setting"
+                        android:textColor="?android:attr/textColorPrimary"
+                        android:textSize="@dimen/px26"
+                        android:textStyle="bold" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
+
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/button_setting_player_ui"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/px10"
+                    android:background="@drawable/cell_background_strip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="@dimen/px20"
+                    android:paddingTop="@dimen/px14"
+                    android:paddingEnd="@dimen/px20"
+                    android:paddingBottom="@dimen/px14"
+                    android:stateListAnimator="@animator/scale_focus_press">
+                    <androidx.appcompat.widget.AppCompatImageView
+                        android:layout_width="@dimen/px34"
+                        android:layout_height="@dimen/px34"
+                        app:srcCompat="@drawable/ic_player_ui"
+                        app:tint="?android:attr/textColorPrimary" />
+                    <androidx.appcompat.widget.AppCompatTextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/px10"
+                        android:text="@string/player_ui_setting"
+                        android:textColor="?android:attr/textColorPrimary"
+                        android:textSize="@dimen/px26"
+                        android:textStyle="bold" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
+
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/button_setting_dm"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/px10"
+                    android:background="@drawable/cell_background_strip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="@dimen/px20"
+                    android:paddingTop="@dimen/px14"
+                    android:paddingEnd="@dimen/px20"
+                    android:paddingBottom="@dimen/px14"
+                    android:stateListAnimator="@animator/scale_focus_press">
+                    <androidx.appcompat.widget.AppCompatImageView
+                        android:layout_width="@dimen/px34"
+                        android:layout_height="@dimen/px34"
+                        app:srcCompat="@drawable/ic_video_danmaku"
+                        app:tint="?android:attr/textColorPrimary" />
+                    <androidx.appcompat.widget.AppCompatTextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/px10"
+                        android:text="@string/dm_setting"
+                        android:textColor="?android:attr/textColorPrimary"
+                        android:textSize="@dimen/px26"
+                        android:textStyle="bold" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
+
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/button_setting_tv"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/px10"
+                    android:background="@drawable/cell_background_strip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="@dimen/px20"
+                    android:paddingTop="@dimen/px14"
+                    android:paddingEnd="@dimen/px20"
+                    android:paddingBottom="@dimen/px14"
+                    android:stateListAnimator="@animator/scale_focus_press">
+                    <androidx.appcompat.widget.AppCompatImageView
+                        android:layout_width="@dimen/px34"
+                        android:layout_height="@dimen/px34"
+                        app:srcCompat="@drawable/ic_tv"
+                        app:tint="?android:attr/textColorPrimary" />
+                    <androidx.appcompat.widget.AppCompatTextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/px10"
+                        android:text="@string/tv_live_setting"
+                        android:textColor="?android:attr/textColorPrimary"
+                        android:textSize="@dimen/px26"
+                        android:textStyle="bold" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
+
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/button_setting_teen"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/px10"
+                    android:background="@drawable/cell_background_strip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="@dimen/px20"
+                    android:paddingTop="@dimen/px14"
+                    android:paddingEnd="@dimen/px20"
+                    android:paddingBottom="@dimen/px14"
+                    android:stateListAnimator="@animator/scale_focus_press">
+                    <androidx.appcompat.widget.AppCompatImageView
+                        android:layout_width="@dimen/px34"
+                        android:layout_height="@dimen/px34"
+                        app:srcCompat="@drawable/ic_teen_protection"
+                        app:tint="?android:attr/textColorPrimary" />
+                    <androidx.appcompat.widget.AppCompatTextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/px10"
+                        android:text="@string/teen_mode"
+                        android:textColor="?android:attr/textColorPrimary"
+                        android:textSize="@dimen/px26"
+                        android:textStyle="bold" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
+
+                <androidx.appcompat.widget.LinearLayoutCompat
+                    android:id="@+id/button_setting_about"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/cell_background_strip"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="@dimen/px20"
+                    android:paddingTop="@dimen/px14"
+                    android:paddingEnd="@dimen/px20"
+                    android:paddingBottom="@dimen/px14"
+                    android:stateListAnimator="@animator/scale_focus_press">
+                    <androidx.appcompat.widget.AppCompatImageView
+                        android:layout_width="@dimen/px34"
+                        android:layout_height="@dimen/px34"
+                        app:srcCompat="@drawable/ic_about"
+                        app:tint="?android:attr/textColorPrimary" />
+                    <androidx.appcompat.widget.AppCompatTextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/px10"
+                        android:text="@string/about_setting"
+                        android:textColor="?android:attr/textColorPrimary"
+                        android:textSize="@dimen/px26"
+                        android:textStyle="bold" />
+                </androidx.appcompat.widget.LinearLayoutCompat>
+            </LinearLayout>
+        </HorizontalScrollView>
+
+        <View
+            android:id="@+id/divide"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/px1"
+            android:layout_marginStart="@dimen/px16"
+            android:layout_marginEnd="@dimen/px16"
+            android:background="?attr/dividerColor"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/scroll_setting_categories" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recyclerViewSetting"
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:paddingTop="@dimen/px8"
+            android:paddingBottom="@dimen/px30"
+            android:scrollbars="vertical"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/divide" />
+    </androidx.constraintlayout.widget.ConstraintLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>

@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.appcompat.widget.AppCompatImageView
 import com.mytvb.R
+import com.mytvb.core.ui.base.isPortraitScreen
 import com.mytvb.core.ui.image.AvatarBadgeView
 import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.core.ui.focus.SpatialFocusNavigator
@@ -105,7 +106,12 @@ class TabBarView @JvmOverloads constructor(
      * 每次可见性变化后重算：组内最后一个可见按钮显式接到底部元素（头像可见接头像，
      * 否则接设置），头像的 nextFocusUp 同步回接，其余按钮恢复默认几何搜索。
      */
+    private val isHorizontalBottomBar: Boolean
+        get() = resources.isPortraitScreen()
+
     private fun updateSideFocusChain() {
+        // 竖屏下是可横向滑动底栏，不做竖向 nextFocusDown/Up 拼接
+        if (isHorizontalBottomBar) return
         // 视觉顺序自上而下（搜索按钮在侧栏最顶部，不属于底部组）
         val bottomButtons = listOf(
             buttonHome, buttonCategory, buttonDynamic, buttonLive,
@@ -153,6 +159,13 @@ class TabBarView @JvmOverloads constructor(
                 if (event.action != KeyEvent.ACTION_DOWN) {
                     return@setOnKeyListener false
                 }
+                if (isHorizontalBottomBar) {
+                    return@setOnKeyListener when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_UP -> onTabClickListener?.onTabNavigateRight(index) == true
+                        KeyEvent.KEYCODE_DPAD_DOWN -> true
+                        else -> false
+                    }
+                }
                 when (keyCode) {
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         onTabClickListener?.onTabNavigateRight(index) == true
@@ -173,6 +186,13 @@ class TabBarView @JvmOverloads constructor(
             if (event.action != KeyEvent.ACTION_DOWN) {
                 return@setOnKeyListener false
             }
+            if (isHorizontalBottomBar) {
+                return@setOnKeyListener when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> onTabClickListener?.onSideButtonNavigateRight() ?: false
+                    KeyEvent.KEYCODE_DPAD_DOWN -> true
+                    else -> false
+                }
+            }
             when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> true
                 KeyEvent.KEYCODE_DPAD_RIGHT -> onTabClickListener?.onSideButtonNavigateRight() ?: false
@@ -188,6 +208,13 @@ class TabBarView @JvmOverloads constructor(
         imageAvatar.setOnKeyListener { _, keyCode, event ->
             if (event.action != KeyEvent.ACTION_DOWN) {
                 return@setOnKeyListener false
+            }
+            if (isHorizontalBottomBar) {
+                return@setOnKeyListener when (keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> onTabClickListener?.onSideButtonNavigateRight() ?: false
+                    KeyEvent.KEYCODE_DPAD_DOWN -> true
+                    else -> false
+                }
             }
             when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> true
@@ -239,7 +266,14 @@ class TabBarView @JvmOverloads constructor(
 
         tabButtons.getOrNull(currentSelectedIndex)?.let { applyTabColor(it, false) }
         currentSelectedIndex = index
-        applyTabColor(tabButtons[currentSelectedIndex], true)
+        val selectedButton = tabButtons[currentSelectedIndex]
+        applyTabColor(selectedButton, true)
+        if (isHorizontalBottomBar) {
+            selectedButton.post {
+                val rect = android.graphics.Rect(0, 0, selectedButton.width, selectedButton.height)
+                selectedButton.requestRectangleOnScreen(rect, false)
+            }
+        }
 
         if (index == searchIndex) {
             onTabClickListener?.onSearchClick(focusSearchInput = !fromAutoSwitch)
@@ -361,7 +395,14 @@ class TabBarView @JvmOverloads constructor(
         if (index < 0 || index >= tabButtons.size) return
         tabButtons.getOrNull(currentSelectedIndex)?.let { applyTabColor(it, false) }
         currentSelectedIndex = index
-        applyTabColor(tabButtons[currentSelectedIndex], true)
+        val selectedButton = tabButtons[currentSelectedIndex]
+        applyTabColor(selectedButton, true)
+        if (isHorizontalBottomBar) {
+            selectedButton.post {
+                val rect = android.graphics.Rect(0, 0, selectedButton.width, selectedButton.height)
+                selectedButton.requestRectangleOnScreen(rect, false)
+            }
+        }
     }
 
     fun focusCurrentTab(): Boolean {

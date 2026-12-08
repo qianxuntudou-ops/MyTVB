@@ -14,7 +14,11 @@ class VerticalFocusLockRecyclerView @JvmOverloads constructor(
 
     override fun setLayoutManager(layout: LayoutManager?) {
         super.setLayoutManager(
-            if (layout is LinearLayoutManager) LockFocusLinearLayoutManager(context) else layout
+            if (layout is LinearLayoutManager && layout.orientation == VERTICAL) {
+                LockFocusLinearLayoutManager(context)
+            } else {
+                layout
+            }
         )
     }
 

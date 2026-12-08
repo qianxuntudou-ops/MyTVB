@@ -17,6 +17,7 @@ import com.google.android.flexbox.FlexboxLayout
 import com.mytvb.R
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.ui.base.VideoRecyclerViewTuning
+import com.mytvb.core.ui.base.isPortraitScreen
 import com.mytvb.core.ui.focus.FocusAutoSwitch
 import com.mytvb.core.ui.focus.tv.LinearTvFocusStrategy
 import com.mytvb.core.ui.focus.tv.TvDataChangeReason
@@ -696,7 +697,11 @@ internal class VideoDetailContentAdapter(
 
         private var tvFocusController: TvListFocusController? = null
         private val videoAdapter = VideoAdapter(
-            itemWidthPx = ScreenUtils.getScreenWidth(binding.root.context) / 5,
+            itemWidthPx = if (binding.root.resources.isPortraitScreen()) {
+                (ScreenUtils.getScreenWidth(binding.root.context) * 0.46f).toInt()
+            } else {
+                ScreenUtils.getScreenWidth(binding.root.context) / 5
+            },
             onItemFocusedWithView = { view, position ->
                 tvFocusController?.onItemFocused(view, position)
             },
@@ -805,7 +810,11 @@ internal class VideoDetailContentAdapter(
 
         private var tvFocusController: TvListFocusController? = null
         private val videoAdapter = VideoAdapter(
-            itemWidthPx = ScreenUtils.getScreenWidth(binding.root.context) / 5,
+            itemWidthPx = if (binding.root.resources.isPortraitScreen()) {
+                (ScreenUtils.getScreenWidth(binding.root.context) * 0.46f).toInt()
+            } else {
+                ScreenUtils.getScreenWidth(binding.root.context) / 5
+            },
             onItemFocusedWithView = { view, position ->
                 tvFocusController?.onItemFocused(view, position)
             },

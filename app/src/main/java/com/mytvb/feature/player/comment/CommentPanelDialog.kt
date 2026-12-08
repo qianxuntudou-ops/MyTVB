@@ -32,6 +32,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import com.mytvb.core.ui.base.AppToast
+import com.mytvb.core.ui.base.isPortraitScreen
 import com.mytvb.network.api.BiliApi
 
 /**
@@ -212,21 +213,34 @@ internal class CommentPanelDialog(
             binding.tvHint.text = activity.getString(R.string.player_comment_no_aid)
             binding.tvHint.visibility = View.VISIBLE
         }
-        window?.setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
-        // 右侧抽屉动画：开=右缘快速滑入，关=往右快速飞出
-        window?.setWindowAnimations(R.style.CommentPanelWindowAnimation)
-        // 去掉 DialogTheme 的全屏半透明蒙版（issue#150 需求2 用户反馈）：分屏/全屏
-        // 都要看得清背后视频，只保留右缘面板本体（仅本面板，不动全局 Dialog 主题）
-        window?.setDimAmount(0f)
+        val isPortrait = activity.resources.isPortraitScreen()
+        if (isPortrait) {
+            window?.setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            window?.setDimAmount(0.45f)
+        } else {
+            window?.setGravity(Gravity.END or Gravity.CENTER_VERTICAL)
+            // 右侧抽屉动画：开=右缘快速滑入，关=往右快速飞出
+            window?.setWindowAnimations(R.style.CommentPanelWindowAnimation)
+            // 去掉 DialogTheme 的全屏半透明蒙版（issue#150 需求2 用户反馈）：分屏/全屏
+            // 都要看得清背后视频，只保留右缘面板本体（仅本面板，不动全局 Dialog 主题）
+            window?.setDimAmount(0f)
+        }
         show()
-        // 宽度钳 92% 屏宽，高度贴满全屏（上下不留空隙）。
-        // px640（issue#179）：1080p 电视上占 33.3%，视频区 1280px 恰好 16:9 满宽
         val dm = activity.resources.displayMetrics
-        val width = minOf(
-            activity.resources.getDimensionPixelSize(R.dimen.px640),
-            (dm.widthPixels * 0.92f).toInt()
-        )
-        window?.setLayout(width, WindowManager.LayoutParams.MATCH_PARENT)
+        if (isPortrait) {
+            window?.setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                (dm.heightPixels * 0.72f).toInt()
+            )
+        } else {
+            // 宽度钳 92% 屏宽，高度贴满全屏（上下不留空隙）。
+            // px640（issue#179）：1080p 电视上占 33.3%，视频区 1280px 恰好 16:9 满宽
+            val width = minOf(
+                activity.resources.getDimensionPixelSize(R.dimen.px640),
+                (dm.widthPixels * 0.92f).toInt()
+            )
+            window?.setLayout(width, WindowManager.LayoutParams.MATCH_PARENT)
+        }
         if (aid > 0L) {
             reloadComments()
         }
@@ -858,7 +872,7 @@ internal class CommentPanelDialog(
 /** 评论列表分隔线：每条评论底部一条细线（最后一项不画），撑满弹窗宽度。
  *  楼中楼面板（[sectionTopLine]=true）另在小节行顶部画撑满粗线——布局里的线 View
  *  会被列表 padding 缩进（负 margin + clipChildren 也不可靠），Decoration 画必贴边。 */
-private class CommentDividerItemDecoration(
+internal class CommentDividerItemDecoration(
     context: Context,
     // 返回 true 表示该 position 与下一项之间不画线（楼中楼小节行粗线区域不叠细线）
     private val skipAfter: (RecyclerView.Adapter<*>, Int) -> Boolean = { _, _ -> false },

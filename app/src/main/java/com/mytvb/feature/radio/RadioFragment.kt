@@ -18,6 +18,7 @@ import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.common.settings.AppSettingsDataStore
 import com.mytvb.core.ui.base.AppToast
 import com.mytvb.core.ui.base.OnBackPressedHandler
+import com.mytvb.core.ui.base.isPortraitScreen
 import com.mytvb.core.ui.decoration.GridSpacingItemDecoration
 import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.core.ui.layout.WrapContentGridLayoutManager
@@ -243,9 +244,10 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
     }
 
     private fun setupStationList() {
+        val spanCount = if (resources.isPortraitScreen()) 2 else STATION_SPAN_COUNT
         val spacing = resources.getDimensionPixelSize(R.dimen.px16)
         val spacingDecoration = GridSpacingItemDecoration(
-            spanCount = STATION_SPAN_COUNT,
+            spanCount = spanCount,
             spacing = spacing,
             includeEdge = false,
         ).apply {
@@ -253,7 +255,7 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
         }
         binding.rvRadioStations.layoutManager = WrapContentGridLayoutManager(
             requireContext(),
-            STATION_SPAN_COUNT,
+            spanCount,
         )
         binding.rvRadioStations.adapter = stationAdapter
         binding.rvRadioStations.itemAnimator = null

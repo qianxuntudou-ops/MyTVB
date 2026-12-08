@@ -37,6 +37,9 @@ private fun settingLabelRes(stored: String): Int = when (stored) {
     "官网" -> R.string.setting_value_official_site
     "不限制" -> R.string.setting_value_unlimited
     "全屏" -> R.string.setting_value_full_screen
+    // 屏幕方向
+    "横屏" -> R.string.setting_value_landscape
+    "竖屏" -> R.string.setting_value_portrait
     // 主题（存储值兼作 toLegacyTheme 的映射键）
     "黑色" -> R.string.setting_value_black
     "白色" -> R.string.setting_value_white

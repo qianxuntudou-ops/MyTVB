@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.appcompat.widget.LinearLayoutCompat xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/click_view"
+    android:layout_width="@dimen/px113"
+    android:layout_height="wrap_content"
+    android:background="@drawable/list_background"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/px6"
+    android:paddingTop="@dimen/px8"
+    android:paddingEnd="@dimen/px6"
+    android:paddingBottom="@dimen/px8"
+    android:stateListAnimator="@animator/scale_focus_press">
+
+    <com.mytvb.core.ui.image.AvatarBadgeView
+        android:id="@+id/image_avatar"
+        android:layout_width="@dimen/px64"
+        android:layout_height="@dimen/px64"
+        app:srcCompat="@drawable/default_avatar" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/text_name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/px6"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:textColor="?android:attr/textColorPrimary"
+        android:textSize="@dimen/px20"
+        tools:text="UP主" />
+</androidx.appcompat.widget.LinearLayoutCompat>

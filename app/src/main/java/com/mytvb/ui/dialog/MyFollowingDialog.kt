@@ -9,6 +9,7 @@ import androidx.appcompat.app.AppCompatDialog
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import com.mytvb.R
+import com.mytvb.core.ui.base.isPortraitScreen
 import com.mytvb.core.ui.decoration.GridSpacingItemDecoration
 import com.mytvb.core.ui.focus.RecyclerViewLoadMoreFocusController
 import com.mytvb.core.ui.layout.WrapContentGridLayoutManager
@@ -93,12 +94,13 @@ class MyFollowingDialog(
                 false
             }
         }
-        binding.recyclerView.layoutManager = WrapContentGridLayoutManager(context, SPAN_COUNT)
+        val spanCount = if (context.resources.isPortraitScreen()) 2 else SPAN_COUNT
+        binding.recyclerView.layoutManager = WrapContentGridLayoutManager(context, spanCount)
         binding.recyclerView.adapter = adapter
         binding.recyclerView.itemAnimator = null
         if (binding.recyclerView.itemDecorationCount == 0) {
             binding.recyclerView.addItemDecoration(
-                GridSpacingItemDecoration(SPAN_COUNT, context.resources.getDimensionPixelSize(R.dimen.px20), true)
+                GridSpacingItemDecoration(spanCount, context.resources.getDimensionPixelSize(R.dimen.px20), true)
             )
         }
         binding.recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {

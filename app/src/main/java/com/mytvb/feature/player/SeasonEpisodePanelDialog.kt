@@ -21,6 +21,7 @@ import com.mytvb.R
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.ui.base.DialogWindowFit
 import com.mytvb.core.ui.base.ScaledTextView
+import com.mytvb.core.ui.base.isPortraitScreen
 import com.mytvb.core.ui.focus.FocusAutoSwitch
 import com.mytvb.core.ui.video.resolveThemedTextColor
 import com.mytvb.feature.player.VideoPlayerViewModel.PlayableEpisode
@@ -133,14 +134,28 @@ fun showSeasonEpisodePanelDialog(
         }
     ).also { seasonDialogRef = it }
     dialog.setCanceledOnTouchOutside(true)
-    DialogWindowFit.overlay(
-        dialog,
-        LayoutInflater.from(activity).inflate(R.layout.dialog_choose_episode_season, null),
-        activity.resources.getDimensionPixelSize(R.dimen.px600),
-        fillHeight = true,
-        gravity = Gravity.END,
-        tag = "seasonEpisode"
-    )
+    val seasonContent = LayoutInflater.from(activity).inflate(R.layout.dialog_choose_episode_season, null)
+    if (activity.resources.isPortraitScreen()) {
+        val dm = activity.resources.displayMetrics
+        DialogWindowFit.overlay(
+            dialog,
+            seasonContent,
+            widthPx = dm.widthPixels,
+            heightPx = (dm.heightPixels * 0.72f).toInt(),
+            fillHeight = false,
+            gravity = Gravity.BOTTOM,
+            tag = "seasonEpisode"
+        )
+    } else {
+        DialogWindowFit.overlay(
+            dialog,
+            seasonContent,
+            activity.resources.getDimensionPixelSize(R.dimen.px600),
+            fillHeight = true,
+            gravity = Gravity.END,
+            tag = "seasonEpisode"
+        )
+    }
 
     val titleView = dialog.findViewById<TextView>(R.id.top_title)
     val recyclerView = dialog.findViewById<RecyclerView>(R.id.recyclerView)

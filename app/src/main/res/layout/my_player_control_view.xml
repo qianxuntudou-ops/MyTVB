@@ -480,7 +480,7 @@
             android:paddingStart="@dimen/px10"
             android:paddingEnd="@dimen/px10"
             app:layout_constraintBottom_toBottomOf="@+id/view_bottom_controller"
-            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintEnd_toStartOf="@+id/button_fullscreen"
             app:layout_constraintTop_toTopOf="@+id/view_bottom_controller">
             <TextView
                 android:textSize="@dimen/px35"
@@ -494,5 +494,20 @@
                 android:id="@+id/exo_duration"
                 style="@style/ExoStyledControls.TimeText.Duration"/>
         </LinearLayout>
+        <!-- 手动横竖屏全屏切换按钮：仅竖屏模式下由 PortraitPlayerHalfScreenController 显示，横屏模式恒 GONE -->
+        <com.mytvb.feature.player.view.PlayerControlButton
+            android:id="@+id/button_fullscreen"
+            android:background="@drawable/cell_background"
+            android:padding="@dimen/px18"
+            android:focusable="true"
+            android:clickable="true"
+            android:visibility="gone"
+            android:layout_width="@dimen/px80"
+            android:layout_height="@dimen/px80"
+            android:src="@drawable/ic_fullscreen_enter"
+            android:contentDescription="@string/player_fullscreen_toggle"
+            app:layout_constraintBottom_toBottomOf="@+id/view_bottom_controller"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="@+id/view_bottom_controller"/>
     </androidx.constraintlayout.widget.ConstraintLayout>
 </merge>
