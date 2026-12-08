@@ -35,10 +35,13 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/px6"
         android:background="@drawable/bg_comment_up_badge"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:minWidth="@dimen/px64"
         android:paddingStart="@dimen/px12"
-        android:paddingTop="@dimen/px3"
+        android:paddingTop="@dimen/px5"
         android:paddingEnd="@dimen/px12"
-        android:paddingBottom="@dimen/px3"
+        android:paddingBottom="@dimen/px5"
         android:textColor="@android:color/white"
         android:textSize="@dimen/px20" />
 </LinearLayout>

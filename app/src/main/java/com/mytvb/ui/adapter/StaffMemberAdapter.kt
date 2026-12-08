@@ -7,7 +7,6 @@ import com.mytvb.R
 import com.mytvb.core.ui.base.BaseVideoAdapter
 import com.mytvb.core.ui.base.BaseVideoViewHolder
 import com.mytvb.core.ui.image.ImageLoader
-import com.mytvb.core.ui.video.resolveThemedTextColor
 import com.mytvb.databinding.CellStaffMemberBinding
 import com.mytvb.model.video.detail.Staff
 import java.util.concurrent.atomic.AtomicInteger
@@ -67,19 +66,9 @@ class StaffMemberAdapter(
             } else {
                 binding.textMemberRole.visibility = android.view.View.VISIBLE
                 binding.textMemberRole.text = staff.title
-                // 「UP主」= B 站粉胶囊白字（官方 App 同款）；其余角色灰字胶囊弱化
-                if (staff.title == UP_OWNER_TITLE) {
-                    binding.textMemberRole.setTextColor(android.graphics.Color.WHITE)
-                    binding.textMemberRole.setBackgroundResource(R.drawable.bg_comment_up_badge)
-                } else {
-                    binding.textMemberRole.setTextColor(
-                        resolveThemedTextColor(
-                            binding.root.context,
-                            android.R.attr.textColorSecondary,
-                            0xFFCCCCCC.toInt()
-                        )
-                    )
-                }
+                // 角色胶囊统一 B 站粉底白字（官方 App 同款）：此前非 UP主 用次级文字色，
+                // 浅灰字压粉底在深/浅主题下都糊成一片看不清（issue#190 反馈）
+                binding.textMemberRole.setTextColor(android.graphics.Color.WHITE)
             }
             ImageLoader.loadCircle(
                 imageView = binding.imageAvatar,
@@ -90,10 +79,6 @@ class StaffMemberAdapter(
             binding.imageAvatar.setBadge(officialVerifyType = staff.official?.role ?: -1)
             binding.imageAvatar.tag = staff.mid
             binding.imageAvatar.setPendant(null)
-        }
-
-        private companion object {
-            const val UP_OWNER_TITLE = "UP主"
         }
     }
 }
