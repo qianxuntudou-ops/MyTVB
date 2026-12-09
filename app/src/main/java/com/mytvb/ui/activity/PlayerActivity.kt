@@ -33,6 +33,7 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import com.mytvb.feature.player.CdnAdaptiveSchedulerHost
 import com.mytvb.feature.player.VideoFrameHeartbeat
+import com.mytvb.feature.player.VideoFrameStallDetector
 import com.mytvb.feature.player.snapshotPlaybackDiag
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
@@ -576,7 +577,10 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         sponsorMuteRestoreAtMs = null
     }
 
-    private val videoFrameHeartbeat = VideoFrameHeartbeat()
+    private val videoFrameHeartbeat = VideoFrameHeartbeat(
+        onFrameStall = ::onVideoFrameStall,
+        videoOutputActive = { playerView.isVideoSurfaceDetached.not() }
+    )
 
     private val playerPerfListener = object : AnalyticsListener {
         // 当前视频流规格缓存：掉帧(video_dropped_frames)行尾自动附带，
@@ -2806,6 +2810,22 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
             val durationMs = currentPlayer.duration
             val upperBound = if (durationMs > 0L) SeekSession.seekUpperBoundMs(durationMs) else Long.MAX_VALUE
             currentPlayer.seekTo((positionMs + stalledMs).coerceIn(0L, upperBound))
+        }
+    }
+
+    /**
+     * 帧心跳判定视频解码器停摆后的处理（用户 2026-12-09 确认接入）：
+     * 原地重建视频解码器（编码不变），同一视频最多两次；仍停摆则只提示，不自动换流。
+     */
+    private fun onVideoFrameStall(trigger: VideoFrameStallDetector.Trigger) {
+        if (trigger.attempt <= 0) {
+            AppLog.w(TAG, "frame_stall give_up pos=${trigger.positionMs}ms stalledMs=${trigger.stalledMs}")
+            AppToast.show(this, getString(R.string.player_frame_stall_give_up))
+            return
+        }
+        if (playerView.recoverVideoDecoderStall(reason = "frame_stall_${trigger.attempt}")) {
+            AppLog.w(TAG, "frame_stall rebuild pos=${trigger.positionMs}ms stalledMs=${trigger.stalledMs} attempt=${trigger.attempt}")
+            AppToast.show(this, getString(R.string.player_frame_stall_recovering))
         }
     }
 

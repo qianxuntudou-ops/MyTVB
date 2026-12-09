@@ -49,6 +49,9 @@
     <string name="player_mute_segment_toast_format">已靜音：%1$s</string>
     <!-- 網路性卡頓提示（issue#114 判據命中）：只提示不換線，降畫質交用戶決定 -->
     <string name="player_network_stall_hint">網路卡頓，建議降低畫質</string>
+    <!-- 視訊解碼器停擺（幀心跳判定）：重建解碼器 / 重建配額用盡只提示 -->
+    <string name="player_frame_stall_recovering">畫面卡住，正在自動恢復</string>
+    <string name="player_frame_stall_give_up">畫面反覆卡住，請切換編碼或重新進入播放</string>
     <string name="player_sponsor_category_sponsor">贊助/業配</string>
     <string name="player_sponsor_category_intro">過場/開場動畫</string>
     <!-- 官方片頭片尾（pgc playurl clip_info_list） -->

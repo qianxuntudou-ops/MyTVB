@@ -49,6 +49,9 @@
     <string name="player_mute_segment_toast_format">已静音：%1$s</string>
     <!-- 网络性卡顿提示（issue#114 判据命中）：只提示不换线，降画质交用户决定 -->
     <string name="player_network_stall_hint">网络卡顿，建议降低画质</string>
+    <!-- 视频解码器停摆（帧心跳判定）：重建解码器 / 重建配额用尽只提示 -->
+    <string name="player_frame_stall_recovering">画面卡住，正在自动恢复</string>
+    <string name="player_frame_stall_give_up">画面反复卡住，请切换编码或重新进入播放</string>
     <string name="player_sponsor_category_sponsor">赞助/恰饭</string>
     <string name="player_sponsor_category_intro">过场/开场动画</string>
     <!-- 官方片头片尾（pgc playurl clip_info_list），区别于空降助手社区数据 -->

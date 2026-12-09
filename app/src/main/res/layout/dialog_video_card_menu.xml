@@ -49,6 +49,7 @@
     <!-- 菜单项超过一屏时转为滚动，底部选项不再被屏幕裁掉；maxHeight 在代码里按屏高设置。
          weight=1：部分系统（如华为 Android 10 电视）窗口 WRAP_CONTENT 超限时会把尾部 child
          直接裁掉，weight 让菜单区吃剩余空间、转为滚动，标题区优先保留 -->
+    <!-- 菜单行与父容器等宽，勿挂 scale_focus_press:聚焦放大后左右溢出被父容器裁掉,左缘色条与圆角截断 -->
     <com.mytvb.ui.widget.NonFocusableScrollView
         android:id="@+id/menu_scroll"
         android:layout_width="match_parent"
@@ -66,7 +67,6 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/px6"
         android:background="@drawable/bg_menu_button"
-        android:stateListAnimator="@animator/scale_focus_press"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center_vertical"
@@ -127,7 +127,6 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/px6"
         android:background="@drawable/bg_menu_button"
-        android:stateListAnimator="@animator/scale_focus_press"
         android:clickable="true"
         android:focusable="true"
         android:nextFocusDown="@id/button_video_detail"
@@ -187,7 +186,6 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/px2"
         android:background="@drawable/bg_menu_button"
-        android:stateListAnimator="@animator/scale_focus_press"
         android:clickable="true"
         android:focusable="true"
         android:nextFocusUp="@id/button_watch_later"
@@ -249,7 +247,6 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/px2"
         android:background="@drawable/bg_menu_button"
-        android:stateListAnimator="@animator/scale_focus_press"
         android:clickable="true"
         android:focusable="true"
         android:nextFocusUp="@id/button_video_detail"
@@ -311,7 +308,6 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/px2"
         android:background="@drawable/bg_menu_button"
-        android:stateListAnimator="@animator/scale_focus_press"
         android:clickable="true"
         android:focusable="true"
         android:nextFocusUp="@id/button_up_space"
@@ -372,7 +368,6 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/px2"
         android:background="@drawable/bg_menu_button"
-        android:stateListAnimator="@animator/scale_focus_press"
         android:clickable="true"
         android:focusable="true"
         android:nextFocusUp="@id/button_favorite"
@@ -432,7 +427,6 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/px2"
         android:background="@drawable/bg_menu_button"
-        android:stateListAnimator="@animator/scale_focus_press"
         android:clickable="true"
         android:focusable="true"
         android:nextFocusUp="@id/button_dislike_video"
@@ -492,7 +486,6 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/px2"
         android:background="@drawable/bg_menu_button"
-        android:stateListAnimator="@animator/scale_focus_press"
         android:clickable="true"
         android:focusable="true"
         android:nextFocusUp="@id/button_dislike_up"

@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 去悬浮缩放（scale_focus_press）：焦点块 1.02 溢出 item 边界——模拟器被裁成直切、
+     电视真机盖排序按钮并与相邻焦点区互叠（2026-12-09 用户电视截图实证）；
+     焦点块 bg_comment_entry 四周描边，边界清晰 -->
 <androidx.appcompat.widget.LinearLayoutCompat xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/click_view"
     android:orientation="vertical"
-    android:stateListAnimator="@animator/scale_focus_press"
-    android:background="@drawable/cell_background_strip"
+    android:background="@drawable/bg_comment_entry"
     android:padding="@dimen/px16"
     android:focusable="true"
     android:clickable="true"

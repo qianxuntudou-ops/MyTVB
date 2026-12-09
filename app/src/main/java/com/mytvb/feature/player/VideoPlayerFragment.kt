@@ -268,7 +268,10 @@ class VideoPlayerFragment : Fragment() {
         sponsorMuteRestoreAtMs = null
     }
 
-    private val videoFrameHeartbeat = VideoFrameHeartbeat()
+    private val videoFrameHeartbeat = VideoFrameHeartbeat(
+        onFrameStall = ::onVideoFrameStall,
+        videoOutputActive = { playerView.isVideoSurfaceDetached.not() }
+    )
 
     private val playerPerfListener = object : AnalyticsListener {
         override fun onLoadStarted(
@@ -1505,6 +1508,22 @@ class VideoPlayerFragment : Fragment() {
         currentPlayer.seekTo(snapshotPosition.coerceAtLeast(0L))
         playerView.syncDanmakuPosition(snapshotPosition, forceSeek = true)
         progressCoordinator.restart()
+    }
+
+    /**
+     * 帧心跳判定视频解码器停摆后的处理（用户 2026-12-09 确认接入）：
+     * 原地重建视频解码器（编码不变），同一视频最多两次；仍停摆则只提示，不自动换流。
+     */
+    private fun onVideoFrameStall(trigger: VideoFrameStallDetector.Trigger) {
+        if (trigger.attempt <= 0) {
+            AppLog.w(TAG, "frame_stall give_up pos=${trigger.positionMs}ms stalledMs=${trigger.stalledMs}")
+            AppToast.show(requireContext(), getString(R.string.player_frame_stall_give_up))
+            return
+        }
+        if (playerView.recoverVideoDecoderStall(reason = "frame_stall_${trigger.attempt}")) {
+            AppLog.w(TAG, "frame_stall rebuild pos=${trigger.positionMs}ms stalledMs=${trigger.stalledMs} attempt=${trigger.attempt}")
+            AppToast.show(requireContext(), getString(R.string.player_frame_stall_recovering))
+        }
     }
 
     /**

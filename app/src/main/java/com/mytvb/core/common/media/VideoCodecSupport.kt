@@ -47,6 +47,23 @@ object VideoCodecSupport {
         VideoCodecEnum.AV1
     )
 
+    /**
+     * Amlogic 设备自动选流在硬解层内的优先级:AV1 垫底。Amlogic AV1 硬解存在「播到中途
+     * 无报错停摆」缺陷(峰米 Amlogic T3 / Android 9 播 B 站 1080P AV1:帧心跳 rendered 归零
+     * 而播放位置、缓冲照走;TCL t982_ar31a8、issue#100 同族),停摆无回调,现有救援链全部
+     * 以「播放位置是否前进」为判据感知不到,只能不让它被自动选中。
+     * 仅作用于用户偏好不可用时的自动回退顺序,手动选择 AV1 仍永远优先。
+     */
+    private val amlogicCodecPriorityOrder = listOf(
+        VideoCodecEnum.HEVC,
+        VideoCodecEnum.AVC,
+        VideoCodecEnum.AV1
+    )
+
+    /** 自动选流在硬解层内的优先级;[markers] 取值同 [buildDeviceMarkers],便于单测注入。 */
+    internal fun automaticCodecPriorityOrder(markers: String = buildDeviceMarkers()): List<VideoCodecEnum> =
+        if (markers.contains("amlogic")) amlogicCodecPriorityOrder else codecPriorityOrder
+
     fun getHardwareSupportedCodecs(): Set<VideoCodecEnum> {
         cachedHardwareCodecs?.let { return it }
         if (isEmulatorLikeDevice()) {
@@ -117,7 +134,8 @@ object VideoCodecSupport {
     fun orderCandidates(
         availableCodecs: Collection<VideoCodecEnum>,
         preferredCodec: VideoCodecEnum?,
-        hardwareSupportedCodecs: Collection<VideoCodecEnum>
+        hardwareSupportedCodecs: Collection<VideoCodecEnum>,
+        priorityOrder: List<VideoCodecEnum> = automaticCodecPriorityOrder()
     ): List<VideoCodecEnum> {
         val uniqueAvailable = availableCodecs.toSet()
         if (uniqueAvailable.isEmpty()) {
@@ -131,14 +149,16 @@ object VideoCodecSupport {
         return orderByHardwareThenPriority(
             codecs = uniqueAvailable,
             hardwareSupportedCodecs = hardwareSupported,
-            preferredHardwareCodec = hardwarePreferredCodec
+            preferredHardwareCodec = hardwarePreferredCodec,
+            priorityOrder = priorityOrder
         )
     }
 
     private fun orderByHardwareThenPriority(
         codecs: Set<VideoCodecEnum>,
         hardwareSupportedCodecs: Collection<VideoCodecEnum>,
-        preferredHardwareCodec: VideoCodecEnum?
+        preferredHardwareCodec: VideoCodecEnum?,
+        priorityOrder: List<VideoCodecEnum>
     ): List<VideoCodecEnum> {
         if (codecs.isEmpty()) return emptyList()
 
@@ -147,7 +167,7 @@ object VideoCodecSupport {
         val softwareFallback = codecs.filterTo(linkedSetOf()) { it !in hardwareAvailable }
 
         return if (hardwareAvailable.isNotEmpty()) {
-            orderWithinTier(hardwareAvailable, preferredHardwareCodec, codecPriorityOrder) +
+            orderWithinTier(hardwareAvailable, preferredHardwareCodec, priorityOrder) +
                 orderWithinTier(softwareFallback, null, softwareFallbackPriorityOrder)
         } else {
             orderWithinTier(codecs, null, softwareFallbackPriorityOrder)
@@ -401,7 +421,8 @@ object VideoCodecSupport {
         AppLog.i(
             TAG,
             "codec default: mtk-suspect=$mtkSuspect tv=${isTvDevice(context)} " +
-                "default=$result markers=${buildDeviceMarkers()}"
+                "default=$result markers=${buildDeviceMarkers()} " +
+                "autoOrder=${automaticCodecPriorityOrder()}"
         )
         cachedDefaultCodec = result
         return result

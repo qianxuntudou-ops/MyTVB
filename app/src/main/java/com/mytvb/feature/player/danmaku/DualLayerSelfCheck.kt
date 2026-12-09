@@ -126,7 +126,7 @@ internal object DualLayerSelfCheck {
         val single = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) ?: return
         bakeSingleLayer(single)
         // 双层结果：透明画布先描边色后填充色，Paint 同 engine bitmapPaint。
-        val composed = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val composed: Bitmap? = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         if (composed == null) {
             single.recycle()
             return

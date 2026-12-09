@@ -202,9 +202,9 @@ internal object StrokeStyleSelfCheck {
             textSize = textSizePx
             color = fillColor
         }
-        val oldStrokeBmp = Bitmap.createBitmap(boxWidth, boxHeight, Bitmap.Config.ALPHA_8)
-        val newStrokeBmp = Bitmap.createBitmap(boxWidth, boxHeight, Bitmap.Config.ALPHA_8)
-        val fillBmp = Bitmap.createBitmap(boxWidth, boxHeight, Bitmap.Config.ALPHA_8)
+        val oldStrokeBmp: Bitmap? = Bitmap.createBitmap(boxWidth, boxHeight, Bitmap.Config.ALPHA_8)
+        val newStrokeBmp: Bitmap? = Bitmap.createBitmap(boxWidth, boxHeight, Bitmap.Config.ALPHA_8)
+        val fillBmp: Bitmap? = Bitmap.createBitmap(boxWidth, boxHeight, Bitmap.Config.ALPHA_8)
         if (oldStrokeBmp != null && newStrokeBmp != null && fillBmp != null && text.isNotBlank() && strokeWidthPx > 0.01f) {
             Canvas(oldStrokeBmp).drawText(text, outlinePad, baseline, oldStrokePaint)
             DanmakuStrokeOffsets.drawText(Canvas(newStrokeBmp), text, outlinePad, baseline, newStrokePaint)
@@ -547,7 +547,7 @@ internal object StrokeStyleSelfCheck {
         }
         val w = newStrokeBmp.width
         val h = newStrokeBmp.height
-        val oldStrokeBmp = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
+        val oldStrokeBmp: Bitmap? = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
         if (oldStrokeBmp != null && drawStrokeEnabled && text.isNotBlank()) {
             Canvas(oldStrokeBmp).drawText(text, outlinePad, baseline, oldStrokePaint)
         }

@@ -126,6 +126,8 @@ class MyPlayerView @JvmOverloads constructor(
         private const val QUALITY_SWITCHED_CONFIRM_MS = 3000L
         private const val RESUME_HINT_CONTROLLER_OFFSET_DP = 130
         private const val RESUME_HINT_ANIMATION_MS = 120L
+        // 解绑到重绑之间的间隔：让 video renderer 先处理到「输出为 null」并释放解码器。
+        private const val DECODER_REBUILD_DELAY_MS = 150L
 
         /** 是否为 seek 键（左右方向键及部分电视 ROM 的系统导航兼容键码）。 */
         internal fun isSeekKeyCode(keyCode: Int): Boolean {
@@ -3292,6 +3294,13 @@ class MyPlayerView @JvmOverloads constructor(
     }
 
     /**
+     * 视频 Surface 是否处于「已解绑」状态（后台释放解码器 / 停摆重建的间隙）。
+     * 此时帧数不涨属正常，供 VideoFrameHeartbeat 暂停停摆检测。
+     */
+    val isVideoSurfaceDetached: Boolean
+        get() = surfaceDetachedForBackground
+
+    /**
      * 将 player 的 video surface 解绑，释放视频解码器。
      * 用于 onStop 中提前释放解码器资源，避免后台持有硬件解码器。
      */
@@ -3442,6 +3451,47 @@ class MyPlayerView @JvmOverloads constructor(
             currentPlayer.seekTo(currentPlayer.currentPosition)
         }
         dmMaskController.onResume()
+    }
+
+    private var decoderRebuildPending = false
+
+    private val decoderRebuildRunnable = Runnable {
+        decoderRebuildPending = false
+        val currentPlayer = player ?: return@Runnable
+        // 等待期间已被别处重新绑定（如回前台的 onStart/onResume），不重复处理
+        if (!surfaceDetachedForBackground) return@Runnable
+        reattachVideoSurface()
+        if (currentPlayer.playbackState == Player.STATE_READY ||
+            currentPlayer.playbackState == Player.STATE_BUFFERING
+        ) {
+            currentPlayer.seekTo(currentPlayer.currentPosition)
+        }
+    }
+
+    /**
+     * 视频解码器停摆自愈：画面定格、音频继续，且暂停/播放、seek 都救不回时调用
+     * （由 VideoFrameHeartbeat 判定后经宿主触发）。
+     *
+     * 手段与回前台一致：先解绑 Surface 让 video renderer 释放视频解码器，再重绑让它重建，
+     * 最后 seek 到当前位置逼它出帧；MediaSource、编码、音频都不动。
+     * 解绑与重绑之间必须让出时间：同一消息里连着调用，渲染器看到的前后输出相同，会被合并成无变化。
+     *
+     * @return 是否已发起重建（后台已解绑、正在重建中或没有播放器/画面时返回 false）。
+     */
+    fun recoverVideoDecoderStall(reason: String): Boolean {
+        val currentPlayer = player ?: return false
+        val surfaceView = videoSurfaceView ?: return false
+        if (surfaceDetachedForBackground || decoderRebuildPending) return false
+        decoderRebuildPending = true
+        AppLog.w(
+            "SurfaceLifecycle",
+            "decoder_stall_rebuild reason=$reason surface=${surfaceView.javaClass.simpleName} " +
+                "state=${currentPlayer.playbackState} pos=${currentPlayer.currentPosition}"
+        )
+        detachVideoSurface()
+        removeCallbacks(decoderRebuildRunnable)
+        postDelayed(decoderRebuildRunnable, DECODER_REBUILD_DELAY_MS)
+        return true
     }
 
     fun destroy() {

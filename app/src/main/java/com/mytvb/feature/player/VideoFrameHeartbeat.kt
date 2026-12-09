@@ -3,6 +3,8 @@ package com.mytvb.feature.player
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.mytvb.core.common.log.AppLog
@@ -19,13 +21,20 @@ import com.mytvb.core.common.log.AppLog
  * 2026-11-30 结论：这类故障在峰米上是设备解码器/系统状态卡死（恢复出厂后正常），
  * 所有编码同时不出帧，自动换编码救不了，因此这里只保留诊断、不做自动救援。
  *
+ * 2026-12-09 起接入停摆自愈（用户确认）：峰米 Amlogic T3 手动选 AV1 实测，停摆后暂停/播放、
+ * seek 都救不回，只有重建解码器。这里用 [VideoFrameStallDetector] 判定停摆并回调宿主原地重建
+ * 视频解码器（编码不变，每个视频最多两次），用尽后只提示、不自动换流。
+ *
  * 定时轮询 [ExoPlayer.getVideoDecoderCounters] 而不是依赖事件回调：解码器完全不出帧时
  * 不会再有任何帧事件，靠回调拿不到"没动"这个事实。
  */
 @OptIn(UnstableApi::class)
 internal class VideoFrameHeartbeat(
-    private val intervalMs: Long = DEFAULT_INTERVAL_MS
+    private val intervalMs: Long = DEFAULT_INTERVAL_MS,
+    private val onFrameStall: ((VideoFrameStallDetector.Trigger) -> Unit)? = null,
+    private val videoOutputActive: (() -> Boolean)? = null
 ) {
+    private val stallDetector = VideoFrameStallDetector()
     private var playerProvider: (() -> ExoPlayer?)? = null
     private var lastRendered: Int = -1
     private var lastDropped: Int = -1
@@ -53,6 +62,7 @@ internal class VideoFrameHeartbeat(
 
     fun stop() {
         started = false
+        stallDetector.reset()
         handler.removeCallbacks(tick)
         playerProvider = null
     }
@@ -69,13 +79,29 @@ internal class VideoFrameHeartbeat(
         val droppedDelta = if (lastDropped >= 0) dropped - lastDropped else 0
         lastRendered = rendered
         lastDropped = dropped
+        // mime 常驻心跳：导出的现场日志自证当前编码格式（起播事件日志早被环形缓冲冲掉）
         AppLog.i(
             TAG,
             "video_frames pos=${positionMs}ms rendered=${signed(renderedDelta)}($rendered) " +
                 "dropped=${signed(droppedDelta)}($dropped) skipped=${counters.skippedOutputBufferCount} " +
                 "maxConsecutiveDropped=${counters.maxConsecutiveDroppedBufferCount} " +
-                "bufferedAheadMs=${(player.bufferedPosition - positionMs).coerceAtLeast(0L)}"
+                "bufferedAheadMs=${(player.bufferedPosition - positionMs).coerceAtLeast(0L)} " +
+                "mime=${player.videoFormat?.sampleMimeType}"
         )
+
+        // 停摆检测前提：视频 Surface 在绑且视频轨被选中。后台解绑 Surface 释放解码器、禁视频轨时
+        // 帧数本就不涨，不算停摆。帧率极低的片源（静态图配乐）几秒内可能本来就不出帧，跳过。
+        val frameRate = player.videoFormat?.frameRate ?: Format.NO_VALUE.toFloat()
+        val lowFrameRateSource = frameRate > 0f && frameRate < LOW_FRAME_RATE_FLOOR
+        if (onFrameStall == null || videoOutputActive?.invoke() == false ||
+            !player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO) || lowFrameRateSource
+        ) {
+            stallDetector.reset()
+        } else {
+            stallDetector
+                .onTick(positionMs, counters.renderedOutputBufferCount, player.currentMediaItem, intervalMs)
+                ?.let { trigger -> onFrameStall?.invoke(trigger) }
+        }
     }
 
     private fun signed(value: Int): String = if (value >= 0) "+$value" else value.toString()
@@ -83,5 +109,6 @@ internal class VideoFrameHeartbeat(
     private companion object {
         private const val TAG = "PlaybackPerf"
         private const val DEFAULT_INTERVAL_MS = 2_000L
+        private const val LOW_FRAME_RATE_FLOOR = 0.5f
     }
 }

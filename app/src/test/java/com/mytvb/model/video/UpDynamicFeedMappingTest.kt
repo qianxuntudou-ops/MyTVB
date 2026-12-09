@@ -104,7 +104,8 @@ class UpDynamicFeedMappingTest {
         assertEquals(376L, video.stat?.danmaku)
         assertTrue(video.isUnionVideo)
         assertFalse(video.isChargingExclusive)
-        assertEquals("", video.dynamicBadgeText)
+        // 动态流 v1 的 badge.text="合作视频" 透传为文本角标(cc9ae604 起;badge 缺失时按 pub_action 兜底)
+        assertEquals("合作视频", video.dynamicBadgeText)
     }
 
     @Test
