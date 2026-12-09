@@ -10,16 +10,17 @@ class VideoFrameStallDetectorTest {
     private val item = Any()
     private val intervalMs = 2000L
 
-    /** 连续上报 count 拍「位置每拍前进 2 秒、渲染帧不变」。 */
+    /** 连续上报 count 拍「位置每拍前进 2 秒、渲染帧数恒为 [renderedFrames]」。 */
     private fun feedStalled(
         detector: VideoFrameStallDetector,
         startPositionMs: Long,
-        count: Int
+        count: Int,
+        renderedFrames: Int = 100
     ): List<VideoFrameStallDetector.Trigger> {
         val triggers = mutableListOf<VideoFrameStallDetector.Trigger>()
         var positionMs = startPositionMs
         repeat(count) {
-            detector.onTick(positionMs, renderedFrames = 100, mediaItem = item, tickIntervalMs = intervalMs)
+            detector.onTick(positionMs, renderedFrames = renderedFrames, mediaItem = item, tickIntervalMs = intervalMs)
                 ?.let(triggers::add)
             positionMs += intervalMs
         }
@@ -65,10 +66,10 @@ class VideoFrameStallDetectorTest {
     @Test
     fun countersResetWhenFramesResume() {
         val detector = VideoFrameStallDetector()
-        feedStalled(detector, startPositionMs = 0L, count = 3)
-        // 中间出了一帧，连续计数清零，之后要再凑满 3 拍
-        assertNull(detector.onTick(4000L, renderedFrames = 160, item, intervalMs))
-        val triggers = feedStalled(detector, startPositionMs = 6000L, count = 3)
+        feedStalled(detector, startPositionMs = 0L, count = 3) // 基线 + 2 拍停摆
+        // 中间出了一帧（位置照常前进、帧数 +60），连续计数清零，之后要再凑满 3 拍
+        assertNull(detector.onTick(6000L, renderedFrames = 160, item, intervalMs))
+        val triggers = feedStalled(detector, startPositionMs = 8000L, count = 3, renderedFrames = 160)
         assertEquals(1, triggers.size)
         assertEquals(1, triggers.single().attempt)
     }
@@ -106,5 +107,17 @@ class VideoFrameStallDetectorTest {
             positionMs += intervalMs
         }
         assertEquals(listOf(1, 2), triggers.map { it.attempt })
+    }
+
+    @Test
+    fun treatsFrameCounterRollbackAsChange() {
+        val detector = VideoFrameStallDetector()
+        feedStalled(detector, startPositionMs = 0L, count = 3) // 基线 + 2 拍停摆（帧数 100）
+        // 重建解码器后计数器从头开始：帧数回落同样算「有变化」，连续计数清零
+        assertNull(detector.onTick(6000L, renderedFrames = 1, item, intervalMs))
+        assertNull(detector.onTick(8000L, renderedFrames = 1, item, intervalMs))
+        assertNull(detector.onTick(10000L, renderedFrames = 1, item, intervalMs))
+        val trigger = detector.onTick(12000L, renderedFrames = 1, item, intervalMs)
+        assertEquals(1, trigger!!.attempt)
     }
 }
