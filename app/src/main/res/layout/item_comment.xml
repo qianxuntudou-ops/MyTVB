@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 去悬浮缩放（scale_focus_press）：焦点块 1.02 溢出 item 边界——模拟器被裁成直切、
-     电视真机盖排序按钮并与相邻焦点区互叠（2026-12-09 用户电视截图实证）；
-     焦点块 bg_comment_entry 四周描边，边界清晰 -->
+<!-- 评论条目焦点块保留 issue#179 雾底+左缘条样式（cell_background_strip，2026-12-09 用户
+     确认保留）；只去悬浮缩放（scale_focus_press）修根因：焦点块 1.02 溢出 item 边界——
+     模拟器被 clipChildren 裁成直切（「焦点被剪裁」）、电视真机溢出盖排序按钮底部并与
+     相邻评论焦点区互叠、左缘紫条被吃掉（用户电视截图实证）。去缩放后焦点块完全画在
+     item 边界内：左竖线+雾底完整可见，不再裁不叠。 -->
 <androidx.appcompat.widget.LinearLayoutCompat xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/click_view"
     android:orientation="vertical"
-    android:background="@drawable/bg_comment_entry"
+    android:background="@drawable/cell_background_strip"
     android:padding="@dimen/px16"
     android:focusable="true"
     android:clickable="true"
