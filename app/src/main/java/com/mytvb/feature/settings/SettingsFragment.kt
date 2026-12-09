@@ -1535,6 +1535,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             FileCacheManager.clear()
             runCatching { ImageLoader.clearMemory(context) }
             ImageLoader.clearDiskCache(context)
+            ImageLoader.clearStationLogoDiskCache()
             deleteDir(context.cacheDir)
             context.externalCacheDir?.let { deleteDir(it) }
             itemOf(KEY_CLEAR_CACHE)?.info = NumberUtils.formatBytes(getCurrentCacheSize())
@@ -2033,10 +2034,12 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
 
     private fun getCurrentCacheSize(): Long {
         // 统计口径与"缓存限制"一致：只算受该设置管辖的受管缓存目录
-        // （JSON 数据缓存 + 播放器媒体缓存 + 红果解密流落地），走 GlobalCacheBudget
-        // 总账。图片/HTTP 缓存与升级包不归这个设置管，不计入，避免显示值永远超限。
+        // （JSON 数据缓存 + 播放器媒体缓存 + 红果解密流落地 + 电台台标持久缓存），
+        // 走 GlobalCacheBudget 总账。图片/HTTP 缓存与升级包不归这个设置管，
+        // 不计入，避免显示值永远超限。
         com.mytvb.feature.hongguo.HongguoMediaCache.dir(requireContext())  // 防御注册
-        PlayerMediaCache.getCacheDir(requireContext())
+        PlayerMediaCache.getCacheDir(requireContext())  // 防御注册
+        com.mytvb.core.ui.image.ImageLoader.stationLogoCacheDir(requireContext())  // 防御注册
         return com.mytvb.core.common.cache.GlobalCacheBudget.totalBytes()
     }
 

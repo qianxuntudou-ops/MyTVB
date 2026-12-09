@@ -23,6 +23,7 @@ import androidx.collection.LruCache
 import androidx.core.content.ContextCompat
 import com.mytvb.MyBLBLApplication
 import com.mytvb.R
+import com.mytvb.core.common.cache.GlobalCacheBudget
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.common.settings.AppSettingsDataStore
 import com.mytvb.network.NetworkManager
@@ -42,6 +43,7 @@ import okhttp3.Request
 import okhttp3.Cache
 import org.koin.mp.KoinPlatform
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.WeakHashMap
 
@@ -396,7 +398,8 @@ object ImageLoader {
     }
 
     /** 电台台标等非 B 站源的小方图:显示尺寸约 176px,原图 600×600 / 400×400 全尺寸解码会把内存缓存占满,
-     *  这里解码最长边兜底 320(600→300、400→200)。台标多为带透明的 PNG,所以不用 RGB_565。 */
+     *  这里解码最长边兜底 320(600→300、400→200)。台标多为带透明的 PNG,所以不用 RGB_565。
+     *  图源(radio.cn / qtfm.cn)服务器不给缓存头,额外走 filesDir 专属磁盘持久缓存,免每次回源拉图。 */
     fun loadStationLogo(
         imageView: ImageView,
         url: String?,
@@ -404,16 +407,52 @@ object ImageLoader {
         error: Int = 0,
         priority: Priority = Priority.NORMAL
     ) {
-        val optimizedUrl = buildOptimizedCommonImageUrl(url)
-        val normalizedUrl = normalizeUrl(url)
+        val (optimizedUrl, fallbackUrl, cacheFile) = stationLogoTargets(url)
         loadInto(
             imageView = imageView,
             url = optimizedUrl,
             placeholderRes = placeholder,
             errorRes = error,
-            fallbackUrl = if (optimizedUrl != normalizedUrl) normalizedUrl else null,
+            fallbackUrl = fallbackUrl,
             priority = priority,
-            decodeMaxSide = 320
+            decodeMaxSide = 320,
+            logoDiskCacheFile = cacheFile
+        )
+    }
+
+    /** Drawable 占位版台标入口(CCTV 直播频道台标):显示参数与磁盘缓存行为同 res 版,
+     *  额外支持 trimTransparent / decodeMaxSide;与电台台标共用 radio_station_logos 持久缓存。 */
+    fun loadStationLogo(
+        imageView: ImageView,
+        url: String?,
+        placeholder: Drawable?,
+        error: Drawable?,
+        priority: Priority = Priority.NORMAL,
+        trimTransparent: Boolean = false,
+        decodeMaxSide: Int = 320
+    ) {
+        val (optimizedUrl, fallbackUrl, cacheFile) = stationLogoTargets(url)
+        loadIntoDrawable(
+            imageView = imageView,
+            url = optimizedUrl,
+            placeholderDrawable = placeholder,
+            errorDrawable = error,
+            fallbackUrl = fallbackUrl,
+            priority = priority,
+            trimTransparent = trimTransparent,
+            decodeMaxSide = decodeMaxSide,
+            logoDiskCacheFile = cacheFile
+        )
+    }
+
+    /** 两版 loadStationLogo 的公共前置:URL 优化/归一化 + fallback 判定 + 按归一化 URL 算磁盘缓存文件。 */
+    private fun stationLogoTargets(url: String?): Triple<String, String?, File> {
+        val optimizedUrl = buildOptimizedCommonImageUrl(url)
+        val normalizedUrl = normalizeUrl(url)
+        return Triple(
+            optimizedUrl,
+            if (optimizedUrl != normalizedUrl) normalizedUrl else null,
+            stationLogoCacheFile(normalizedUrl)
         )
     }
 
@@ -649,7 +688,9 @@ object ImageLoader {
         rgb565: Boolean = false,
         // 解码最长边兜底：>0 时按 2 的幂降采样（如台标显示约 176px，原图 600×600 不必全尺寸解码）；
         // 0 表示沿用 autoDecodeMaxSide 的结果。
-        decodeMaxSide: Int = 0
+        decodeMaxSide: Int = 0,
+        // 台标磁盘持久缓存文件：非 null 时 loadImageData 先读该文件，未命中网络回源后回写（仅台标入口传）
+        logoDiskCacheFile: File? = null
     ) {
         val ctx = imageView.context
         if (ctx is Activity && ctx.isDestroyed) return
@@ -724,7 +765,8 @@ object ImageLoader {
                     deferUntilPreDraw = deferUntilPreDraw,
                     keepCurrentDrawable = keepCurrentDrawable,
                     rgb565 = rgb565,
-                    decodeMaxSide = decodeMaxSide
+                    decodeMaxSide = decodeMaxSide,
+                    logoDiskCacheFile = logoDiskCacheFile
                 )
             }
             return
@@ -746,7 +788,8 @@ object ImageLoader {
                     deferUntilPreDraw = false,
                     keepCurrentDrawable = keepCurrentDrawable,
                     rgb565 = rgb565,
-                    decodeMaxSide = decodeMaxSide
+                    decodeMaxSide = decodeMaxSide,
+                    logoDiskCacheFile = logoDiskCacheFile
                 )
             }
             return
@@ -755,7 +798,7 @@ object ImageLoader {
         val startMs = SystemClock.elapsedRealtime()
         val job = scope.launch {
             try {
-                val request = loadImageData(url, priority, rgb565, decodeMaxSide)
+                val request = loadImageData(url, priority, rgb565, decodeMaxSide, logoDiskCacheFile)
                 val awaitStartMs = SystemClock.elapsedRealtime()
                 val data = request.deferred.await()
                 val awaitMs = SystemClock.elapsedRealtime() - awaitStartMs
@@ -784,7 +827,7 @@ object ImageLoader {
                         onSuccess?.invoke(bmp)
                     } else {
                         AppLog.w(TAG) { "cover decode null: elapsed=${SystemClock.elapsedRealtime() - startMs}ms queue=${data.queueMs}ms fetch=${fetchMs}ms decode=${decodeMs}ms priority=${data.priority} diskCache=${data.diskCacheHit} url=${url.takeLast(50)}" }
-                        handleLoadError(imageView, url, errorRes, fallbackUrl, circleCrop, cornerRadius, priority, onSuccess, onError, rgb565, decodeMaxSide)
+                        handleLoadError(imageView, url, errorRes, fallbackUrl, circleCrop, cornerRadius, priority, onSuccess, onError, rgb565, decodeMaxSide, logoDiskCacheFile)
                     }
                 }
             } catch (t: Throwable) {
@@ -793,7 +836,7 @@ object ImageLoader {
                 }
                 val elapsed = SystemClock.elapsedRealtime() - startMs
                 AppLog.w(TAG, "cover error: elapsed=${elapsed}ms url=${url.takeLast(50)}", t)
-                handleLoadError(imageView, url, errorRes, fallbackUrl, circleCrop, cornerRadius, priority, onSuccess, onError, rgb565, decodeMaxSide)
+                handleLoadError(imageView, url, errorRes, fallbackUrl, circleCrop, cornerRadius, priority, onSuccess, onError, rgb565, decodeMaxSide, logoDiskCacheFile)
             }
         }
         inFlight[imageView] = job
@@ -956,7 +999,9 @@ object ImageLoader {
         priority: Priority = Priority.NORMAL,
         trimTransparent: Boolean = false,
         // 解码最长边上限（px），0 = 沿用 autoDecodeMaxSide 的 720 兜底
-        decodeMaxSide: Int = 0
+        decodeMaxSide: Int = 0,
+        // 台标磁盘持久缓存文件：非 null 时 loadImageData 先读该文件，未命中网络回源后回写（仅台标入口传）
+        logoDiskCacheFile: File? = null
     ) {
         val ctx = imageView.context
         if (ctx is Activity && ctx.isDestroyed) return
@@ -991,14 +1036,14 @@ object ImageLoader {
 
         if (!imageView.isAttachedToWindow) {
             deferLoadUntilAttached(imageView, url) {
-                loadIntoDrawable(imageView, url, placeholderDrawable, errorDrawable, fallbackUrl, priority, trimTransparent, decodeMaxSide)
+                loadIntoDrawable(imageView, url, placeholderDrawable, errorDrawable, fallbackUrl, priority, trimTransparent, decodeMaxSide, logoDiskCacheFile)
             }
             return
         }
 
         val job = scope.launch {
             try {
-                val data = loadImageData(url, priority, decodeMaxSide = decodeMaxSide).deferred.await()
+                val data = loadImageData(url, priority, decodeMaxSide = decodeMaxSide, logoDiskCacheFile = logoDiskCacheFile).deferred.await()
                 val bytes = data.bytes
                 if (data.isGif) {
                     if ((imageView.getTag(R.id.tag_image_loader_url) as? String) == url) {
@@ -1017,7 +1062,7 @@ object ImageLoader {
                             imageView.setImageBitmap(bmp)
                         }
                     } else if (fallbackUrl != null) {
-                        loadIntoDrawable(imageView, fallbackUrl, placeholderDrawable, errorDrawable, priority = priority, trimTransparent = trimTransparent, decodeMaxSide = decodeMaxSide)
+                        loadIntoDrawable(imageView, fallbackUrl, placeholderDrawable, errorDrawable, priority = priority, trimTransparent = trimTransparent, decodeMaxSide = decodeMaxSide, logoDiskCacheFile = logoDiskCacheFile)
                     } else {
                         if ((imageView.getTag(R.id.tag_image_loader_url) as? String) == url) {
                             imageView.setImageDrawable(errorDrawable)
@@ -1030,7 +1075,7 @@ object ImageLoader {
                 }
                 AppLog.w(TAG, "load failed url=${url.takeLast(50)}", t)
                 if (fallbackUrl != null) {
-                    loadIntoDrawable(imageView, fallbackUrl, placeholderDrawable, errorDrawable, priority = priority, trimTransparent = trimTransparent, decodeMaxSide = decodeMaxSide)
+                    loadIntoDrawable(imageView, fallbackUrl, placeholderDrawable, errorDrawable, priority = priority, trimTransparent = trimTransparent, decodeMaxSide = decodeMaxSide, logoDiskCacheFile = logoDiskCacheFile)
                 } else if ((imageView.getTag(R.id.tag_image_loader_url) as? String) == url) {
                     imageView.setImageDrawable(errorDrawable)
                 }
@@ -1084,7 +1129,8 @@ object ImageLoader {
         onSuccess: ((Bitmap) -> Unit)?,
         onError: (() -> Unit)?,
         rgb565: Boolean = false,
-        decodeMaxSide: Int = 0
+        decodeMaxSide: Int = 0,
+        logoDiskCacheFile: File? = null
     ) {
         if (fallbackUrl != null) {
             loadInto(imageView, fallbackUrl, errorRes, errorRes,
@@ -1094,7 +1140,8 @@ object ImageLoader {
                 onSuccess = onSuccess,
                 onError = onError,
                 rgb565 = rgb565,
-                decodeMaxSide = decodeMaxSide
+                decodeMaxSide = decodeMaxSide,
+                logoDiskCacheFile = logoDiskCacheFile
             )
         } else {
             if ((imageView.getTag(R.id.tag_image_loader_url) as? String) == url) {
@@ -1196,7 +1243,13 @@ object ImageLoader {
         }
     }
 
-    private fun loadImageData(url: String, priority: Priority, rgb565: Boolean = false, decodeMaxSide: Int = 0): ImageDataRequest {
+    private fun loadImageData(
+        url: String,
+        priority: Priority,
+        rgb565: Boolean = false,
+        decodeMaxSide: Int = 0,
+        logoDiskCacheFile: File? = null
+    ): ImageDataRequest {
         // 去重 key 带上 rgb565 / decodeMaxSide：同 URL 不同解码配置不共享 in-flight 请求。
         val requestKey = "${priority.name}:$url:rgb565=$rgb565:maxSide=$decodeMaxSide"
         synchronized(imageDataInFlight) {
@@ -1207,26 +1260,45 @@ object ImageLoader {
             val dispatcher = dispatcherFor(priority)
             val deferred = imageDataScope.async(dispatcher) {
                 val fetchStartMs = SystemClock.elapsedRealtime()
+                // 台标磁盘缓存：命中直接解码返回；解码失败视为文件损坏，删除坏文件兜底走网络
+                if (logoDiskCacheFile != null) {
+                    val cachedBytes = readStationLogoCacheBytes(logoDiskCacheFile)
+                    if (cachedBytes != null) {
+                        val cached = decodeImageBytes(
+                            bytes = cachedBytes,
+                            url = url,
+                            rgb565 = rgb565,
+                            decodeMaxSide = decodeMaxSide,
+                            priority = priority,
+                            queueMs = fetchStartMs - queuedAtMs,
+                            fetchMs = 0L,
+                            diskCacheHit = true
+                        )
+                        if (cached.isGif || cached.bitmap != null) {
+                            AppLog.i(TAG) { "station logo disk hit bytes=${cachedBytes.size} url=${url.takeLast(50)}" }
+                            return@async cached
+                        }
+                        AppLog.w(TAG) { "station logo disk cache corrupt, refetch url=${url.takeLast(50)}" }
+                        runCatching { logoDiskCacheFile.delete() }
+                    }
+                }
                 val fetched = fetchBytes(url)
                 val bytes = fetched.bytes
                 val fetchMs = SystemClock.elapsedRealtime() - fetchStartMs
-                val isGif = isGifBytes(bytes)
-                val decodeStartMs = SystemClock.elapsedRealtime()
-                val bitmap = if (isGif) {
-                    null
-                } else {
-                    decodeBitmap(bytes, url, rgb565, if (decodeMaxSide > 0) decodeMaxSide else autoDecodeMaxSide(url))
-                }
-                ImageData(
+                val data = decodeImageBytes(
                     bytes = bytes,
-                    bitmap = bitmap,
-                    isGif = isGif,
+                    url = url,
+                    rgb565 = rgb565,
+                    decodeMaxSide = decodeMaxSide,
                     priority = priority,
                     queueMs = fetchStartMs - queuedAtMs,
                     fetchMs = fetchMs,
-                    decodeMs = SystemClock.elapsedRealtime() - decodeStartMs,
                     diskCacheHit = fetched.diskCacheHit
                 )
+                if (logoDiskCacheFile != null && (data.isGif || data.bitmap != null)) {
+                    writeStationLogoCache(logoDiskCacheFile, bytes)
+                }
+                data
             }
             deferred.invokeOnCompletion {
                 synchronized(imageDataInFlight) {
@@ -1290,6 +1362,108 @@ object ImageLoader {
             }
         }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
+    /** fetch/磁盘缓存共用的字节→ImageData 组装（判 GIF + 解码 + 计时）。 */
+    private fun decodeImageBytes(
+        bytes: ByteArray,
+        url: String,
+        rgb565: Boolean,
+        decodeMaxSide: Int,
+        priority: Priority,
+        queueMs: Long,
+        fetchMs: Long,
+        diskCacheHit: Boolean
+    ): ImageData {
+        val isGif = isGifBytes(bytes)
+        val decodeStartMs = SystemClock.elapsedRealtime()
+        val bitmap = if (isGif) {
+            null
+        } else {
+            decodeBitmap(bytes, url, rgb565, if (decodeMaxSide > 0) decodeMaxSide else autoDecodeMaxSide(url))
+        }
+        return ImageData(
+            bytes = bytes,
+            bitmap = bitmap,
+            isGif = isGif,
+            priority = priority,
+            queueMs = queueMs,
+            fetchMs = fetchMs,
+            decodeMs = SystemClock.elapsedRealtime() - decodeStartMs,
+            diskCacheHit = diskCacheHit
+        )
+    }
+
+    // ---------- 电台台标磁盘持久缓存 ----------
+
+    // 台标图源（radio.cn / qtfm.cn）服务器不给缓存头，OkHttp 磁盘缓存不可依赖，
+    // 用 filesDir 专属目录做持久缓存：key = 归一化 URL 的 SHA-256（无扩展名，
+    // BitmapFactory 自动识别格式），容量上限 24MB，超限按 lastModified 淘汰最旧。
+    // CCTV 直播频道台标（CctvChannelLogo，源为自家 GitHub raw 镜像）与电台台标共用此缓存。
+    private const val STATION_LOGO_CACHE_DIR = "radio_station_logos"
+    private const val STATION_LOGO_CACHE_MAX_BYTES = 24L * 1024L * 1024L
+
+    /** 台标持久缓存目录唯一来源;顺带注册进 GlobalCacheBudget 总账(register 内部去重)。 */
+    fun stationLogoCacheDir(context: Context = MyBLBLApplication.instance): File =
+        File(context.applicationContext.filesDir, STATION_LOGO_CACHE_DIR).also {
+            GlobalCacheBudget.register(it)
+        }
+
+    private fun stationLogoCacheFile(url: String): File {
+        if (url.isBlank()) return File(stationLogoCacheDir(), "blank")
+        val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
+        return File(stationLogoCacheDir(), digest.joinToString("") { "%02x".format(it) })
+    }
+
+    /** 读台标文件缓存字节，IO 线程调用；空文件/读失败视为未命中并删除残留文件。 */
+    private fun readStationLogoCacheBytes(file: File): ByteArray? {
+        if (!file.isFile) return null
+        val bytes = runCatching { file.readBytes() }.getOrNull()
+        if (bytes == null || bytes.isEmpty()) {
+            AppLog.w(TAG) { "station logo cache read failed file=${file.name}" }
+            runCatching { file.delete() }
+            return null
+        }
+        return bytes
+    }
+
+    /** 写台标文件缓存，IO 线程调用；先写临时文件再改名，避免半截文件被下次命中。 */
+    private fun writeStationLogoCache(file: File, bytes: ByteArray) {
+        runCatching {
+            file.parentFile?.mkdirs()
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(file)) {
+                tmp.delete()
+                file.writeBytes(bytes)
+            }
+            trimStationLogoCacheDir()
+            // 24MB 单目录 trim 后再过一遍跨目录总账兜底（节流在 GlobalCacheBudget 内部）
+            GlobalCacheBudget.kick()
+        }.onFailure { AppLog.w(TAG, "station logo cache write failed file=${file.name}", it) }
+    }
+
+    /** 目录超 24MB 时按 lastModified 从旧到新删，直至回到上限内；失败仅记日志。 */
+    private fun trimStationLogoCacheDir() {
+        runCatching {
+            val files = stationLogoCacheDir().listFiles() ?: return
+            var total = files.sumOf { it.length() }
+            if (total <= STATION_LOGO_CACHE_MAX_BYTES) return
+            for (file in files.sortedBy { it.lastModified() }) {
+                if (total <= STATION_LOGO_CACHE_MAX_BYTES) break
+                val size = file.length()
+                if (file.delete()) total -= size
+            }
+        }.onFailure { AppLog.w(TAG, "trim station logo cache failed", it) }
+    }
+
+    /** 清空台标磁盘持久缓存目录内容(保留根目录);IO 线程异步删,失败仅记日志。 */
+    fun clearStationLogoDiskCache() {
+        imageDataScope.launch {
+            runCatching {
+                stationLogoCacheDir().listFiles()?.forEach { it.deleteRecursively() }
+            }.onFailure { AppLog.w(TAG, "clearStationLogoDiskCache failed", it) }
+        }
     }
 
     // ---------- 网络 ----------
@@ -1705,7 +1879,11 @@ object ImageLoader {
             // CCTV 台标源：ghfast/jsdelivr 仅透传上游 max-age=300（5 分钟），
             // 不强制写长缓存则每次开 App 缓存皆过期回源重下
             url.contains("ghfast.top", ignoreCase = true) ||
-            url.contains("cdn.jsdelivr.net", ignoreCase = true)
+            url.contains("cdn.jsdelivr.net", ignoreCase = true) ||
+            // 电台台标源（云听 radio.cn / 蜻蜓 qtfm.cn）：服务器不给缓存头，
+            // 不强制 max-age 则 OkHttp 磁盘缓存完全不落盘
+            url.contains("radio.cn", ignoreCase = true) ||
+            url.contains("qtfm.cn", ignoreCase = true)
     }
 
     private fun appendImageSuffix(url: String, suffix: String): String {
