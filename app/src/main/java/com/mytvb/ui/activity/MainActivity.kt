@@ -700,20 +700,28 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         if (index == RADIO_TAB_INDEX && !binding.myTabView.isRadioButtonVisible()) return
         if (index == HONGGUO_TAB_INDEX && !binding.myTabView.isHongguoButtonVisible()) return
         if (index == ME_TAB_INDEX && !binding.myTabView.isMeButtonVisible()) return
-        if (currentFragmentIndex == index) return
 
         val fragmentTag = "fragment_$index"
-        val previousIndex = currentFragmentIndex
-        val currentFragment = supportFragmentManager.findFragmentByTag("fragment_$previousIndex")
         val targetFragment = supportFragmentManager.findFragmentByTag(fragmentTag)
             ?: getOrCreateFragment(index)
+        // 目标已可见才算重复选中；记录 index 与实际可见页脱节时继续走切换让事务拉回一致
+        if (currentFragmentIndex == index && targetFragment.isAdded && targetFragment.isVisible) return
 
         commitIfAlive {
             setReorderingAllowed(true)
 
-            if (currentFragment != null) {
-                hide(currentFragment)
-            }
+            // 全量隐藏当前可见的主 tab fragment（tag=fragment_ 前缀；overlay 用其它 tag，
+            // 不在此列）。此前只 hide previousIndex 一处，一旦 currentFragmentIndex 与
+            // 实际可见页脱节（搜索返回、overlay 恢复、重建恢复等），旧页漏 hide 会一直
+            // 叠在底下——主 tab 根布局均透明（经典主题壁纸设计），首次进入电台页时首页
+            // 内容从格子间距里透出（用户实测）。与 openFragmentWithReferenceBehavior
+            // 的全量 hide 模式同源。
+            supportFragmentManager.fragments
+                .filter {
+                    it !== targetFragment && it.isAdded && it.isVisible &&
+                        it.tag?.startsWith("fragment_") == true
+                }
+                .forEach { hide(it) }
 
             if (!targetFragment.isAdded) {
                 add(R.id.container, targetFragment, fragmentTag)

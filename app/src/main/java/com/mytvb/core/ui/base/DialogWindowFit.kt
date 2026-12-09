@@ -13,6 +13,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.mytvb.core.common.log.AppLog
+import com.mytvb.core.ui.base.isPortraitScreen
 import com.mytvb.ui.widget.NonFocusableScrollView
 
 /**
@@ -68,6 +69,17 @@ object DialogWindowFit {
 
     /** 自绘遮罩色：60% 黑，等效系统默认 dimAmount(0.6)。 */
     private const val DIM_BACKGROUND = 0x99000000.toInt()
+
+    /**
+     * 居中卡片弹窗宽度：横屏沿用历史屏宽比例；竖屏手机上按横屏比例算出的卡片太窄
+     * （视频卡片菜单 0.45×720=324px，用户实测「弹窗太窄」），统一放宽到
+     * [portraitRatio]（默认 86%，观感对齐 px 池弹窗被钳 92% 的近全宽形态）。
+     */
+    fun cardWidthPx(context: Context, landscapeRatio: Float, portraitRatio: Float = 0.86f): Int {
+        val dm = context.resources.displayMetrics
+        val ratio = if (context.resources.isPortraitScreen()) portraitRatio else landscapeRatio
+        return (dm.widthPixels * ratio).toInt()
+    }
 
     /** 浅色主题下的自绘遮罩：黑 32%（Material scrim on light），深黑罩在白底上观感突兀（issue#161）。 */
     private const val DIM_BACKGROUND_LIGHT_THEME = 0x52000000.toInt()

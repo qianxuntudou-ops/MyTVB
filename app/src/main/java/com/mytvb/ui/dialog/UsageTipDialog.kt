@@ -28,10 +28,11 @@ class UsageTipDialog(context: Context) : AppCompatDialog(context, R.style.Dialog
         // 强制阅读满 10 秒；onFinish 里恢复 cancelable 与按钮可点。
         setCancelable(false)
         setCanceledOnTouchOutside(false)
-        // fill 全屏窗口 + 居中卡片（华为电视对独立小窗有延迟裁高，fill 载体不受影响）
+        // fill 全屏窗口 + 居中卡片（华为电视对独立小窗有延迟裁高，fill 载体不受影响）；
+        // 竖屏下 0.6 比例过窄，走 DialogWindowFit.cardWidthPx 统一放宽
         DialogWindowFit.overlay(
             this, binding.root,
-            (context.resources.displayMetrics.widthPixels * 0.6).toInt(),
+            DialogWindowFit.cardWidthPx(context, landscapeRatio = 0.6f),
             cancelOnOutside = false,
             tag = "usageTip"
         )

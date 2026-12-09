@@ -94,10 +94,11 @@ class VideoCardMenuDialog(
 
     init {
         supportRequestWindowFeature(Window.FEATURE_NO_TITLE)
-        // fill 全屏窗口 + 居中卡片（华为电视对独立小窗有延迟裁高，fill 载体不受影响）
+        // fill 全屏窗口 + 居中卡片（华为电视对独立小窗有延迟裁高，fill 载体不受影响）；
+        // 竖屏下 0.45 比例过窄，走 DialogWindowFit.cardWidthPx 统一放宽
         DialogWindowFit.overlay(
             this, binding.root,
-            (context.resources.displayMetrics.widthPixels * 0.45).toInt(),
+            DialogWindowFit.cardWidthPx(context, landscapeRatio = 0.45f),
             tag = "menu"
         )
         // 菜单项较多（历史删除/稍后再看/详情/UP主页/收藏/两个不感兴趣）时整体会高过屏幕，
