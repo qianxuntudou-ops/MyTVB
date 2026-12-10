@@ -703,6 +703,18 @@
     <string name="ipv4_only">仅使用IPv4</string>
     <string name="cdn_health_routing">CDN智能选线</string>
     <string name="douyin_mode">抖音模式（遥控上下切换视频）</string>
+    <!-- 抖音扫码登录页（:web 进程 WebView 承载，二维码画在弹窗上） -->
+    <string name="douyin_login_title">登录抖音账号</string>
+    <string name="douyin_login_scan_title">扫码登录</string>
+    <string name="douyin_login_status_loading">正在获取抖音二维码…</string>
+    <string name="douyin_login_status_wait_scan">打开抖音 App，扫一扫二维码</string>
+    <string name="douyin_login_status_scanned">已扫码，请在手机上确认</string>
+    <string name="douyin_login_status_verify">请在手机上完成安全验证</string>
+    <string name="douyin_login_status_syncing">正在同步抖音主站登录态…</string>
+    <string name="douyin_login_status_expired">二维码已过期</string>
+    <string name="douyin_login_refresh">刷新二维码</string>
+    <string name="douyin_login_ttl">二维码 3 分钟内有效 · 过期请刷新</string>
+    <string name="douyin_login_privacy">仅在本机保存登录信息</string>
     <string name="comment_unlike_action">取消点赞</string>
     <string name="comment_liked_toast">已点赞</string>
     <string name="comment_unliked_toast">已取消点赞</string>

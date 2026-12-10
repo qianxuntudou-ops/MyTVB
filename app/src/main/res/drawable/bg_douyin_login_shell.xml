@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 抖音扫码登录弹窗壳体：固定 #232323（深浅主题同色），不复用 bg_hongguo_login_shell
+     （那版底色跟主题 ?attr/backgroundColor 走，浅色主题下壳会变亮）。
+     本页 WebView 被纯黑不透明遮罩盖住，壳与遮罩拉开一档亮度即可辨层次。圆角对齐任务规格 px28。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#232323" />
+    <corners android:radius="@dimen/px28" />
+</shape>

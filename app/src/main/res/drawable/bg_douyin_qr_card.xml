@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 抖音登录二维码白底卡片：圆角+内衬（同 bg_hongguo_qr_card 规格，douyin_ 前缀独立建）。
+     二维码必须白底深码才可扫，不随主题。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/white" />
+    <corners android:radius="@dimen/px15" />
+</shape>

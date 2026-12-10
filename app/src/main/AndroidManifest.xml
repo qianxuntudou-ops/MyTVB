@@ -118,6 +118,16 @@
             android:theme="@style/Theme.MyBLBL"
             tools:ignore="DiscouragedApi" />
 
+        <!-- 抖音扫码登录页，跑在 :web 进程：WebView 铺满加载抖音登录页（被不透明遮罩盖住，
+             二维码轮询后画在弹窗上），cookie 整串经 ActivityResult 回传主进程 -->
+        <activity
+            android:name=".feature.douyin.DouyinLoginActivity"
+            android:exported="false"
+            android:process=":web"
+            android:configChanges="screenSize|orientation|keyboardHidden"
+            android:theme="@style/Theme.MyBLBL"
+            tools:ignore="DiscouragedApi" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

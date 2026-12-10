@@ -560,6 +560,18 @@
     <string name="ipv4_only">僅使用IPv4</string>
     <string name="cdn_health_routing">CDN智慧選線</string>
     <string name="douyin_mode">抖音模式（遙控上下切換影片）</string>
+    <!-- 抖音掃碼登入頁（:web 行程 WebView 承載，二維碼畫在彈窗上） -->
+    <string name="douyin_login_title">登入抖音帳號</string>
+    <string name="douyin_login_scan_title">掃碼登入</string>
+    <string name="douyin_login_status_loading">正在取得抖音二維碼…</string>
+    <string name="douyin_login_status_wait_scan">開啟抖音 App，掃一掃二維碼</string>
+    <string name="douyin_login_status_scanned">已掃碼，請在手機上確認</string>
+    <string name="douyin_login_status_verify">請在手機上完成安全驗證</string>
+    <string name="douyin_login_status_syncing">正在同步抖音主站登入態…</string>
+    <string name="douyin_login_status_expired">二維碼已過期</string>
+    <string name="douyin_login_refresh">重新整理二維碼</string>
+    <string name="douyin_login_ttl">二維碼 3 分鐘內有效 · 過期請重新整理</string>
+    <string name="douyin_login_privacy">僅在本機儲存登入資訊</string>
     <string name="comment_unlike_action">取消按讚</string>
     <string name="comment_liked_toast">已按讚</string>
     <string name="comment_unliked_toast">已取消按讚</string>

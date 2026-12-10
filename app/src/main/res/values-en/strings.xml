@@ -557,6 +557,18 @@
     <string name="ipv4_only">IPv4 only</string>
     <string name="cdn_health_routing">Smart CDN routing</string>
     <string name="douyin_mode">Douyin mode (switch videos with remote up/down)</string>
+    <!-- Douyin QR login page (WebView in :web process, QR drawn on the dialog) -->
+    <string name="douyin_login_title">Sign in to Douyin</string>
+    <string name="douyin_login_scan_title">Scan to sign in</string>
+    <string name="douyin_login_status_loading">Loading Douyin QR code…</string>
+    <string name="douyin_login_status_wait_scan">Open the Douyin app and scan the code</string>
+    <string name="douyin_login_status_scanned">Scanned. Confirm on your phone</string>
+    <string name="douyin_login_status_verify">Complete verification on your phone</string>
+    <string name="douyin_login_status_syncing">Syncing Douyin session…</string>
+    <string name="douyin_login_status_expired">QR code expired</string>
+    <string name="douyin_login_refresh">Refresh QR code</string>
+    <string name="douyin_login_ttl">QR code valid for 3 minutes · refresh if expired</string>
+    <string name="douyin_login_privacy">Login info stays on this device</string>
     <string name="comment_unlike_action">Unlike</string>
     <string name="comment_liked_toast">Liked</string>
     <string name="comment_unliked_toast">Like removed</string>

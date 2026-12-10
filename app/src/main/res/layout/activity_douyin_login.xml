@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 抖音扫码登录页（:web 进程 Activity，2026-12 设计对齐红果登录弹窗）：
+     三层堆叠——最底层 web_host 铺满放 WebView（正常视口，页面照常渲染），
+     其上 web_mask 纯黑不透明遮罩把网页完全盖住（「遮」不是「藏」：0 尺寸/GONE
+     会被抖音风控判定环境异常），最上层居中弹窗 860x560 深色壳 bg_douyin_login_shell。
+     弹窗与红果登录弹窗同套设计语言：标题行=「登录抖音账号」+右上关闭钮
+     （AppCompatImageView+cell_background+ic_close 同款，ic_close 是白色 X 不再套白底）；
+     扫码=左 px300 白底二维码卡（bg_douyin_qr_card，未就绪时中央 px60 圆圈加载）+
+     右侧四级信息列（标题/状态/有效期/刷新钮 bg_hongguo_btn_detail，焦点=雾底+描边）；
+     底部一行隐私说明。可聚焦控件只有关闭钮与刷新钮，焦点不缩放。 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- 第 1 层：WebView 由 Activity 代码塞入，铺满屏幕保正常视口 -->
+    <FrameLayout
+        android:id="@+id/web_host"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"/>
+
+    <!-- 第 2 层：不透明遮罩盖住网页（WebView 在底下正常跑，不可见即可） -->
+    <View
+        android:id="@+id/web_mask"
+        android:background="@android:color/black"
+        android:clickable="true"
+        android:focusable="false"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"/>
+
+    <!-- 第 3 层：登录弹窗 -->
+    <LinearLayout
+        android:orientation="vertical"
+        android:background="@drawable/bg_douyin_login_shell"
+        android:clickable="true"
+        android:layout_gravity="center"
+        android:paddingStart="@dimen/px36"
+        android:paddingTop="@dimen/px30"
+        android:paddingEnd="@dimen/px36"
+        android:paddingBottom="@dimen/px22"
+        android:layout_width="@dimen/px860"
+        android:layout_height="@dimen/px560">
+
+        <!-- 标题行 + 关闭钮 -->
+        <LinearLayout
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:text="@string/douyin_login_title"
+                android:textSize="@dimen/px36"
+                android:textStyle="bold"
+                android:textColor="?android:attr/textColorPrimary"
+                android:layout_weight="1"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"/>
+
+            <androidx.appcompat.widget.AppCompatImageView
+                android:id="@+id/button_login_close"
+                android:src="@drawable/ic_close"
+                android:background="@drawable/cell_background"
+                android:padding="@dimen/px12"
+                android:focusable="true"
+                android:clickable="true"
+                android:contentDescription="@string/back"
+                android:nextFocusDown="@+id/button_qr_refresh"
+                android:nextFocusRight="@+id/button_qr_refresh"
+                android:layout_width="@dimen/px56"
+                android:layout_height="@dimen/px56"/>
+        </LinearLayout>
+
+        <!-- 内容区：左二维码卡 + 右信息列 -->
+        <LinearLayout
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginTop="@dimen/px16"
+            android:layout_weight="1"
+            android:layout_width="match_parent"
+            android:layout_height="0dp">
+
+            <FrameLayout
+                android:layout_width="@dimen/px300"
+                android:layout_height="@dimen/px300">
+
+                <androidx.appcompat.widget.AppCompatImageView
+                    android:id="@+id/image_qr"
+                    android:background="@drawable/bg_douyin_qr_card"
+                    android:padding="@dimen/px16"
+                    android:contentDescription="@string/douyin_login_scan_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"/>
+
+                <!-- 二维码未就绪时的中央圆圈加载 -->
+                <ProgressBar
+                    android:id="@+id/progress_qr"
+                    android:indeterminate="true"
+                    android:layout_gravity="center"
+                    android:layout_width="@dimen/px60"
+                    android:layout_height="@dimen/px60"/>
+            </FrameLayout>
+
+            <LinearLayout
+                android:orientation="vertical"
+                android:gravity="center_vertical"
+                android:layout_marginStart="@dimen/px36"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="match_parent">
+
+                <androidx.appcompat.widget.AppCompatTextView
+                    android:text="@string/douyin_login_scan_title"
+                    android:textSize="@dimen/px30"
+                    android:textStyle="bold"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"/>
+
+                <androidx.appcompat.widget.AppCompatTextView
+                    android:id="@+id/text_qr_status"
+                    android:text="@string/douyin_login_status_loading"
+                    android:textSize="@dimen/px24"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:layout_marginTop="@dimen/px12"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"/>
+
+                <androidx.appcompat.widget.AppCompatTextView
+                    android:id="@+id/text_qr_ttl"
+                    android:text="@string/douyin_login_ttl"
+                    android:textSize="@dimen/px24"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:layout_marginTop="@dimen/px8"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"/>
+
+                <androidx.appcompat.widget.AppCompatButton
+                    android:id="@+id/button_qr_refresh"
+                    android:text="@string/douyin_login_refresh"
+                    android:textSize="@dimen/px28"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:background="@drawable/bg_hongguo_btn_detail"
+                    android:paddingStart="@dimen/px26"
+                    android:paddingEnd="@dimen/px26"
+                    android:layout_marginTop="@dimen/px24"
+                    android:nextFocusUp="@id/button_login_close"
+                    android:nextFocusLeft="@id/button_login_close"
+                    android:layout_width="wrap_content"
+                    android:layout_height="@dimen/px56"/>
+            </LinearLayout>
+        </LinearLayout>
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:text="@string/douyin_login_privacy"
+            android:textSize="@dimen/px22"
+            android:textColor="?android:attr/textColorSecondary"
+            android:gravity="center"
+            android:layout_marginTop="@dimen/px14"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"/>
+    </LinearLayout>
+</FrameLayout>
