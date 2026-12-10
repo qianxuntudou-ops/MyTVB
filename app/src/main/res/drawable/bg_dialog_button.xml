@@ -1,14 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 设置弹窗确认/主按钮：焦点/按压与 bg_dialog_cancel_button（取消钮）同构——
+     雾底 + focusEdgeColor 主题色描边；此前焦点态只有雾底无描边，同一弹窗内
+     主钮焦点反而比带描边的取消钮弱（2026-12-10 全量扫描发现，对齐通用焦点语言） -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android" android:exitFadeDuration="@android:integer/config_shortAnimTime">
     <item android:state_focused="true">
         <shape>
             <solid android:color="?attr/focusFillColor" />
+            <stroke android:width="@dimen/px3" android:color="?attr/focusEdgeColor" />
             <corners android:radius="@dimen/px15" />
         </shape>
     </item>
     <item android:state_pressed="true">
         <shape>
             <solid android:color="?attr/focusFillPressedColor" />
+            <stroke android:width="@dimen/px3" android:color="?attr/focusEdgeColor" />
             <corners android:radius="@dimen/px15" />
         </shape>
     </item>
