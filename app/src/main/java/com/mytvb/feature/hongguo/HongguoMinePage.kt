@@ -73,9 +73,11 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
             refreshLoginState()
             AppToast.show(requireContext(), getString(R.string.hongguo_local_cleared))
         }
-        // 账号区按钮 LEFT 逃逸：居中/右上布局的左侧同一水平 beam 内无可聚焦 view，
+        // 账号区行首按钮 LEFT 逃逸：居中/右上布局的左侧同一水平 beam 内无可聚焦 view，
         // FocusFinder 几何搜索找不到目标会原地不动（用户实测 LEFT 失灵、UP/DOWN 反而能走），
-        // 显式接侧栏当前 tab（内容区左缘→侧栏，全 App 惯例同款）
+        // 显式接侧栏当前 tab（内容区左缘→侧栏，全 App 惯例同款）。
+        // 只挂行首（登录钮/退出钮）：清除钮左侧同排有退出钮，也挂逃逸会跳过它直奔
+        // 侧栏（2026-12-10 用户反馈「清除本机红果数据按 LEFT 焦点跑到红果入口」）
         val leftToSidebar = View.OnKeyListener { _, keyCode, event ->
             if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                 (activity as? MainActivity)?.focusSidebarCurrentTab() == true
@@ -83,7 +85,6 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
         }
         binding.buttonLogin.setOnKeyListener(leftToSidebar)
         binding.buttonLogout.setOnKeyListener(leftToSidebar)
-        binding.buttonClear.setOnKeyListener(leftToSidebar)
         setupLanes()
         refreshLoginState()
         // 登录态变化（登录成功 / 登出 / 服务端判定过期）时即时刷新——本页是 ViewPager2 子页，
@@ -100,7 +101,11 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
     /** 侧栏 RIGHT / 顶部 tab DOWN 的落点：未登录→登录按钮，已登录→第一可见 lane 首卡（空 lane 落「更多」钮）。 */
     override fun focusFirstCard(): Boolean {
         if (!isAdded || view == null) return false
-        if (binding.buttonLogin.isVisible) return binding.buttonLogin.requestFocus()
+        // 未登录判定看两态容器 empty_guest：buttonLogin 自身 visibility 恒 VISIBLE
+        // （隐藏靠父容器 GONE），View.isVisible/isShown 判不了祖先，且 View.requestFocus
+        // 的 canTakeFocus 同样只查自身位——焦点会「成功」落进 GONE 区域（屏幕无高亮，
+        // 侧栏 RIGHT 后焦点凭空消失的根因），必须用容器可见性分流
+        if (binding.emptyGuest.isVisible) return binding.buttonLogin.requestFocus()
         binding.root.isFocusable = false
         val lane = lanes.firstOrNull { it.cell.root.isVisible }
         if (lane == null) {
@@ -233,18 +238,17 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
         refreshLanes()
     }
 
-    /** 默认图标=圆形衬底+主题色染色；网络头像=清衬底直显方图（沿用旧版非圆行为）。 */
+    /** 默认图标=圆形衬底+主题色染色；网络头像=清衬底圆裁直显（对齐 B 站头像圆形惯例）。 */
     private fun applyAvatar(url: String?) {
         if (url != null) {
             binding.imageAvatar.background = null
             binding.imageAvatar.setPadding(0, 0, 0, 0)
             binding.imageAvatar.imageTintList = null
-            ImageLoader.load(
+            ImageLoader.loadCircle(
                 imageView = binding.imageAvatar,
                 url = url,
                 placeholder = R.drawable.ic_hongguo,
-                error = R.drawable.ic_hongguo,
-                decodeMaxSide = 200
+                error = R.drawable.ic_hongguo
             )
         } else {
             binding.imageAvatar.setBackgroundResource(R.drawable.bg_hongguo_avatar)
