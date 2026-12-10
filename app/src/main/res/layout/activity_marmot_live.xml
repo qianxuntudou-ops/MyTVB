@@ -89,22 +89,6 @@
         android:textStyle="bold"
         android:visibility="gone" />
 
-    <!-- 当前频道名提示（切台时短暂显示） -->
-    <TextView
-        android:id="@+id/live_name"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:background="@drawable/transparent_black_bg"
-        android:paddingStart="@dimen/px35"
-        android:paddingTop="@dimen/px20"
-        android:paddingEnd="@dimen/px35"
-        android:paddingBottom="@dimen/px20"
-        android:textColor="@android:color/white"
-        android:textSize="@dimen/px35"
-        android:textStyle="bold"
-        android:visibility="gone" />
-
     <!-- 播放UI：顶栏（左上返回按钮 + 右上时钟），与普通视频播放器一致随呼出显隐；
          容器全宽透明不消费空白触摸（命中判定按内部具体控件） -->
     <FrameLayout

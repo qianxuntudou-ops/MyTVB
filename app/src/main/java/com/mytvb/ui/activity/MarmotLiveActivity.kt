@@ -1493,15 +1493,10 @@ $scriptTags
         """.trimIndent()
     }
 
-    /** 短暂显示频道名（2 秒后清除）。同一频道被 playCurrent / onPageLoaded 等多次调用时会重置计时，不会中途闪断。 */
+    /** 切台时用通用 Toast 短暂显示频道名。 */
     private fun showLiveName(name: String) {
-        mainHandler.removeCallbacks(hideLiveNameRunnable)
-        binding.liveName.text = name
-        binding.liveName.visibility = View.VISIBLE
-        mainHandler.postDelayed(hideLiveNameRunnable, 2000)
+        AppToast.show(this, name)
     }
-
-    private val hideLiveNameRunnable = Runnable { binding.liveName.visibility = View.GONE }
 
     // ==================== 全黑遮罩（非 CCTV 整页劫持加载期间盖住官网网页） ====================
 
