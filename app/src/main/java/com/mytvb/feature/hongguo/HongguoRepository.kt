@@ -965,6 +965,40 @@ class HongguoRepository private constructor(context: Context) {
     suspend fun subscribeList(onlyOnline: Boolean): List<HongguoSync.SubscribeItem> =
         withContext(Dispatchers.IO) { sync.subscribeList(onlyOnline) }
 
+    /**
+     * 预约全量（官方分「已上线 / 待上线」两个 tab，is_online=true/false 两路；我方预约
+     * lane 只有单条列表 → 合拉）。已上线在前（可即点即看）、待上线在后，组内保持接口
+     * 顺序。单侧失败不炸整体（另一侧照常显示），两路全失败才抛给调用方报错。
+     */
+    suspend fun subscribeAll(): List<HongguoSync.SubscribeItem> = coroutineScope {
+        var lastErr: Exception? = null
+        val online = async {
+            try {
+                subscribeList(true)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastErr = e
+                AppLog.w("Hongguo", "subscribe online pull fail: ${e.message}")
+                emptyList<HongguoSync.SubscribeItem>()
+            }
+        }
+        val pending = async {
+            try {
+                subscribeList(false)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastErr = e
+                AppLog.w("Hongguo", "subscribe pending pull fail: ${e.message}")
+                emptyList<HongguoSync.SubscribeItem>()
+            }
+        }
+        (online.await() + pending.await()).also {
+            if (it.isEmpty() && lastErr != null) throw lastErr
+        }
+    }
+
     /** 取消预约（我的页点选）。 */
     suspend fun cancelSubscribe(seriesId: String): Boolean =
         withContext(Dispatchers.IO) { sync.cancelSubscribe(seriesId) }

@@ -197,7 +197,9 @@
     <string name="hongguo_detail_load_failed">詳情載入失敗</string>
     <string name="hongguo_shelf_count">共 %1$d 條</string>
     <string name="hongguo_subscribe_online_at">%1$s 上線</string>
+    <string name="hongguo_subscribe_online">已上線</string>
     <string name="hongguo_subscribe_pending">上線時間待定</string>
+    <string name="hongguo_subscribe_empty_guide">暫無預約 · 在劇詳情頁預約後同步顯示</string>
     <string name="hongguo_player_title_episode">%1$s · 第%2$d集</string>
     <string name="hongguo_quality_switch_failed">切換畫質失敗</string>
     <string name="hongguo_play_failed">播放失敗</string>

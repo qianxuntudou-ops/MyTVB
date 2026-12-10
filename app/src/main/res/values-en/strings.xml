@@ -197,7 +197,9 @@
     <string name="hongguo_detail_load_failed">Failed to load details</string>
     <string name="hongguo_shelf_count">%1$d items</string>
     <string name="hongguo_subscribe_online_at">Online %1$s</string>
+    <string name="hongguo_subscribe_online">Now streaming</string>
     <string name="hongguo_subscribe_pending">Release date TBD</string>
+    <string name="hongguo_subscribe_empty_guide">No reservations yet · Reserve from a series page to sync here</string>
     <string name="hongguo_player_title_episode">%1$s · Ep %2$d</string>
     <string name="hongguo_quality_switch_failed">Failed to switch quality</string>
     <string name="hongguo_play_failed">Playback failed</string>

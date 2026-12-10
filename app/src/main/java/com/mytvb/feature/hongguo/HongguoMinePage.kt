@@ -114,9 +114,12 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
         }
         lane.cell.rvLane.isFocusable = false
         val vh = lane.cell.rvLane.findViewHolderForAdapterPosition(0)
-        return vh?.itemView?.requestFocus() == true ||
-            lane.cell.rvLane.getChildAt(0)?.requestFocus() == true ||
-            lane.cell.buttonLaneMore.requestFocus()
+        if (vh?.itemView?.requestFocus() == true ||
+            lane.cell.rvLane.getChildAt(0)?.requestFocus() == true
+        ) return true
+        // 首卡不可落（空 lane，2026-12-10 起无「更多」钮可兜底）：落账号行，勿返回
+        // false 放行（放行=框架几何乱跳）
+        return binding.buttonLogout.requestFocus() || binding.buttonClear.requestFocus()
     }
 
     /**
@@ -137,11 +140,6 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
             // 登录提交不随弹窗取消:关窗后才完成时,本页视图可能已销毁
             if (_binding != null) refreshLoginState()
         }
-    }
-
-    private fun openShelf(source: HongguoShelfPage.Source) {
-        val host = parentFragment as? HongguoFragment ?: return
-        host.showShelfOverlay(source)
     }
 
     private fun setupLanes() {
@@ -182,7 +180,6 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
             lane.cell.rvLane.addItemDecoration(
                 LinearSpacingItemDecoration(laneSpacing, orientation = LinearSpacingItemDecoration.HORIZONTAL)
             )
-            lane.cell.buttonLaneMore.setOnClickListener { openShelf(lane.source) }
         }
     }
 
@@ -268,22 +265,32 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
      * 未登录云端类隐藏、本机类仅有本机数据时显示，全部为空时显示居中空态。
      */
     private fun refreshLanes() {
-        bindLane(lanes[0], loggedIn, subscribeItems.map { it.toDramaUi() })
+        bindLane(
+            lanes[0], loggedIn, subscribeItems.map { it.toDramaUi() },
+            emptyText = getString(R.string.hongguo_subscribe_empty_guide)
+        )
         // 收藏/历史已有独立顶部 tab（六 tab），我的页不重复铺；lane 视图保留作
         // 「红果页显示历史/收藏」开关（三定案②，待第三波设置项）关闭=四 tab 模式的并入位
         bindLane(lanes[1], false, emptyList())
         bindLane(lanes[2], false, emptyList())
         // 卡片 UP 不拦截（isAtTopEdge 只认竖版列表，横向 lane 全 App 统一走框架几何导航：
-        // 卡→「更多」钮→账号行/顶部 tab，与首页横滑 lane 行为一致）
+        // 卡→账号行/顶部 tab，与首页横滑 lane 行为一致）
     }
 
-    private fun bindLane(lane: Lane, visible: Boolean, items: List<DramaUi>) {
+    private fun bindLane(
+        lane: Lane,
+        visible: Boolean,
+        items: List<DramaUi>,
+        /** 空态文案（默认通用「暂无内容」；预约 lane 传引导语）。 */
+        emptyText: CharSequence = getString(R.string.hongguo_empty)
+    ) {
         lane.cell.root.isVisible = visible
         lane.adapter.clear()
         if (!visible) return
         val empty = items.isEmpty()
         lane.cell.textLaneCount.isVisible = !empty
         lane.cell.textLaneEmpty.isVisible = empty
+        lane.cell.textLaneEmpty.text = emptyText
         lane.cell.rvLane.isVisible = !empty
         if (empty) return
         lane.cell.textLaneCount.text = getString(
@@ -323,16 +330,15 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
             }
             if (!lane.cell.rvLane.isInTouchMode) {
                 if (empty) {
-                    lane.cell.buttonLaneMore.requestFocus()
+                    // 删完记录 lane 空了：落账号行（原「更多」钮已删）
+                    binding.buttonLogout.requestFocus() || binding.buttonClear.requestFocus()
                 } else {
                     val targetPos = (if (deletedPosition >= 0) deletedPosition else 0)
                         .coerceIn(0, count - 1)
                     lane.cell.rvLane.post {
                         if (_binding == null || !isAdded) return@post
-                        val holder = lane.cell.rvLane.findViewHolderForAdapterPosition(targetPos)
-                        if (holder?.itemView?.requestFocus() != true) {
-                            lane.cell.buttonLaneMore.requestFocus()
-                        }
+                        lane.cell.rvLane.findViewHolderForAdapterPosition(targetPos)
+                            ?.itemView?.requestFocus()
                     }
                 }
             }
@@ -343,7 +349,7 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
     private fun fetchSubscribe() {
         lifecycleScope.launch {
             subscribeItems = try {
-                withContext(Dispatchers.IO) { repository.subscribeList(onlyOnline = false) }
+                withContext(Dispatchers.IO) { repository.subscribeAll() }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -351,7 +357,10 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
                 emptyList()
             }
             if (_binding == null || !loggedIn) return@launch
-            bindLane(lanes[0], true, subscribeItems.map { it.toDramaUi() })
+            bindLane(
+                lanes[0], true, subscribeItems.map { it.toDramaUi() },
+                emptyText = getString(R.string.hongguo_subscribe_empty_guide)
+            )
         }
     }
 
@@ -361,11 +370,17 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
         seriesId = seriesId,
         title = title,
         cover = cover,
-        subtitle = onlineText.ifEmpty {
-            if (onlineTimeSec > 0)
-                getString(R.string.hongguo_subscribe_online_at, formatOnlineTime(onlineTimeSec))
-            else
-                getString(R.string.hongguo_subscribe_pending)
+        // 官方同款：已上线卡下行=分类标签（「玄幻 · 玄幻仙侠」，接口自带不补请求）；
+        // 待上线卡=官方上线文案（「11月15日上线」）优先，退本地时间拼装/待定
+        subtitle = if (isOnline) {
+            tags.joinToString(" · ").ifEmpty { getString(R.string.hongguo_subscribe_online) }
+        } else {
+            onlineText.ifEmpty {
+                if (onlineTimeSec > 0)
+                    getString(R.string.hongguo_subscribe_online_at, formatOnlineTime(onlineTimeSec))
+                else
+                    getString(R.string.hongguo_subscribe_pending)
+            }
         },
         // 封面右下「共 N 集」（与 HongguoShelfPage 同口径）
         episodeCount = episodeCount,

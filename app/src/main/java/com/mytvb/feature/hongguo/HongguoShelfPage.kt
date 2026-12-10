@@ -140,7 +140,7 @@ class HongguoShelfPage : Fragment(), HongguoPageFocus {
         // 收藏/历史登录态拉云端合并（2026-11-14：此前纯本地，用户反馈收藏不是云端数据）
         Source.FAVORITE -> repository.mergedFavorites().map { it.toFavoriteUi() }
         Source.HISTORY -> repository.mergedHistory().map { it.toDramaUi() }
-        Source.SUBSCRIBE -> repository.subscribeList(onlyOnline = false).map { it.toDramaUi() }
+        Source.SUBSCRIBE -> repository.subscribeAll().map { it.toDramaUi() }
     }
 
     private fun HongguoRepository.WatchRecord.toDramaUi(): DramaUi {
@@ -180,12 +180,16 @@ class HongguoShelfPage : Fragment(), HongguoPageFocus {
         seriesId = seriesId,
         title = title,
         cover = cover,
-        // 官方上线文案（「11月15日上线」）优先，缺省退本地时间拼装
-        subtitle = onlineText.ifEmpty {
-            if (onlineTimeSec > 0)
-                getString(R.string.hongguo_subscribe_online_at, formatOnlineTime(onlineTimeSec))
-            else
-                getString(R.string.hongguo_subscribe_pending)
+        // 官方同款：已上线卡下行=分类标签；待上线卡=官方上线文案优先，退本地时间拼装/待定
+        subtitle = if (isOnline) {
+            tags.joinToString(" · ").ifEmpty { getString(R.string.hongguo_subscribe_online) }
+        } else {
+            onlineText.ifEmpty {
+                if (onlineTimeSec > 0)
+                    getString(R.string.hongguo_subscribe_online_at, formatOnlineTime(onlineTimeSec))
+                else
+                    getString(R.string.hongguo_subscribe_pending)
+            }
         },
         // 封面右下「共 N 集」（已上线剧才有；预约未开播多数无值）
         episodeCount = episodeCount,

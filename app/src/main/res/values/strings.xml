@@ -179,7 +179,9 @@
     <string name="hongguo_episode_count">共 %1$d 集</string>
     <string name="hongguo_shelf_count">共 %1$d 条</string>
     <string name="hongguo_subscribe_online_at">%1$s 上线</string>
+    <string name="hongguo_subscribe_online">已上线</string>
     <string name="hongguo_subscribe_pending">上线时间待定</string>
+    <string name="hongguo_subscribe_empty_guide">暂无预约 · 在剧详情页预约后同步显示</string>
     <string name="hongguo_login_privacy">登录后收藏与观看记录将与账号同步</string>
     <string name="hongguo_login_privacy_sub">不登录也可正常观看，记录仅保存在本机</string>
     <string name="hongguo_resend_code">重新发送 %1$d 秒</string>
