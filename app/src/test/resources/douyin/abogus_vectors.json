@@ -1,0 +1,2537 @@
+{
+  "meta": {
+    "algorithm": "a_bogus (Douyin web API)",
+    "port": "Python 3 stdlib reference, line-by-line from internal/sign/abogus.go + internal/sign/sm3.go",
+    "sm3": "hashlib.new('sm3') (OpenSSL); pure-python fallback in abogus_ref._sm3_py, cross-checked",
+    "default_ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+    "default_ua_source": "reference repo internal/dy/client.go:35",
+    "rng_protocol": "rng.IntN(n) only, mirrors Go math/rand/v2 (*rand.Rand).IntN(n), value in [0, n)",
+    "rng_seqrand": "k-th call (k from 0): v=(k*131+7)&0xFFFFFFFF; IntN(n) -> v % n",
+    "rng_call_order": "per sign(): IntN(65535), IntN(240), IntN(255), IntN(65535), IntN(40), IntN(65535), then IntN(1000) x (len(plain)//3); with default browser_info total = 38 or 39 calls (tail width from now_ms low bits)",
+    "alphabet_s4": "Dkdpgh2ZmsQB80/MfvV36XI1R45-WUAlEixNLwoqYTOPuzKFjJnry79HbGcaStCe",
+    "salt": "dhzx"
+  },
+  "vectors": [
+    {
+      "name": "empty-body-now0",
+      "query": "aid=6383&keyword=test",
+      "body": "",
+      "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+      "browser_info": "1920|947|1920|1032|1920|1032|1920|1080|Win32",
+      "now_ms": 0,
+      "expected": "EJ45DHSwm2AnOd/G8cjLSNnUrCj/NBSyGziOWjcTCxYwNXucGuOJFPGiGowXsFRkhRBwko17sDUlbExcB4UsNCyeF8skuQXWRG5nI8vL/qq4GFkQLrjkez6zKw0rU54qeA5UiI4IZUr9gfVAird8/dA9eKoC5R8BF3OSkMubE9s6Z06AD3n-PQtpuhRi",
+      "rng_calls": [
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 7
+        },
+        {
+          "method": "IntN",
+          "args": [
+            240
+          ],
+          "ret": 138
+        },
+        {
+          "method": "IntN",
+          "args": [
+            255
+          ],
+          "ret": 14
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 400
+        },
+        {
+          "method": "IntN",
+          "args": [
+            40
+          ],
+          "ret": 11
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 662
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 793
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 924
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 55
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 186
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 317
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 448
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 579
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 710
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 841
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 972
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 103
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 234
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 365
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 496
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 627
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 758
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 889
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 20
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 151
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 282
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 413
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 544
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 675
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 806
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 937
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 68
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 199
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 330
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 461
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 592
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 723
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 854
+        }
+      ]
+    },
+    {
+      "name": "json-body-13digit",
+      "query": "aid=6383&keyword=test",
+      "body": "{\"foo\":\"bar\",\"n\":1}",
+      "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+      "browser_info": "1920|947|1920|1032|1920|1032|1920|1080|Win32",
+      "now_ms": 1733740800000,
+      "expected": "EJ45DHSwm2AnOd/G8cjLSHVUrHj/NBSyGziOWjcTCxYwYXzcruPiwFsEGowXsxfz6RBwho17sDWvbExcBGUBMK9pFmkkuQXWV45n9WvL/qq4GFkQLrjkez6zKw0rU54qeA5UiI4IZUr9gfVAird8/dA9eKoC5R8BF3OSkMubE9s6Z06AD3n-PQtpuh5s",
+      "rng_calls": [
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 7
+        },
+        {
+          "method": "IntN",
+          "args": [
+            240
+          ],
+          "ret": 138
+        },
+        {
+          "method": "IntN",
+          "args": [
+            255
+          ],
+          "ret": 14
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 400
+        },
+        {
+          "method": "IntN",
+          "args": [
+            40
+          ],
+          "ret": 11
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 662
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 793
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 924
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 55
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 186
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 317
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 448
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 579
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 710
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 841
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 972
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 103
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 234
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 365
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 496
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 627
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 758
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 889
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 20
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 151
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 282
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 413
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 544
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 675
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 806
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 937
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 68
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 199
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 330
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 461
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 592
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 723
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 854
+        }
+      ]
+    },
+    {
+      "name": "chinese-query",
+      "query": "aid=6383&keyword=%E6%8A%96%E9%9F%B3&count=10&raw=抖音你好",
+      "body": "",
+      "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+      "browser_info": "1920|947|1920|1032|1920|1032|1920|1080|Win32",
+      "now_ms": 1733740800123,
+      "expected": "EJ45DHSwm2AnOd/G8cjLSHOUqh6/NBSyJ0iObynTCOTBYXFPruPiwPGEGowXsxfz6RBwho17sDUlbExcBGUsZK9pFmkkudvRV45n9WsL/qq4GFkQLrjkez6zKw0rU54qeA5UiI4IZUr9gfVAird8/dA9eKoC5R8BF3OSkMubE9s6Z06AD3n-PQtpYwNSUr/S",
+      "rng_calls": [
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 7
+        },
+        {
+          "method": "IntN",
+          "args": [
+            240
+          ],
+          "ret": 138
+        },
+        {
+          "method": "IntN",
+          "args": [
+            255
+          ],
+          "ret": 14
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 400
+        },
+        {
+          "method": "IntN",
+          "args": [
+            40
+          ],
+          "ret": 11
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 662
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 793
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 924
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 55
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 186
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 317
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 448
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 579
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 710
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 841
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 972
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 103
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 234
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 365
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 496
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 627
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 758
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 889
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 20
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 151
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 282
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 413
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 544
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 675
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 806
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 937
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 68
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 199
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 330
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 461
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 592
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 723
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 854
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 985
+        }
+      ]
+    },
+    {
+      "name": "emoji-query",
+      "query": "aid=6383&keyword=😀🎉&raw=ok",
+      "body": "",
+      "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+      "browser_info": "1920|947|1920|1032|1920|1032|1920|1080|Win32",
+      "now_ms": 1733740800456,
+      "expected": "EJ45DHSwm2AnOd/G8cjLSHOUpHf/NBSyPziORyOTCNuZYXFaruPiwaGEGowXsxfz6RBwho17sDUlbExcBGUsZK9pFmkkuBXyV45n9WsL/qq4GFkQLrjkez6zKw0rU54qeA5UiI4IZUr9gfVAird8/dA9eKoC5R8BF3OSkMubE9s6Z06AD3n-PQtdYhPbUrdv",
+      "rng_calls": [
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 7
+        },
+        {
+          "method": "IntN",
+          "args": [
+            240
+          ],
+          "ret": 138
+        },
+        {
+          "method": "IntN",
+          "args": [
+            255
+          ],
+          "ret": 14
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 400
+        },
+        {
+          "method": "IntN",
+          "args": [
+            40
+          ],
+          "ret": 11
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 662
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 793
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 924
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 55
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 186
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 317
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 448
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 579
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 710
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 841
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 972
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 103
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 234
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 365
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 496
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 627
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 758
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 889
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 20
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 151
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 282
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 413
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 544
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 675
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 806
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 937
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 68
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 199
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 330
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 461
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 592
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 723
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 854
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 985
+        }
+      ]
+    },
+    {
+      "name": "short-ua",
+      "query": "aid=6383&keyword=test",
+      "body": "",
+      "ua": "Mozilla/5.0",
+      "browser_info": "1920|947|1920|1032|1920|1032|1920|1080|Win32",
+      "now_ms": 1733740800789,
+      "expected": "EJ45DHSwm2AnOd/G8cJ9eHxUHqE/NBSyGziOWjcTCxYwYXzcr8PiwaGEGoLJsxVS6RBwho17TV0lbExcBGUsZK9pFmkku24yV45n9WvL/qN4GFkQLrjkez6zKw0rU54qeA5UiI4IZUr9gfVAird8/dA9eKoC5R8BF3OSkMubE9s6Z06AD3n-PQtdYhGqkj==",
+      "rng_calls": [
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 7
+        },
+        {
+          "method": "IntN",
+          "args": [
+            240
+          ],
+          "ret": 138
+        },
+        {
+          "method": "IntN",
+          "args": [
+            255
+          ],
+          "ret": 14
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 400
+        },
+        {
+          "method": "IntN",
+          "args": [
+            40
+          ],
+          "ret": 11
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 662
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 793
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 924
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 55
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 186
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 317
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 448
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 579
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 710
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 841
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 972
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 103
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 234
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 365
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 496
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 627
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 758
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 889
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 20
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 151
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 282
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 413
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 544
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 675
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 806
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 937
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 68
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 199
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 330
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 461
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 592
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 723
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 854
+        }
+      ]
+    },
+    {
+      "name": "short-ua-body-wrap-before",
+      "query": "aid=6383&keyword=表情😀测试",
+      "body": "{\"text\":\"中文内容\"}",
+      "ua": "Mozilla/5.0",
+      "browser_info": "1920|947|1920|1032|1920|1032|1920|1080|Win32",
+      "now_ms": 4294967280,
+      "expected": "EJ45DHSwm2AnOd/G8cJ9eNnUZSj/NBSyxziOWxQTCNzB8hzTx8OJQarWGPuJsF5fhRBwko17TV01bExaB4UsTC9dFmkkuBXWp45nnWsL/qq4GFkQLrjkez6zKw0rU54qeA5UiI4IZUr9gfVAird8/dA9eKoC5R8BF3OSkMubE9s6Z06AD3n-PQtdYhabU9dv",
+      "rng_calls": [
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 7
+        },
+        {
+          "method": "IntN",
+          "args": [
+            240
+          ],
+          "ret": 138
+        },
+        {
+          "method": "IntN",
+          "args": [
+            255
+          ],
+          "ret": 14
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 400
+        },
+        {
+          "method": "IntN",
+          "args": [
+            40
+          ],
+          "ret": 11
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 662
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 793
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 924
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 55
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 186
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 317
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 448
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 579
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 710
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 841
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 972
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 103
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 234
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 365
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 496
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 627
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 758
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 889
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 20
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 151
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 282
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 413
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 544
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 675
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 806
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 937
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 68
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 199
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 330
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 461
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 592
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 723
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 854
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 985
+        }
+      ]
+    },
+    {
+      "name": "default-ua-body-wrap-after",
+      "query": "aid=6383&keyword=test",
+      "body": "{\"text\":\"跨过回绕\"}",
+      "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+      "browser_info": "1920|947|1920|1032|1920|1032|1920|1080|Win32",
+      "now_ms": 4294967301,
+      "expected": "EJ45DHSwm2AnOd/G8cjLSwQUrqL/NBSyGziOWjcTCxYw8XzbGuOJKzkiGFiXsx6zAbBww917sDUtbExOB4l4PK9dFmkkuZ4yRG5nI8vL/qq4GFkQLrjkez6zKw0rU54qeA5UiI4IZUr9gfVAird8/dA9eKoC5R8BF3OSkMubE9s6Z06AD3n-PQtQuhv4",
+      "rng_calls": [
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 7
+        },
+        {
+          "method": "IntN",
+          "args": [
+            240
+          ],
+          "ret": 138
+        },
+        {
+          "method": "IntN",
+          "args": [
+            255
+          ],
+          "ret": 14
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 400
+        },
+        {
+          "method": "IntN",
+          "args": [
+            40
+          ],
+          "ret": 11
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 662
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 793
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 924
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 55
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 186
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 317
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 448
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 579
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 710
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 841
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 972
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 103
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 234
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 365
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 496
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 627
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 758
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 889
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 20
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 151
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 282
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 413
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 544
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 675
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 806
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 937
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 68
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 199
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 330
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 461
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 592
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 723
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 854
+        }
+      ]
+    },
+    {
+      "name": "realistic-long-query",
+      "query": "device_platform=webapp&aid=6383&channel=channel_pc_web&aweme_id=7372484719365098803&pc_client_type=1&version_code=190500&version_name=19.5.0&cookie_enabled=true&screen_width=1920&screen_height=1080&browser_language=zh-CN&browser_platform=Win32&browser_name=Chrome&browser_version=130.0.0.0&browser_online=true&engine_name=Blink&engine_version=130.0.0.0&os_name=Windows&os_version=10&cpu_core_num=8&device_memory=8&platform=PC",
+      "body": "",
+      "ua": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+      "browser_info": "1920|947|1920|1032|1920|1032|1920|1080|Win32",
+      "now_ms": 1789010742000,
+      "expected": "EJ45DHSwm2AnOd/G8cjLS7xUZty/NBSybziOWjOTCOu0LhFYa8Pr/PGbGxwXsqfwWbBwho17sDUlbExcp4UspC9pFmkkuBXW5G5n9WsL/qq4GFkQLrjkez6zKw0rU54qeA5UiI4IZUr9gfVAird8/dA9eKoC5R8BF3OSkMubE9s6Z06AD3n-PQtdYhabUc2G",
+      "rng_calls": [
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 7
+        },
+        {
+          "method": "IntN",
+          "args": [
+            240
+          ],
+          "ret": 138
+        },
+        {
+          "method": "IntN",
+          "args": [
+            255
+          ],
+          "ret": 14
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 400
+        },
+        {
+          "method": "IntN",
+          "args": [
+            40
+          ],
+          "ret": 11
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 662
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 793
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 924
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 55
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 186
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 317
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 448
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 579
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 710
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 841
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 972
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 103
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 234
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 365
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 496
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 627
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 758
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 889
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 20
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 151
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 282
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 413
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 544
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 675
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 806
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 937
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 68
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 199
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 330
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 461
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 592
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 723
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 854
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 985
+        }
+      ]
+    },
+    {
+      "name": "short-ua-emoji-now0",
+      "query": "aid=6383&keyword=🎵🎶",
+      "body": "",
+      "ua": "Mozilla/5.0",
+      "browser_info": "1920|947|1920|1032|1920|1032|1920|1080|Win32",
+      "now_ms": 0,
+      "expected": "EJ45DHSwm2AnOd/G8cJ9eNnUrCj/NBSyaziOWL5TCOu0NXKcGuOJFPGiGoLJsF5fhRBwko17TV0lbExcB4UsNCyeF8skuQXWRG5nI8vL/qq4GFkQLrjkez6zKw0rU54qeA5UiI4IZUr9gfVAird8/dA9eKoC5R8BF3OSkMubE9s6Z06AD3n-PQtpuh4Z",
+      "rng_calls": [
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 7
+        },
+        {
+          "method": "IntN",
+          "args": [
+            240
+          ],
+          "ret": 138
+        },
+        {
+          "method": "IntN",
+          "args": [
+            255
+          ],
+          "ret": 14
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 400
+        },
+        {
+          "method": "IntN",
+          "args": [
+            40
+          ],
+          "ret": 11
+        },
+        {
+          "method": "IntN",
+          "args": [
+            65535
+          ],
+          "ret": 662
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 793
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 924
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 55
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 186
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 317
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 448
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 579
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 710
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 841
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 972
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 103
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 234
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 365
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 496
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 627
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 758
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 889
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 20
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 151
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 282
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 413
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 544
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 675
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 806
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 937
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 68
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 199
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 330
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 461
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 592
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 723
+        },
+        {
+          "method": "IntN",
+          "args": [
+            1000
+          ],
+          "ret": 854
+        }
+      ]
+    }
+  ]
+}
