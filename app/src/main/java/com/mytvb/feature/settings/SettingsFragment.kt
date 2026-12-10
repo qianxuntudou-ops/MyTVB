@@ -706,8 +706,19 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         if (!this::adapter.isInitialized) return
         val index = currentRowIndexOf(key)
         if (index >= 0) {
+            // issue#191 定位打点：异步回包 notifyItemChanged 与长按焦点移动撞车的时序对齐
+            AppLog.d("SettingsFocus") { "refreshItem key=$key index=$index focused=${describeFocusedView()}" }
             adapter.notifyItemChanged(index)
         }
+    }
+
+    /** 焦点 view 简述（类名#资源名），issue#191 打点用；id 为 NO_ID 或资源名不可得时降级。 */
+    private fun describeFocusedView(): String {
+        val focus = activity?.currentFocus ?: return "null"
+        val name = if (focus.id != View.NO_ID) {
+            runCatching { focus.resources.getResourceEntryName(focus.id) }.getOrNull() ?: "unknown"
+        } else "noId"
+        return "${focus.javaClass.simpleName}#$name"
     }
 
     private fun updateInfo(key: String, info: String) {
@@ -759,6 +770,19 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         binding.recyclerViewSetting.layoutManager = layoutManager
         binding.recyclerViewSetting.adapter = adapter
         binding.recyclerViewSetting.itemAnimator = null
+        // issue#191 定位打点：列表行 detach 时若焦点还在行内，即为「焦点真空→系统盲找」的源头实录
+        binding.recyclerViewSetting.addOnChildAttachStateChangeListener(
+            object : RecyclerView.OnChildAttachStateChangeListener {
+                override fun onChildViewAttachedToWindow(child: View) {}
+                override fun onChildViewDetachedFromWindow(child: View) {
+                    if (child.hasFocus() || child.findFocus() != null) {
+                        AppLog.d("SettingsFocus") {
+                            "detachWithFocus pos=${binding.recyclerViewSetting.getChildAdapterPosition(child)}"
+                        }
+                    }
+                }
+            }
+        )
         // 组内条目间距 0 拼接为一框，组间距由组头行上方提供
         binding.recyclerViewSetting.addItemDecoration(
             SettingGroupSpacingDecoration(resources.getDimensionPixelSize(R.dimen.px20)) { position ->
@@ -1601,7 +1625,12 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
 
     private fun updateCacheSizeAsync() {
         updateScope.launch {
+            val startedAt = android.os.SystemClock.uptimeMillis()
             val size = withContext(Dispatchers.IO) { getCurrentCacheSize() }
+            // issue#191 定位打点：首算耗时（冷启动慢/二次快=复现与否的关键变量）
+            AppLog.d("SettingsFocus") {
+                "cacheSize computed=${NumberUtils.formatBytes(size)} costMs=${android.os.SystemClock.uptimeMillis() - startedAt}"
+            }
             if (!isAdded) return@launch
             itemOf(KEY_CLEAR_CACHE)?.info = NumberUtils.formatBytes(size)
             refreshItem(KEY_CLEAR_CACHE)
