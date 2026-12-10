@@ -787,6 +787,19 @@
     <!-- ===== 多语言：设置页标题 ===== -->
     <string name="x5_core_replace">X5内核替换</string>
     <string name="sponsor_block">跳过赞助片段（空降助手）</string>
+    <string name="sponsor_custom_server">空降助手服务器地址</string>
+    <string name="sponsor_custom_server_desc">自定义 SponsorBlock API 地址；留空用内置</string>
+    <string name="sponsor_qr_config">手机扫码配置</string>
+    <string name="sponsor_qr_config_desc">扫码打开网页填写地址，免遥控输入</string>
+    <string name="sponsor_server_default_label">默认</string>
+    <string name="sponsor_custom_server_hint">输入新地址（以 http(s):// 开头）；留空提交=恢复内置</string>
+    <string name="sponsor_custom_server_hint_example">https://example.com</string>
+    <string name="sponsor_server_invalid">地址须以 http:// 或 https:// 开头</string>
+    <string name="sponsor_server_saved">已保存：%s</string>
+    <string name="sponsor_server_cleared">已恢复内置地址</string>
+    <string name="sponsor_server_reset">恢复内置</string>
+    <string name="sponsor_qr_server_start_failed">局域网配置服务启动失败</string>
+    <string name="sponsor_qr_hint">用手机浏览器或微信扫码，在网页中填写服务器地址并提交</string>
     <string name="audio_balance">音量均衡</string>
     <string name="seamless_quality_switch">无缝切换清晰度</string>
     <string name="app_version">应用版本</string>

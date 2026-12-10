@@ -634,6 +634,19 @@
     <!-- ===== Settings page titles ===== -->
     <string name="x5_core_replace">X5 core replacement</string>
     <string name="sponsor_block">SponsorBlock</string>
+    <string name="sponsor_custom_server">SponsorBlock server URL</string>
+    <string name="sponsor_custom_server_desc">Custom SponsorBlock API URL; empty for built-in</string>
+    <string name="sponsor_qr_config">Scan QR to configure</string>
+    <string name="sponsor_qr_config_desc">Scan to open the web form, no typing on remote</string>
+    <string name="sponsor_server_default_label">Default</string>
+    <string name="sponsor_custom_server_hint">Enter new URL starting with http(s)://; leave empty to restore built-in</string>
+    <string name="sponsor_custom_server_hint_example">https://example.com</string>
+    <string name="sponsor_server_invalid">URL must start with http:// or https://</string>
+    <string name="sponsor_server_saved">Saved: %s</string>
+    <string name="sponsor_server_cleared">Restored built-in server</string>
+    <string name="sponsor_server_reset">Restore built-in</string>
+    <string name="sponsor_qr_server_start_failed">Failed to start LAN config service</string>
+    <string name="sponsor_qr_hint">Scan with a phone browser or WeChat, then fill in the server URL on the page</string>
     <string name="audio_balance">Volume normalization</string>
     <string name="seamless_quality_switch">Seamless quality switch</string>
     <string name="app_version">App version</string>

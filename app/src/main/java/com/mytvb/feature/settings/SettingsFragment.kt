@@ -15,6 +15,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -81,6 +82,8 @@ import com.mytvb.feature.player.shortcut.ShortcutManageDialog
 import com.mytvb.feature.player.speed.PlaybackSpeedPolicy
 import com.mytvb.feature.player.sponsor.SponsorBlockRepository
 import com.mytvb.feature.player.sponsor.SponsorCategoryPrefs
+import com.mytvb.feature.player.sponsor.SponsorConfigServer
+import com.mytvb.core.common.util.QrCodeUtils
 import com.mytvb.feature.player.view.MyPlayerSettingView
 import com.mytvb.core.common.ext.normalizeDanmakuSmartFilterValue
 import com.mytvb.core.common.ext.localizedSettingLabel
@@ -229,6 +232,9 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         private const val KEY_COMMENT_SPLITSCREEN = CommentSplitscreenStore.STORE_KEY
         private const val KEY_RESUME_PLAYBACK = "resume_playback"
         private const val KEY_SPONSOR_BLOCK_ENABLED = "sponsor_block_enabled"
+        // 空降助手自定义服务器地址（issue#193）：值存 Repository 自有 prefs，不走 appSettings
+        private const val KEY_SPONSOR_CUSTOM_SERVER = "sponsor_custom_server"
+        private const val KEY_SPONSOR_QR_CONFIG = "sponsor_qr_config"
         private const val KEY_SKIP_OFFICIAL_OP_ED = "skip_official_op_ed"
         private const val KEY_AUDIO_NORMALIZE_LEGACY = "audio_normalize"
         private const val KEY_AUDIO_BALANCE = "audio_balance"
@@ -494,7 +500,12 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
                 stored(KEY_SPONSOR_BLOCK_ENABLED, R.string.sponsor_block, "开"),
                 *SponsorCategoryPrefs.OPTIONS.map { option ->
                     stored(option.key, option.titleRes, SponsorCategoryPrefs.defaultStored(option))
-                }.toTypedArray()
+                }.toTypedArray(),
+                // 自定义服务器地址 + 手机扫码配置（issue#193）：内置主备全挂时有处可去
+                plain(KEY_SPONSOR_CUSTOM_SERVER, R.string.sponsor_custom_server,
+                    descRes = R.string.sponsor_custom_server_desc),
+                plain(KEY_SPONSOR_QR_CONFIG, R.string.sponsor_qr_config,
+                    descRes = R.string.sponsor_qr_config_desc)
             ))
         )
 
@@ -1046,6 +1057,8 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             KEY_BACKGROUND_PLAYBACK -> toggle(key)
             KEY_SPONSOR_BLOCK_ENABLED -> toggleSponsorBlock()
             in SponsorCategoryPrefs.KEYS -> toggle(key)
+            KEY_SPONSOR_CUSTOM_SERVER -> showSponsorServerDialog()
+            KEY_SPONSOR_QR_CONFIG -> showSponsorQrDialog()
             // —— 播放界面·字幕 ——
             KEY_SUBTITLE_DEFAULT_MODE -> showPlayerChoiceDialog(key, arrayOf("关闭字幕", "开启字幕", "自动字幕"))
             KEY_SUBTITLE_TEXT_SIZE -> showPlayerChoiceDialog(key, arrayOf("35", "40", "45", "50", "55", "60"))
@@ -1724,6 +1737,13 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         applyStored(KEY_PLAY_FINISH_EXIT_PLAYER)
         applyStored(KEY_SPONSOR_BLOCK_ENABLED)
         SponsorCategoryPrefs.OPTIONS.forEach { applyStored(it.key) }
+        // 自定义服务器地址存 Repository 自有 prefs（扫码弹窗写回后这里也要回显）
+        itemOf(KEY_SPONSOR_CUSTOM_SERVER)?.let {
+            val custom = SponsorBlockRepository.customBaseUrl()
+            it.value = custom
+            it.info = if (custom.isEmpty()) getString(R.string.sponsor_server_default_label)
+            else custom.take(30) + if (custom.length > 30) "…" else ""
+        }
 
         // —— 播放界面 ——
         // 字幕设置项：读新 key（subtitle_default_mode），未选过时默认显示"自动字幕"
@@ -2625,6 +2645,251 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         updateInfo(KEY_CAST_DEVICE_NAME, shown)
         AppLog.i("SettingsCast", "投屏设备名称已改，手机端显示为「$shown」")
         AppToast.show(requireContext(), getString(R.string.cast_device_name_applied, shown))
+    }
+
+    // ==================== 空降助手自定义服务器（issue#193） ====================
+
+    /** 扫码配置弹窗持有服务实例：弹窗显示期间启动、dismiss 即停（同 LanLog 生命周期）。 */
+    private var sponsorConfigServer: SponsorConfigServer? = null
+
+    /** 空降助手服务器地址手动输入弹窗（仿投屏设备名弹窗）。 */
+    private fun showSponsorServerDialog() {
+        val px40 = resources.getDimensionPixelSize(R.dimen.px40)
+        val px35 = resources.getDimensionPixelSize(R.dimen.px35)
+        val px20 = resources.getDimensionPixelSize(R.dimen.px20)
+        val px18 = resources.getDimensionPixelSize(R.dimen.px18)
+        val px16 = resources.getDimensionPixelSize(R.dimen.px16)
+        val px14 = resources.getDimensionPixelSize(R.dimen.px14)
+        val px10 = resources.getDimensionPixelSize(R.dimen.px10)
+        val textColor = resolveThemedTextColor(requireContext(), android.R.attr.textColorPrimary, 0xFFEEEEEE.toInt())
+
+        val dialog = AppCompatDialog(requireContext(), R.style.DialogTheme)
+        dialog.setCanceledOnTouchOutside(true)
+
+        val root = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.dialog_background)
+        }
+
+        root.addView(ScaledTextView(requireContext()).apply {
+            text = getString(R.string.sponsor_custom_server)
+            setTextColor(textColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.px36))
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(px40, px35, px40, px20)
+            layoutParams = lp
+        })
+
+        root.addView(View(requireContext()).apply {
+            setBackgroundColor(0x1FFFFFFF)
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, resources.getDimensionPixelSize(R.dimen.px2))
+            lp.setMargins(px18, 0, px18, 0)
+            layoutParams = lp
+        })
+
+        root.addView(ScaledTextView(requireContext()).apply {
+            text = getString(R.string.sponsor_custom_server_hint)
+            setTextColor(0x99FFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.px26))
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(px40, px20, px40, 0)
+            layoutParams = lp
+        })
+
+        val editTextId = View.generateViewId()
+        val firstActionId = View.generateViewId()
+        val editText = EditText(requireContext()).apply {
+            id = editTextId
+            hint = getString(R.string.sponsor_custom_server_hint_example)
+            inputType = EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_VARIATION_URI
+            setText(SponsorBlockRepository.customBaseUrl())
+            setTextColor(textColor)
+            setHintTextColor(0x80FFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.px30))
+            setPadding(px16, px16, px16, px16)
+            setBackgroundResource(R.drawable.bg_search_input)
+            nextFocusDownId = firstActionId
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, resources.getDimensionPixelSize(R.dimen.px150))
+            lp.setMargins(px40, px20, px40, 0)
+            layoutParams = lp
+        }
+        root.addView(editText)
+
+        val actionContainer = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(px18, px20, px18, px18)
+            layoutParams = lp
+        }
+
+        fun saveServer() {
+            val raw = editText.text?.toString().orEmpty().trim()
+            // 空=清除恢复内置；非空须过基础校验（至少以 http(s) 开头，规范化在 Repository 内做）
+            if (raw.isNotEmpty() && !raw.startsWith("http://") && !raw.startsWith("https://")) {
+                AppToast.show(requireContext(), getString(R.string.sponsor_server_invalid))
+                return
+            }
+            SponsorBlockRepository.setCustomBaseUrl(raw)
+            refreshSponsorServerInfo()
+            AppToast.show(
+                requireContext(),
+                if (raw.isEmpty()) getString(R.string.sponsor_server_cleared)
+                else getString(R.string.sponsor_server_saved, raw)
+            )
+            dialog.dismiss()
+        }
+
+        listOf(getString(R.string.sponsor_server_reset) to {
+                SponsorBlockRepository.setCustomBaseUrl("")
+                refreshSponsorServerInfo()
+                AppToast.show(requireContext(), getString(R.string.sponsor_server_cleared))
+                dialog.dismiss()
+            },
+               getString(R.string.cancel) to { dialog.dismiss() },
+               getString(R.string.confirm_save) to { saveServer() }).forEachIndexed { index, (text, action) ->
+            actionContainer.addView(ScaledTextView(requireContext()).apply {
+                this.text = text
+                setTextColor(textColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.px32))
+                setPadding(px16, px14, px16, px14)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { action() }
+                setBackgroundResource(R.drawable.bg_dialog_button)
+                if (index == 0) {
+                    id = firstActionId
+                    nextFocusUpId = editTextId
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(px10, 0, px10, 0)
+            })
+        }
+
+        editText.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN && event.action == KeyEvent.ACTION_DOWN) {
+                actionContainer.getChildAt(0)?.requestFocus()
+                true
+            } else {
+                false
+            }
+        }
+
+        root.addView(actionContainer)
+        DialogWindowFit.overlay(
+            dialog,
+            DialogWindowFit.wrapContentInScroll(requireContext(), root),
+            resources.getDimensionPixelSize(R.dimen.px800),
+            tag = "sponsorServer"
+        )
+        dialog.setOnShowListener { editText.requestFocus() }
+        dialog.show()
+    }
+
+    /** 回填自定义地址条目显示（默认/截断地址）。 */
+    private fun refreshSponsorServerInfo() {
+        val custom = SponsorBlockRepository.customBaseUrl()
+        updateInfo(KEY_SPONSOR_CUSTOM_SERVER, if (custom.isEmpty()) getString(R.string.sponsor_server_default_label)
+        else custom.take(30) + if (custom.length > 30) "…" else "")
+    }
+
+    /**
+     * 手机扫码配置弹窗：起局域网配置服务、屏上显示二维码 + 地址；
+     * 手机扫码打开网页填写新地址提交，遥控器免逐字输入。离开弹窗即停服务。
+     */
+    private fun showSponsorQrDialog() {
+        val px40 = resources.getDimensionPixelSize(R.dimen.px40)
+        val px35 = resources.getDimensionPixelSize(R.dimen.px35)
+        val px20 = resources.getDimensionPixelSize(R.dimen.px20)
+        val px18 = resources.getDimensionPixelSize(R.dimen.px18)
+        val textColor = resolveThemedTextColor(requireContext(), android.R.attr.textColorPrimary, 0xFFEEEEEE.toInt())
+
+        val server = SponsorConfigServer().also { sponsorConfigServer = it }
+        if (!server.start()) {
+            AppToast.show(requireContext(), getString(R.string.sponsor_qr_server_start_failed))
+            return
+        }
+        val url = server.buildUrl(requireContext())
+        if (url == null) {
+            AppToast.show(requireContext(), getString(R.string.sponsor_qr_server_start_failed))
+            server.stop()
+            return
+        }
+        val bitmap = QrCodeUtils.generate(url)
+
+        val dialog = AppCompatDialog(requireContext(), R.style.DialogTheme)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.setOnDismissListener {
+            server.stop()
+            if (sponsorConfigServer === server) sponsorConfigServer = null
+            // 写入发生在 server 线程（手机端 POST），这里统一回显一次
+            refreshSponsorServerInfo()
+        }
+
+        val root = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundResource(R.drawable.dialog_background)
+        }
+
+        root.addView(ScaledTextView(requireContext()).apply {
+            text = getString(R.string.sponsor_qr_config)
+            setTextColor(textColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.px36))
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(px40, px35, px40, px20)
+            layoutParams = lp
+        })
+
+        root.addView(View(requireContext()).apply {
+            setBackgroundColor(0x1FFFFFFF)
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, resources.getDimensionPixelSize(R.dimen.px2))
+            lp.setMargins(px18, 0, px18, 0)
+            layoutParams = lp
+        })
+
+        root.addView(ScaledTextView(requireContext()).apply {
+            text = getString(R.string.sponsor_qr_hint)
+            setTextColor(0x99FFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.px26))
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(px40, px20, px40, px20)
+            layoutParams = lp
+        })
+
+        val imageSide = resources.getDimensionPixelSize(R.dimen.px480)
+        root.addView(ImageView(requireContext()).apply {
+            // 生成失败极罕见（纯内存 zxing）：不设图留白，下方文字地址兜底可用
+            if (bitmap != null) {
+                setImageBitmap(bitmap)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            val lp = LinearLayout.LayoutParams(imageSide, imageSide)
+            lp.setMargins(px40, 0, px40, px20)
+            layoutParams = lp
+        })
+        if (bitmap == null) {
+            AppLog.w("SettingsSponsor", "二维码生成失败，仅显示文字地址")
+        }
+
+        root.addView(ScaledTextView(requireContext()).apply {
+            text = url
+            setTextColor(0x99FFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.px22))
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(px40, 0, px40, px18)
+            layoutParams = lp
+        })
+
+        DialogWindowFit.overlay(
+            dialog,
+            DialogWindowFit.wrapContentInScroll(requireContext(), root),
+            resources.getDimensionPixelSize(R.dimen.px900),
+            tag = "sponsorQr"
+        )
+        dialog.show()
     }
 
     private fun showGaiaVgateVoucherDialog() {

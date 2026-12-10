@@ -774,6 +774,31 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     }
     private var nativeBufferingSinceMs = 0L
 
+    /** 云端直链 BUFFERING 停滞监测：慢速源缓冲耗尽后数据仍缓续到达（无 error 无读超时），
+     *  播放器永久 BUFFERING 无人干预（issue#193 凤凰 FLV 源限速 15KB/s 实测冻死画面）。 */
+    private val directHlsStallRunnable = object : Runnable {
+        override fun run() {
+            val player = nativePlayer ?: return
+            if (player.playWhenReady && player.playbackState == androidx.media3.common.Player.STATE_BUFFERING) {
+                if (directBufferingSinceMs == 0L) {
+                    directBufferingSinceMs = android.os.SystemClock.elapsedRealtime()
+                } else if (android.os.SystemClock.elapsedRealtime() - directBufferingSinceMs >= STALL_RECOVER_THRESHOLD_MS) {
+                    directBufferingSinceMs = 0L
+                    recoverDirectHlsStall()
+                    return
+                }
+            } else {
+                directBufferingSinceMs = 0L
+            }
+            mainHandler.postDelayed(this, STALL_WATCH_INTERVAL_MS)
+        }
+    }
+    private var directBufferingSinceMs = 0L
+
+    /** 当前是否云端直链形态（凤凰 FLV/HLS 直链）：hideVideoCover 据此选直链停滞监测，
+     *  防止 CCTV 的 nativeStall 监测在直链频道上误触发、与 directStall 互抢恢复计数。 */
+    private var directHlsActive = false
+
     /** 原生连续错误计数（1 次重试、2 次回退 WebView；切台/手动刷新清零）。 */
     private var nativeErrorCount = 0
 
@@ -858,6 +883,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 .build()
                 .also(PlayerPlaybackPolicy::apply)
             nativePlayer = player
+            // stopNativeLivePlayer 刚把标记清掉（同块内先停旧播放器），此刻重新立起直链形态
+            directHlsActive = true
             binding.nativePlayerView.player = player
             player.addListener(directHlsListener)
             player.addAnalyticsListener(nativeAnalyticsListener)
@@ -889,6 +916,12 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 else -> "$playbackState"
             }
             AppLog.i(TAG, "directHls state=$name")
+            if (playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                // 直播流被服务器断开（签名入口的 txTime 过期/推流中断）时 ExoPlayer 走
+                // ENDED 而非报错，BUFFERING 停滞监测抓不到——按停滞恢复同款限次重播
+                AppLog.w(TAG, "云端直链直播流 ENDED（断流），自动重播")
+                recoverDirectHlsStall()
+            }
         }
 
         override fun onRenderedFirstFrame() {
@@ -896,13 +929,21 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 AppLog.i(TAG, "云端直链首帧，掀盖")
                 hideVideoCover()
             }
+            startDirectHlsStallWatch()
         }
 
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
             // HEVC 源在无 HEVC 解码器的设备上会走到这里（MediaCodec 找不到解码器）
             AppLog.e(TAG, "云端直链播放错误: ${error.errorCodeName} ${error.message}")
             hideVideoCover()
-            AppToast.show(this@MarmotLiveActivity, "该源无法播放: ${error.errorCodeName}")
+            // 慢速源起播撞读超时（issue#193 凤凰香港「打不开」形态）：与 BUFFERING 停滞
+            // 共用限次重播；计满后提示放弃，不再弹「无法播放」后卡死
+            if (stallRecoveryCount < STALL_MAX_AUTO_RECOVERY) {
+                recoverDirectHlsStall()
+            } else {
+                stopDirectHlsStallWatch()
+                AppToast.show(this@MarmotLiveActivity, "该源无法播放: ${error.errorCodeName}")
+            }
         }
     }
 
@@ -1261,6 +1302,32 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         nativeBufferingSinceMs = 0L
     }
 
+    /** 云端直链停滞恢复：BUFFERING 停滞超阈值或播放错误时重播当前台（换台清零、超限放弃，
+     *  计数与 WebView/native 路径共用 stallRecoveryCount——同一时刻只有一条链路在播）。 */
+    private fun recoverDirectHlsStall() {
+        val name = currentVod?.name ?: "?"
+        stallRecoveryCount++
+        if (stallRecoveryCount > STALL_MAX_AUTO_RECOVERY) {
+            AppLog.w(TAG, "directStall: 停滞超自动恢复上限 name=$name，停止监测等手动处理")
+            stopDirectHlsStallWatch()
+            AppToast.show(this, R.string.marmot_stall_give_up)
+            return
+        }
+        AppLog.w(TAG, "directStall: 直链停滞 ${STALL_RECOVER_THRESHOLD_MS}ms 自动重播 name=$name count=$stallRecoveryCount")
+        AppToast.show(this, R.string.marmot_stall_auto_recover)
+        playCurrent()
+    }
+
+    private fun startDirectHlsStallWatch() {
+        stopDirectHlsStallWatch()
+        mainHandler.postDelayed(directHlsStallRunnable, STALL_WATCH_INTERVAL_MS)
+    }
+
+    private fun stopDirectHlsStallWatch() {
+        mainHandler.removeCallbacks(directHlsStallRunnable)
+        directBufferingSinceMs = 0L
+    }
+
     /**
      * 假档校验（2026-11-30）：master 清单声明的分辨率不可信——个别频道的变体名不副实
      * （如声明 1280x720 实际解码 960x540）。首帧出画后按实际解码高度与档位声明比对
@@ -1300,6 +1367,9 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         nativeLiveJob = null
         mainHandler.removeCallbacks(nativeStartupTimeoutRunnable)
         stopNativeStallWatch()
+        // 云端直链的停滞监测随播放器一起停（切台/退出/回 WebView 都经过这里）
+        stopDirectHlsStallWatch()
+        directHlsActive = false
         com.mytvb.feature.cctv.h5e.CctvH5eDecryptor.cancelPendingDecrypts()
         // 切台/退出：清掉上一轮的预取交接缓存（旧频道分片与已解密数据），
         // 既防新频道误命中，也立即归还那几 MB 字节数组。
@@ -1485,8 +1555,10 @@ $scriptTags
         binding.progressBar.visibility = View.GONE
         binding.videoCoverText.visibility = View.GONE
         // 掀盖后进入播放停滞监测（60s 兜底掀盖也启动：画面虽未确认但交由监测兜底恢复）；
-        // 原生直拉走 ExoPlayer BUFFERING 监测，WebView 路径走 JS 时间轴轮询
-        if (isNativeLiveActive()) startNativeStallWatch() else startStallWatch()
+        // 云端直链走 directStall，CCTV 原生直拉走 ExoPlayer BUFFERING 监测，WebView 路径走 JS 时间轴轮询
+        if (directHlsActive) startDirectHlsStallWatch()
+        else if (isNativeLiveActive()) startNativeStallWatch()
+        else startStallWatch()
     }
 
     /** 更新遮罩层上的加载状态文字（仅遮罩显示期间生效）。 */

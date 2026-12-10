@@ -107,6 +107,28 @@ class SponsorBlockRepositoryTest {
         assertEquals(2, normalized.size)
     }
 
+    // ---- 自定义服务器地址（issue#193）----
+
+    @Test
+    fun normalizesBaseUrlTrimsSlashesAndAppendsApi() {
+        assertEquals("https://a.com/api", SponsorBlockRepository.normalizeBaseUrl(" https://a.com "))
+        assertEquals("https://a.com/api", SponsorBlockRepository.normalizeBaseUrl("https://a.com/"))
+        assertEquals("https://a.com/api", SponsorBlockRepository.normalizeBaseUrl("https://a.com/api"))
+        assertEquals("https://a.com/api", SponsorBlockRepository.normalizeBaseUrl("https://a.com/api/"))
+        // 不含 path 的纯域名也补 /api（用户常粘根地址）
+        assertEquals("https://bsb.example.cn/api", SponsorBlockRepository.normalizeBaseUrl("  https://bsb.example.cn  "))
+        assertEquals("", SponsorBlockRepository.normalizeBaseUrl("   "))
+    }
+
+    @Test
+    fun effectiveBaseUrlsFallsBackToBuiltinChainWhenNoCustom() {
+        // JVM 单测无 Application instance，customBaseUrl() 兜底为空 → 走内置 主→镜像
+        val urls = SponsorBlockRepository.effectiveBaseUrls()
+        assertEquals(2, urls.size)
+        assertEquals("https://bsb.prts.cc/api", urls[0])
+        assertEquals("https://bsb.mugendaimewtype.com/api", urls[1])
+    }
+
     private fun segment(
         uuid: String,
         cid: String = "100",

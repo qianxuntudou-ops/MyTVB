@@ -24,12 +24,54 @@ object SponsorBlockRepository {
      * 主站不可达或返回 404（服务关停）时回退到这里；无标注视频在新服务返回 200 空数组，不会误触回退。
      */
     private const val FALLBACK_BASE_URL = "https://bsb.mugendaimewtype.com/api"
+    private const val PREFS = "sponsor_server"
+    private const val KEY_CUSTOM_BASE_URL = "custom_base_url"
     private const val TAG = "SponsorBlock"
     private const val CACHE_TTL_MS = 30 * 60 * 1000L
     // 无 context 时的中文回退（兼容未传 context 的旧调用方）
     private const val CONNECTION_ERROR_FALLBACK = "空降助手连接失败，请检查网络"
 
     private val gson = GsonHolder.DEFAULT
+
+    /**
+     * 自定义服务器地址（issue#193 建议落地：主备内置地址全挂时有处可去）。
+     * 空串=未自定义，走内置 主→镜像 链；非空=唯一生效，失败明确报错不静默回退
+     * （用户指定的往往是自建/新社区实例，静默回退内置旧服务会拿到不一致数据）。
+     */
+    fun customBaseUrl(): String = try {
+        com.mytvb.MyBLBLApplication.instance.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_CUSTOM_BASE_URL, null)?.trim().orEmpty()
+    } catch (e: Exception) {
+        // 单测 JVM / 进程早期 instance 未初始化：视为未自定义
+        ""
+    }
+
+    /** 写入自定义地址（空=清除恢复内置）。写后清片段缓存防旧服务数据串味。 */
+    fun setCustomBaseUrl(raw: String) {
+        val app = com.mytvb.MyBLBLApplication.instance.applicationContext
+        val normalized = normalizeBaseUrl(raw)
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (normalized.isEmpty()) prefs.edit().remove(KEY_CUSTOM_BASE_URL).apply()
+        else prefs.edit().putString(KEY_CUSTOM_BASE_URL, normalized).apply()
+        cache.clear()
+    }
+
+    /** 地址规范化：trim、去尾斜杠；不以 /api 结尾的补上（请求按 $base/status 等拼接）。 */
+    internal fun normalizeBaseUrl(raw: String): String {
+        val trimmed = raw.trim().trimEnd('/')
+        return when {
+            trimmed.isEmpty() -> ""
+            trimmed.endsWith("/api") -> trimmed
+            else -> "$trimmed/api"
+        }
+    }
+
+    /** 生效 base 列表：自定义非空=唯一；否则内置 主→镜像。 */
+    internal fun effectiveBaseUrls(): List<String> {
+        val custom = normalizeBaseUrl(customBaseUrl())
+        return if (custom.isEmpty()) listOf(BASE_URL, FALLBACK_BASE_URL) else listOf(custom)
+    }
 
     private fun connectionError(context: Context?): String =
         context?.getString(R.string.player_sponsor_error_connection) ?: CONNECTION_ERROR_FALLBACK
@@ -70,11 +112,12 @@ object SponsorBlockRepository {
     }
 
     suspend fun testConnection(context: Context? = null): String? = withContext(Dispatchers.IO) {
-        val primary = probeStatusOnce(BASE_URL)
+        val baseUrls = effectiveBaseUrls()
+        val primary = probeStatusOnce(baseUrls[0])
         // -1=网络不可达；404=服务端关停/路由不存在（bsbsb.top 关停事故的形态），也视为可回退
-        val probe = if ((primary == -1 || primary == 404) && BASE_URL != FALLBACK_BASE_URL) {
-            AppLog.w(TAG, "连通性测试主站不可用($primary)，回退镜像 ${FALLBACK_BASE_URL}")
-            probeStatusOnce(FALLBACK_BASE_URL)
+        val probe = if ((primary == -1 || primary == 404) && baseUrls.size > 1) {
+            AppLog.w(TAG, "连通性测试主站不可用($primary)，回退镜像 ${baseUrls[1]}")
+            probeStatusOnce(baseUrls[1])
         } else {
             primary
         }
@@ -141,10 +184,11 @@ object SponsorBlockRepository {
     }
 
     suspend fun testFetch(context: Context? = null): String = withContext(Dispatchers.IO) {
-        val (primaryMessage, networkFailure) = probeFetchOnce(BASE_URL, context)
-        if (networkFailure && BASE_URL != FALLBACK_BASE_URL) {
-            AppLog.w(TAG, "片段拉取测试主站不可用，回退镜像 ${FALLBACK_BASE_URL}")
-            return@withContext probeFetchOnce(FALLBACK_BASE_URL, context).first
+        val baseUrls = effectiveBaseUrls()
+        val (primaryMessage, networkFailure) = probeFetchOnce(baseUrls[0], context)
+        if (networkFailure && baseUrls.size > 1) {
+            AppLog.w(TAG, "片段拉取测试主站不可用，回退镜像 ${baseUrls[1]}")
+            return@withContext probeFetchOnce(baseUrls[1], context).first
         }
         primaryMessage
     }
@@ -183,11 +227,12 @@ object SponsorBlockRepository {
             cache.remove(cacheKey)
         }
 
-        val primary = requestSegmentsOnce(BASE_URL, bvid, cid, categories)
+        val baseUrls = effectiveBaseUrls()
+        val primary = requestSegmentsOnce(baseUrls[0], bvid, cid, categories)
         // 404=服务关停/异常（与"无标注"区分：新服务无标注返回 200 空数组），与网络不可达一样回退镜像
-        val attempt = if ((primary.networkFailure || primary.notFound) && BASE_URL != FALLBACK_BASE_URL) {
-            AppLog.w(TAG, "$bvid: 主站不可用(${if (primary.notFound) "404" else "网络"})，回退镜像 ${FALLBACK_BASE_URL}")
-            requestSegmentsOnce(FALLBACK_BASE_URL, bvid, cid, categories)
+        val attempt = if ((primary.networkFailure || primary.notFound) && baseUrls.size > 1) {
+            AppLog.w(TAG, "$bvid: 主站不可用(${if (primary.notFound) "404" else "网络"})，回退镜像 ${baseUrls[1]}")
+            requestSegmentsOnce(baseUrls[1], bvid, cid, categories)
         } else {
             primary
         }

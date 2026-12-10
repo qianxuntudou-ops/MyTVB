@@ -637,6 +637,19 @@
     <!-- ===== 多語言：設定頁標題 ===== -->
     <string name="x5_core_replace">X5核心替換</string>
     <string name="sponsor_block">跳過贊助片段（空降助手）</string>
+    <string name="sponsor_custom_server">空降助手伺服器位址</string>
+    <string name="sponsor_custom_server_desc">自訂 SponsorBlock API 位址；留空用內建</string>
+    <string name="sponsor_qr_config">手機掃碼設定</string>
+    <string name="sponsor_qr_config_desc">掃碼開啟網頁填寫位址，免遙控輸入</string>
+    <string name="sponsor_server_default_label">預設</string>
+    <string name="sponsor_custom_server_hint">輸入新位址（以 http(s):// 開頭）；留空提交=恢復內建</string>
+    <string name="sponsor_custom_server_hint_example">https://example.com</string>
+    <string name="sponsor_server_invalid">位址須以 http:// 或 https:// 開頭</string>
+    <string name="sponsor_server_saved">已儲存：%s</string>
+    <string name="sponsor_server_cleared">已恢復內建位址</string>
+    <string name="sponsor_server_reset">恢復內建</string>
+    <string name="sponsor_qr_server_start_failed">區網設定服務啟動失敗</string>
+    <string name="sponsor_qr_hint">用手機瀏覽器或微信掃碼，在網頁中填寫伺服器位址並提交</string>
     <string name="audio_balance">音量均衡</string>
     <string name="seamless_quality_switch">無縫切換畫質</string>
     <string name="app_version">應用程式版本</string>
