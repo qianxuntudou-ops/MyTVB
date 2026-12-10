@@ -259,6 +259,7 @@ class KeyboardView @JvmOverloads constructor(
         repeat(6) { rowIndex ->
             val row = LinearLayoutCompat(context).apply {
                 orientation = HORIZONTAL
+                clipChildren = false
             }
             val rowLp = createRowLP().apply { setMargins(0, 10, 0, 0) }
             repeat(6) { columnIndex ->
