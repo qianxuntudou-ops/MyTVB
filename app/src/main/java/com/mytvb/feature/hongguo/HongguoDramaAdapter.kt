@@ -206,7 +206,9 @@ class HongguoDramaAdapter(
             } else {
                 item.title
             }
-            views.textLayer.setTitle(displayTitle, lines = 1)
+            // 标题区恒占两行高（onMeasure 按 titleLines 推导），短标题不塌行高、网格行高一致；
+            // 超两行聚焦时走 VideoCardTextLayerView 首尾相接循环滚动
+            views.textLayer.setTitle(displayTitle, lines = 2)
             views.textLayer.setOwner(
                 ownerText = item.subtitle,
                 showAvatar = false,
