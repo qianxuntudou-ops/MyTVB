@@ -19,6 +19,8 @@ object AppLog {
     private const val LEGACY_CRASH_LOG_FILE = "debug.txt"
     private const val CRASH_LOG_DIR = "crash_logs"
     private const val CRASH_LOG_PREFIX = "logs_crash_"
+    // 卡死取证文件标记（logs_crash_freeze_<stamp>.log），同 crash 前缀以便局域网日志页列出
+    private const val FREEZE_LOG_MARKER = "freeze_"
     private const val CRASH_LOG_SUFFIX = ".log"
     private const val CRASH_LOG_MAX_COUNT = 10
     private const val LOGCAT_TAIL_LINES = 2000
@@ -152,6 +154,7 @@ object AppLog {
         if (isEnabled) {
             logSessionStart(appContext)
         }
+        MainThreadFreezeGuard.syncEnabled()
     }
 
     fun setEnabled(enabled: Boolean) {
@@ -163,6 +166,7 @@ object AppLog {
             logSessionStart(appContext)
         }
         MainThreadJankMonitor.syncEnabled()
+        MainThreadFreezeGuard.syncEnabled()
     }
 
     /** 崩溃日志文件列表（mtime 降序），含旧版 debug.txt 兼容项。 */
@@ -179,7 +183,9 @@ object AppLog {
 
     /** 读取最近一份崩溃日志（兼容旧版 debug.txt）。 */
     fun getCrashLog(): String? {
-        getCrashLogFiles().firstOrNull()?.let { newest ->
+        // 卡死取证文件独立成档（MainThreadFreezeGuard）：不并入导出文本的 CRASH LOG 段，
+        // 否则导出快照时会把整份堆栈报告在导出里再重复一份
+        getCrashLogFiles().firstOrNull { !it.name.contains(FREEZE_LOG_MARKER) }?.let { newest ->
             return runCatching { newest.readText() }.getOrNull()
         }
         return null
@@ -296,7 +302,43 @@ object AppLog {
         if (!crashLogDir.exists()) crashLogDir.mkdirs()
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault())
             .format(System.currentTimeMillis())
-        val file = File(crashLogDir, "$CRASH_LOG_PREFIX$stamp$CRASH_LOG_SUFFIX")
+        writeCrashFile("$CRASH_LOG_PREFIX$stamp$CRASH_LOG_SUFFIX", content)
+    }
+
+    /**
+     * 主线程卡死自动取证落盘（issue #194）：MainThreadFreezeGuard 判定主线程失去
+     * 响应后由后台线程调用。文件名带 [FREEZE_LOG_MARKER]、同 crash 前缀——局域网
+     * 日志页无需改动即可列出；不进 getCrashLog() 的导出拼接。正文 = 卡死描述与
+     * 全线程堆栈（调用方提供）+ 设备头 + 内存日志 + logcat 尾部，结构对齐 writeCrashLog。
+     */
+    fun writeFreezeReport(freezeDetail: String) {
+        if (!::crashLogDir.isInitialized) return
+        val timeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+        val content = buildString {
+            append(freezeDetail)
+            append("\n\n")
+            append(buildDeviceHeader())
+            append("\n")
+            val logBufferText = formatLogsAsText(includeDeviceHeader = false)
+            if (logBufferText.isNotBlank()) {
+                append("\n=== APP LOG (${timeFormat.format(System.currentTimeMillis())}) ===\n")
+                append(logBufferText)
+            }
+            val logcatTail = captureLogcatTail()
+            if (logcatTail.isNotBlank()) {
+                append("\n=== LOGCAT TAIL (last $LOGCAT_TAIL_LINES lines) ===\n")
+                append(logcatTail)
+            }
+        }
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault())
+            .format(System.currentTimeMillis())
+        writeCrashFile("$CRASH_LOG_PREFIX$FREEZE_LOG_MARKER$stamp$CRASH_LOG_SUFFIX", content)
+    }
+
+    /** crash_logs 目录写文件公共尾（UTF-8 BOM + 轮转），崩溃与卡死取证共用。 */
+    private fun writeCrashFile(fileName: String, content: String) {
+        if (!crashLogDir.exists()) crashLogDir.mkdirs()
+        val file = File(crashLogDir, fileName)
         // 与旧版一致写 UTF-8 BOM，保证 Windows 端打开不乱码
         file.outputStream().buffered().use { out ->
             out.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
