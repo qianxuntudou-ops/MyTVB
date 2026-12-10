@@ -1,5 +1,6 @@
 package com.mytvb.feature.hongguo.net
 
+import com.mytvb.core.common.log.AppLog
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,16 +41,44 @@ class HongguoSync(
 
     // ---- 通用登录态通道（client.authPost/authGet：74532+登录头+token 滚动） ----
 
+    /** 服务端判定登录态过期：打标记（界面据此显示未登录并提示重登），并返回给调用方的异常。 */
+    private fun markSessionExpired(): SyncException {
+        session.sessionExpired = true
+        AppLog.w("HongguoSync", "session expired, cloud sync disabled until re-login")
+        return SyncException("登录态已过期", "SESSION_EXPIRED")
+    }
+
+    /** 账号接口限流后的上报冷却截止时刻（内存态；登出或重新登录时清零）。 */
+    @Volatile private var reportCooldownUntil = 0L
+
+    fun inReportCooldown(now: Long = System.currentTimeMillis()): Boolean = now < reportCooldownUntil
+
+    /** 登出 / 重新登录时调用，清掉上报冷却。 */
+    fun clearReportCooldown() { reportCooldownUntil = 0L }
+
+    private fun startReportCooldown(minBanTimeSec: Long) {
+        val wait = HongguoReportCooldown.cooldownMs(minBanTimeSec)
+        val until = System.currentTimeMillis() + wait
+        if (until > reportCooldownUntil) reportCooldownUntil = until
+        AppLog.w("HongguoSync", "account api rate limited code=100 min_ban=${minBanTimeSec}s cooldown=${wait / 1000}s")
+    }
+
     /** 通道异常翻译：session_expired → SESSION_EXPIRED（调用方引导重登），其余归 SyncException。 */
     private fun accountPost(path: String, body: JSONObject): JSONObject =
         try {
             client.authPost(path, body)
         } catch (e: HongguoClient.SessionExpiredException) {
-            throw SyncException("登录态已过期", "SESSION_EXPIRED")
+            throw markSessionExpired()
         } catch (e: HongguoClient.EmptyResponseException) {
             throw SyncException("账号接口空响应")
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
+        } catch (e: HongguoClient.ApiException) {
+            if (e.code == HongguoReportCooldown.RATE_LIMITED_CODE) {
+                startReportCooldown(HongguoReportCooldown.parseMinBanTimeSec(e.rawBody))
+                throw SyncException("账号接口限流，上报进入冷却", "RATE_LIMITED")
+            }
+            throw SyncException(e.message ?: "账号接口失败")
         } catch (e: Exception) {
             throw SyncException(e.message ?: "账号接口失败")
         }
@@ -58,11 +87,17 @@ class HongguoSync(
         try {
             client.authGet(path, values)
         } catch (e: HongguoClient.SessionExpiredException) {
-            throw SyncException("登录态已过期", "SESSION_EXPIRED")
+            throw markSessionExpired()
         } catch (e: HongguoClient.EmptyResponseException) {
             throw SyncException("账号接口空响应")
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
+        } catch (e: HongguoClient.ApiException) {
+            if (e.code == HongguoReportCooldown.RATE_LIMITED_CODE) {
+                startReportCooldown(HongguoReportCooldown.parseMinBanTimeSec(e.rawBody))
+                throw SyncException("账号接口限流，上报进入冷却", "RATE_LIMITED")
+            }
+            throw SyncException(e.message ?: "账号接口失败")
         } catch (e: Exception) {
             throw SyncException(e.message ?: "账号接口失败")
         }
@@ -73,6 +108,10 @@ class HongguoSync(
         seriesId: String, itemId: String, episodeIndex1: Int,
         playTimeMs: Long, totalMs: Long, episodeCount: Int
     ): Boolean {
+        if (inReportCooldown()) {
+            AppLog.d("HongguoSync", "report skipped (cooldown) path=/reading/bookapi/read_progress/upload/v")
+            return false
+        }
         val rate = if (totalMs > 0) playTimeMs.toDouble() / totalMs else 0.0
         val book = JSONObject()
             .put("book_id", seriesId)
@@ -147,6 +186,10 @@ class HongguoSync(
     }
 
     fun uploadHistory(seriesId: String, episodeIndex1: Int, playMs: Long, totalMs: Long, epCount: Int): Boolean {
+        if (inReportCooldown()) {
+            AppLog.d("HongguoSync", "report skipped (cooldown) path=/reading/bookapi/read_history/update/v")
+            return false
+        }
         val body = JSONObject().put(
             "update_datas", JSONArray().put(historyItem(seriesId, episodeIndex1, playMs, totalMs, epCount, false))
         )
@@ -159,6 +202,10 @@ class HongguoSync(
      * vid_index 恒 1），列表接口 query_soft_deleted=false 即不再下发。
      */
     fun deleteHistory(seriesId: String): Boolean {
+        if (inReportCooldown()) {
+            AppLog.d("HongguoSync", "report skipped (cooldown) path=/reading/bookapi/read_history/update/v")
+            return false
+        }
         val body = JSONObject().put(
             "update_datas",
             JSONArray().put(historyItem(seriesId, episodeIndex1 = 1, playMs = 0L, totalMs = 0L, epCount = 0, delete = true))
@@ -447,7 +494,7 @@ class HongguoSync(
      * 200 即记 lastBeatAt；session_expired 抛 [SyncException]（code=SESSION_EXPIRED）由调用方降级。
      */
     fun beatIfNeeded(scene: String = "boot") {
-        if (!session.loggedIn) return
+        if (!session.loggedIn || session.sessionExpired) return
         val now = System.currentTimeMillis()
         val stale = now - session.lastBeatAt > 30 * 60_000L
         val expiring = session.accountExpires > 0 &&
@@ -477,14 +524,14 @@ class HongguoSync(
                 return
             }
             // session_expired 检测（H0/g.java o.w(error_name, "session_expired")）
-            if (text.contains("session_expired")) throw SyncException("登录态已过期", "SESSION_EXPIRED")
+            if (text.contains("session_expired")) throw markSessionExpired()
             // 网络/服务端抖动不惩罚：仅 HTTP 成功才刷新 lastBeatAt，失败留待下次
         }
     }
 
     /** 启动校验（account/info/v2?scene=boot）：验证登录态有效性并滚动 token。 */
     fun bootVerify() {
-        if (!session.loggedIn) return
+        if (!session.loggedIn || session.sessionExpired) return
         val cookieHeader = HongguoCookieStoreParser.COOKIE_ORDER.mapNotNull { name ->
             session.accountCookies[name]?.takeIf { it.isNotEmpty() }?.let { "$name=$it" }
         }.joinToString("; ")
@@ -502,7 +549,7 @@ class HongguoSync(
             session.rollTokenFrom(resp.headers)
             val text = resp.body?.string().orEmpty()
             android.util.Log.d("HongguoSync", "boot verify http=${resp.code} len=${text.length}")
-            if (text.contains("session_expired")) throw SyncException("登录态已过期", "SESSION_EXPIRED")
+            if (text.contains("session_expired")) throw markSessionExpired()
             if (resp.code in 200..299) session.lastBeatAt = System.currentTimeMillis()
         }
     }

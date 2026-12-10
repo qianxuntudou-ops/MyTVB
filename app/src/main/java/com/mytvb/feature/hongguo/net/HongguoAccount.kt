@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit
  * 对照自研 Go 版 account_scan.go / account_phone.go / HGTV F0.java 导入解析。
  * 票据存 HongguoSession（account_cookies/account_token/profile），与 B 站零共享。
  */
-class HongguoAccount(private val session: HongguoSession) {
+class HongguoAccount(private val session: HongguoSession, private val client: HongguoClient) {
 
     data class Profile(val uid: String, val name: String, val avatar: String)
 
@@ -39,6 +39,15 @@ class HongguoAccount(private val session: HongguoSession) {
      * 响应 Set-Cookie 收会话，此处对齐。
      */
     private val cookieJar = HongguoCookieJarHolder.jar
+
+    /**
+     * 登录代次：每次登出 / 一次登录成功时递增，在途的登录结果落盘前据此判定是否已过期。
+     * 关闭登录弹窗**不**递增 —— 用户已提交的登录，关窗后也应照常完成（2026-12-09 用户定）。
+     */
+    private val loginGeneration = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** 登录态已被服务端判定过期（票据仍在，界面应显示未登录并提示重登）。 */
+    fun isSessionExpired(): Boolean = session.loggedIn && session.sessionExpired
 
     private val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -137,6 +146,7 @@ class HongguoAccount(private val session: HongguoSession) {
 
     /** 扫码确认后完成登录：跟随 redirect（≤5 跳，仅 hongguoduanju.com）收 sessionid → 拉资料 → 存票据。 */
     fun finishQrLogin(ticket: QrTicket): Profile {
+        val attempt = loginGeneration.get()
         var url = ticket.redirectUrl
         if (url.isEmpty()) throw AccountException("缺少确认跳转地址")
         diag("qr finish start host=${url.toHttpUrlOrNull()?.host}")
@@ -200,7 +210,9 @@ class HongguoAccount(private val session: HongguoSession) {
         val name = ssrName.ifEmpty { passportName }.ifEmpty { "红果用户" }
         // 头像：SSR 渲染的 src（官方默认图或真实头像）优先，passport 资料兜底（已滤 mosaic 占位）
         avatar = ssrAvatar.ifEmpty { avatar }
-        return saveAccount(uid, name, avatar, "qr")
+        // 落盘前查一次业务侧资料，只记日志不拦截
+        verifyProfile()
+        return saveAccount(uid, name, avatar, "qr", attempt)
     }
 
     // ---- 短信登录（api5-normal-lq passport 通道，签名 form POST） ----
@@ -227,6 +239,7 @@ class HongguoAccount(private val session: HongguoSession) {
 
     /** 验证码登录：成功存票据返回资料；遇短信上行 MFA 抛 [MfaRequiredException]。 */
     fun smsLogin(phone: String, code: String): Profile {
+        val attempt = loginGeneration.get()
         val mobile = normalizePhone(phone)
         if (!code.matches(Regex("\\d{4,8}"))) throw AccountException("验证码格式无效")
         val form = "mobile=${xor05Hex(mobile)}" +
@@ -235,7 +248,7 @@ class HongguoAccount(private val session: HongguoSession) {
             "&passport_support_flow=captcha%2Cverify" +
             "&mix_mode=1"
         val payload = passportPost("/passport/mobile/sms_login/", form)
-        return finishSmsLogin(payload, mobile, code)
+        return finishSmsLogin(payload, mobile, code, attempt)
     }
 
     /**
@@ -245,6 +258,7 @@ class HongguoAccount(private val session: HongguoSession) {
      * 响应仍是 MFA 挑战时抛新的 [MfaRequiredException]（服务端可能更新短信内容）。
      */
     fun smsLoginMfa(phone: String, code: String, challenge: MfaChallenge, extraCode: String = ""): Profile {
+        val attempt = loginGeneration.get()
         val mobile = normalizePhone(phone)
         val form = LinkedHashMap<String, String>()
         form["mobile"] = xor05Hex(mobile)
@@ -278,7 +292,7 @@ class HongguoAccount(private val session: HongguoSession) {
                 "$k=${java.net.URLEncoder.encode(v, "UTF-8")}"
             }
         )
-        return finishSmsLogin(payload, mobile, code)
+        return finishSmsLogin(payload, mobile, code, attempt)
     }
 
     /**
@@ -287,7 +301,7 @@ class HongguoAccount(private val session: HongguoSession) {
      * 会话票据缺失单独成句——服务端已受理但没下发 cookie，与「验证码错误」是两回事，
      * 用户按提示才能判断是重试还是换通道。
      */
-    private fun finishSmsLogin(payload: JSONObject, mobile: String, code: String): Profile {
+    private fun finishSmsLogin(payload: JSONObject, mobile: String, code: String, attempt: Int): Profile {
         val data = payload.optJSONObject("data")
         val errCode = data?.optString("error_code").orEmpty().ifEmpty { payload.optString("error_code") }
         val description = data?.optString("description").orEmpty().ifEmpty { payload.optString("description") }
@@ -335,16 +349,14 @@ class HongguoAccount(private val session: HongguoSession) {
                 "NO_SESSION"
             )
         }
-        // sms_login 的 data 未必带资料（部分账号只回会话）：登录成立后补拉一次权威资料，
-        // 失败不影响登录本身
-        if (uid.isEmpty() || name == "红果用户") {
-            runCatching { fetchProfile() }.getOrNull()?.let {
-                uid = it.uid.ifEmpty { uid }
-                name = it.name.ifEmpty { name }
-                avatar = it.avatar.ifEmpty { avatar }
-            }
+        // 落盘前查一次业务侧资料：拿到可用资料且本地缺失时补全；查不到不影响登录
+        val verified = verifyProfile()
+        if (verified != null && (uid.isEmpty() || name == "红果用户")) {
+            uid = verified.uid.ifEmpty { uid }
+            name = verified.name.ifEmpty { name }
+            avatar = verified.avatar.ifEmpty { avatar }
         }
-        return saveAccount(uid, name, avatar, "phone")
+        return saveAccount(uid, name, avatar, "phone", attempt)
     }
 
     /** MFA 短信上行挑战（passport verify_center 下发的 mobile_up_sms_verify）。 */
@@ -446,6 +458,7 @@ class HongguoAccount(private val session: HongguoSession) {
      * 导入即校验（拉资料失败不落盘）。
      */
     fun importSession(rawInput: String): Profile {
+        val attempt = loginGeneration.get()
         val input = rawInput.trim()
         if (input.contains("<map") || input.contains("<string name=")) {
             importCookieStoreXml(input)
@@ -457,9 +470,10 @@ class HongguoAccount(private val session: HongguoSession) {
             }
             putAccountCookie("sessionid", sid)
         }
-        val profile = fetchProfile()
-            ?: throw AccountException("登录态已失效或拉取资料失败（cookieStore.xml 要取最新的那一份）")
-        saveAccount(profile.uid, profile.name, profile.avatar, "import")
+        // 导入通道保持强校验：连资料都查不到，说明导入的登录态大概率已失效
+        val profile = verifyProfile()
+            ?: throw AccountException("登录态已失效或拉取资料失败（cookieStore.xml 要取最新的那一份）", "PROFILE_UNAVAILABLE")
+        saveAccount(profile.uid, profile.name, profile.avatar, "import", attempt)
         return profile
     }
 
@@ -492,62 +506,64 @@ class HongguoAccount(private val session: HongguoSession) {
         q["ssmix"] = "a"
     }
 
-    /** 已登录时拉资料（/reading/user/info/v1 带 cookie；未登录返回 null）。 */
-    fun fetchProfile(): Profile? {
-        val sid = cookieValue("sessionid").ifEmpty { session.accountCookies["sessionid"].orEmpty() }
-        if (sid.isEmpty()) return null
-        val q = TreeMap<String, String>()
-        q["ac"] = "wifi"; q["aid"] = "8662"; q["app_name"] = "novelread"
-        q["channel"] = "update_64"
-        applyDeviceEnv(q)
-        q["device_id"] = session.deviceId
-        q["iid"] = session.installId
-        q["cdid"] = session.cdid
-        q["language"] = "zh"; q["manifest_version_code"] = "73532"
-        q["host_abi"] = "arm64-v8a"; q["dragon_device_type"] = "phone"
-        q["pv_player"] = "73532"; q["compliance_status"] = "0"
-        q["need_personal_recommend"] = "1"; q["player_so_load"] = "1"
-        q["is_android_pad_screen"] = "0"
-        q["update_version_code"] = "73532"; q["version_code"] = "73532"
-        q["version_name"] = "7.3.5.32"
-        val signed = HongguoCrypto.signRequest(q, null, System.currentTimeMillis(), session.deviceId)
-        val text = http2.newCall(
-            Request.Builder()
-                .url("https://api5-normal-lq.fqnovel.com/reading/user/info/v1/?${signed.query}")
-                .get()
-                .header("User-Agent", HongguoDeviceRegister.USER_AGENT)
-                .header("Accept", "application/json")
-                .apply { signed.headers.forEach { (k, v) -> header(k, v) } }
-                .header("Sdk-Version", "2")
-                .header("X-SS-DP", "8662")
-                // 完整 cookie 串（白名单序，对照 HGTV AbstractC0133c.c——比单发 sessionid 更接近官方 App 形态）
-                .header(
-                    "Cookie",
-                    HongguoCookieStoreParser.COOKIE_ORDER.mapNotNull { name ->
-                        (cookieValue(name).ifEmpty { session.accountCookies[name].orEmpty() })
-                            .takeIf { it.isNotEmpty() }?.let { "$name=$it" }
-                    }.joinToString("; ").ifEmpty { "sessionid=$sid" }
-                )
-                .build()
-        ).execute().use { resp ->
-            // x-tt-token 滚动（C0051b:68 同款：X-Tt-Token 响应头 >=99 字符直接收）
-            resp.headers.values("X-Tt-Token").firstOrNull()?.takeIf { it.length >= 99 }?.let {
-                session.accountToken = it
-            }
-            resp.body?.string().orEmpty()
+    /**
+     * 落盘前查一次红果业务侧资料:走与云同步相同的登录态通道(完整签名 + Cookie + x-tt-token),
+     * 票据取「CookieJar 优先、其次已保存的」——此刻新票据还没落盘,只在 jar 里。
+     *
+     * 只用来补全资料和留诊断日志,**不拦截登录**:2026-12-10 实测旧形态请求(版本 73532、lq 域名、
+     * 仅基础签名)拿到的 data 没有 biz_user_id 也没有 user_id,按拒绝处理把扫码登录整个拦死。
+     * 该接口的真实返回结构尚未经真网确认,确认前任何结论都只记日志
+     * (看 `profile verify <结论> … keys=…` 这条日志确认结构后,再决定是否开启对未开通账号的拦截)。
+     *
+     * @return 可用的资料;null = 请求失败或没有明确结论。
+     */
+    fun verifyProfile(): Profile? {
+        val sid = cookieValue("sessionid").ifEmpty { cookieValue("sessionid_ss") }
+            .ifEmpty { session.accountCookies["sessionid"].orEmpty() }
+        if (sid.isEmpty()) {
+            diagWarn("profile verify skipped: no sessionid")
+            return null
         }
-        if (text.isBlank()) return null
-        val data = JSONObject(text).optJSONObject("data") ?: return null
-        val uid = data.optString("biz_user_id").ifEmpty { data.optString("user_id") }
-        val name = data.optString("user_name").ifEmpty { "红果用户" }
-        val avatar = data.optString("avatar_url").ifEmpty { data.optString("expand_avatar_url") }
-        if (uid.isEmpty() && name == "红果用户" && avatar.isEmpty()) return null
-        return Profile(uid, name, avatar)
+        val cookies = LinkedHashMap<String, String>()
+        HongguoCookieStoreParser.COOKIE_ORDER.forEach { name ->
+            (cookieValue(name).ifEmpty { session.accountCookies[name].orEmpty() })
+                .takeIf { it.isNotEmpty() }?.let { cookies[name] = it }
+        }
+        if (cookies["sessionid"].isNullOrEmpty()) cookies["sessionid"] = sid
+        // 新账号的 x-tt-token 只认 jar 里的;session 里存的是上一个账号的,不能带
+        val token = cookieValue("x-tt-token").takeIf { it.length >= 99 }
+        var payload: JSONObject? = null
+        for (attempt in 1..2) {
+            try {
+                payload = client.authGet(
+                    "/reading/user/info/v1/", emptyMap(), accountCookies = cookies, accountToken = token
+                )
+                break
+            } catch (e: Exception) {
+                diagWarn("profile verify request failed attempt=$attempt err=${e.javaClass.simpleName}: ${e.message}")
+                if (attempt == 1) Thread.sleep(1500)
+            }
+        }
+        val data = payload?.optJSONObject("data")
+        val result = HongguoProfileVerify.classify(data)
+        if (result.reason == HongguoProfileVerify.REASON_OK) {
+            diag("profile verify ok uidLen=${result.profile?.uid?.length} keys=${HongguoProfileVerify.keyNames(data)}")
+        } else {
+            diagWarn("profile verify ${result.reason} isLogin=${data?.opt("is_login")} keys=${HongguoProfileVerify.keyNames(data)}")
+        }
+        return result.profile
     }
 
     // ---- 票据存取 ----
 
-    private fun saveAccount(uid: String, name: String, avatar: String, method: String): Profile {
+    private fun saveAccount(uid: String, name: String, avatar: String, method: String, attempt: Int): Profile {
+        // 落盘前核对登录代次：期间若发生登出 / 关闭登录弹窗 / 另一次登录已成功，放弃这次落盘
+        if (loginGeneration.get() != attempt) {
+            diagWarn("login cancelled: attempt=$attempt now=${loginGeneration.get()} method=$method")
+            throw AccountException("账号状态已变化，已取消这次登录", "LOGIN_CANCELLED")
+        }
+        // 重新登录成功：清掉「登录态已过期」标记
+        session.sessionExpired = false
         // 登录域优先（snapshot 内已按 cookieJar.loginHost 排序）：跨域同名 cookie
         // 取本次登录写入的那份，避免先扫码再短信登录时读到旧票据
         val cookies = HashMap(cookieJar.snapshot())
@@ -568,6 +584,8 @@ class HongguoAccount(private val session: HongguoSession) {
         session.profile = JSONObject()
             .put("uid", uid).put("name", name).put("avatar", avatar)
             .toString()
+        // 这次登录已成功：作废其余在途尝试
+        loginGeneration.incrementAndGet()
         return profile
     }
 
@@ -586,6 +604,10 @@ class HongguoAccount(private val session: HongguoSession) {
      *  票据全部走 Session 持久 setter，赋空即落盘清除——含 x-tt-token/expires/beat，
      *  否则 Client/Sync 的 x-tt-token 注入会在登出后仍带旧票据发请求。 */
     fun logout() {
+        // 作废在途登录：防止登出后被旧票据覆盖
+        loginGeneration.incrementAndGet()
+        // 登出后是未登录态，不是「已过期」态
+        session.sessionExpired = false
         session.accountCookies = mutableMapOf()
         session.profile = null
         session.loginMethod = ""

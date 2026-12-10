@@ -151,6 +151,9 @@
     <string name="hongguo_send_failed">Failed to send</string>
     <string name="hongguo_import_success">Imported</string>
     <string name="hongguo_import_failed">Import failed</string>
+    <string name="hongguo_login_not_provisioned">This account hasn\'t been set up in the official Hongguo app yet. Sign in there once first.</string>
+    <string name="hongguo_login_profile_unavailable">Couldn\'t reach your Hongguo account. Please try again.</string>
+    <string name="hongguo_login_cancelled">Account state changed. This sign-in was cancelled.</string>
     <string name="hongguo_login_sync_hint">Sign in to sync cloud data</string>
     <string name="hongguo_login_privacy">Favorites and history sync to your account</string>
     <string name="hongguo_login_privacy_sub">Watch without signing in — records stay on this device</string>
@@ -204,6 +207,9 @@
     <string name="hongguo_switch_failed">Switch failed</string>
     <string name="hongguo_play_encrypted">This episode is encrypted</string>
     <string name="hongguo_play_bytevc2">This episode only offers ByteVC2, not supported yet</string>
+    <string name="hongguo_play_auth_required">Sign in to your Hongguo account to watch this content</string>
+    <string name="hongguo_play_content_unavailable">This content is unavailable, removed, or no longer watchable</string>
+    <string name="hongguo_play_device_rejected">This device is temporarily rejected by Hongguo, try again later</string>
     <string name="setting_group_teen_time">Time Limits</string>
     <string name="setting_group_teen_psas">PSA</string>
     <string name="setting_group_about_app">App</string>

@@ -50,7 +50,9 @@ class HongguoPlay {
         val bigThumbs: BigThumbs? = null,
         /** CENC 内容密钥 ID（hex 32 字符；来自 encrypt_info.kid，与 contentKeyHex 配对，
          *  ClearKey 流式解密用——MediaDrm 会话按 kid 匹配 mp4 pssh/tenc）。null=未下发。 */
-        val kidHex: String? = null
+        val kidHex: String? = null,
+        /** 直链过期时刻（毫秒），0 = 未知。 */
+        val expiresAtMs: Long = 0L
     )
 
     /**
@@ -134,6 +136,48 @@ class HongguoPlay {
         val remaining = cooldownRemainingMs()
         if (remaining <= 0L) return
         throw PlayException("红果服务端限流，约 ${(remaining + 59_999) / 60_000} 分钟后再试", COOLDOWN)
+    }
+
+    /**
+     * 服务端业务码分类（出处：MyDouyin `internal/hg/playback_fallback.go` 的
+     * classifyPlaybackCode，真网抓包沉淀的码组）。返回 [RATE_LIMITED] / [AUTH_REQUIRED] /
+     * [CONTENT_UNAVAILABLE] 之一；未收录的码（含 **101000**）返回 null，调用方按现状
+     * `BIZ_$code` 透传——101000 是上层重注册恢复链的判据，绝不改道。纯函数，可单测。
+     */
+    internal fun classifyBizCode(code: Int): String? = when (code) {
+        100, 101143, 101144 -> RATE_LIMITED
+        4001, 101009, 101108, 101123 -> AUTH_REQUIRED
+        101001, 101104, 101109, 101115, 101121, 101137, 101145 -> CONTENT_UNAVAILABLE
+        else -> null
+    }
+
+    /**
+     * 解析响应后业务码的统一出口（恒抛出）。先判 `BaseResp.StatusCode`：
+     * 263175/263176 = 设备级拒收，抛 [DEVICE_REJECTED]；再按 [classifyBizCode] 分类——
+     * - 限流码：[countBackoff]=true 与空 body 走同一个熔断（[noteEmptyBody]）并以
+     *   [COOLDOWN] 抛出（message 与 [checkCooldown] 同款「剩余分钟」文案）；false
+     *   （后台预取）抛 [RATE_LIMITED]，不打进前台熔断；
+     * - 需登录 / 内容不可看：message 沿用现有格式，code 换分类常量；
+     * - 其余（含 101000）：与现状完全一致，`BIZ_$code` 透传。
+     */
+    private fun throwForBizCode(payload: JSONObject, code: Int, countBackoff: Boolean): Nothing {
+        val statusCode = payload.optJSONObject("BaseResp")?.optInt("StatusCode") ?: 0
+        if (statusCode == 263175 || statusCode == 263176) {
+            throw PlayException("播放接口 base status=$statusCode", DEVICE_REJECTED)
+        }
+        when (classifyBizCode(code)) {
+            RATE_LIMITED -> if (countBackoff) {
+                val backoff = noteEmptyBody()
+                AppLog.w(TAG, "play rate limited code=$code cooldown=${backoff / 1000}s")
+                throw PlayException("红果服务端限流，约 ${(backoff + 59_999) / 60_000} 分钟后再试", COOLDOWN)
+            } else {
+                throw PlayException("播放接口 code=$code rate limited", RATE_LIMITED)
+            }
+            AUTH_REQUIRED -> throw PlayException("播放接口 code=$code", AUTH_REQUIRED)
+            CONTENT_UNAVAILABLE -> throw PlayException("播放接口 code=$code", CONTENT_UNAVAILABLE)
+            // 未收录码（含 101000）：与现状一致透传
+            else -> throw PlayException("播放接口 code=$code", "BIZ_$code")
+        }
     }
 
     /**
@@ -222,7 +266,7 @@ class HongguoPlay {
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
             val payload = JSONObject(String(bytes, Charsets.UTF_8))
             val code = payload.optInt("code", payload.optInt("Code", 0))
-            if (code != 0) throw PlayException("播放接口 code=$code", "BIZ_$code")
+            if (code != 0) throwForBizCode(payload, code, countBackoff)
             val data = payload.optJSONObject("data")
                 ?: throw PlayException("播放信息为空", "MISSING_MODEL")
             // 单集直取：data.video_model；兼容批量形态 data.video_model_data[vid]
@@ -266,8 +310,10 @@ class HongguoPlay {
     internal fun tabEntryOf(vid: String, text: String): JSONObject {
         val payload = JSONObject(text)
         val code = payload.optInt("Code", payload.optInt("code", 0))
-        // 业务码透传进 code（BIZ_101000=设备拒收→上层恢复链触发重注册的判据）
-        if (code != 0) throw PlayException("播放接口 code=$code", "BIZ_$code")
+        // 业务码统一走 throwForBizCode 分类；101000 保持 BIZ_101000 透传（上层重注册
+        // 恢复链的判据）。本函数拿不到 countBackoff，限流码按计熔断处理（v5tab 的空
+        // 响应本就计入熔断，语义一致）
+        if (code != 0) throwForBizCode(payload, code, countBackoff = true)
         val data = payload.optJSONObject("data") ?: JSONObject()
         val rows = data.optJSONObject("video_model_data") ?: data
         return rows.optJSONObject(vid)
@@ -293,8 +339,11 @@ class HongguoPlay {
             val entry = try {
                 fetchModelEntry(PLAYER_PATH, DR_PLAYER, vid, identity, countBackoff = false)
             } catch (e: Exception) {
-                if (e is PlayException && e.code == COOLDOWN) {
-                    AppLog.d(TAG, "prefetch skip: cooldown")
+                if (e is PlayException &&
+                    (e.code == COOLDOWN || e.code == RATE_LIMITED || e.code == DEVICE_REJECTED)
+                ) {
+                    // 冷却/限流/设备拒收：继续请求无益，整批放弃
+                    AppLog.d(TAG, "prefetch skip vid=$vid code=${e.code}")
                     break
                 }
                 AppLog.w(TAG, "prefetch failed vid=$vid: ${e.message}")
@@ -388,9 +437,10 @@ class HongguoPlay {
             if (text.isEmpty()) onEmptyBody(path, countBackoff)
             val payload = JSONObject(text)
             val code = payload.optInt("Code", payload.optInt("code", 0))
-            // 业务码透传进 code（BIZ_101000=设备拒收→上层恢复链触发重注册的判据，
-            // 对齐 HGTV 1371「101000→备用设备」语义；BIZ_100001=窗口/参数特征不触发）
-            if (code != 0) throw PlayException("播放接口 code=$code", "BIZ_$code")
+            // 业务码统一走 throwForBizCode 分类；101000 仍按 BIZ_101000 透传（上层恢复链
+            // 触发重注册的判据，对齐 HGTV 1371「101000→备用设备」语义；BIZ_100001=窗口/
+            // 参数特征不触发）
+            if (code != 0) throwForBizCode(payload, code, countBackoff)
             val data0 = payload.optJSONObject("data") ?: JSONObject()
             data0.optJSONObject("1004") ?: data0
         }.getOrElse { e ->
@@ -444,6 +494,16 @@ class HongguoPlay {
     companion object {
         private const val TAG = "Hongguo"
 
+        /** 直链剩余有效期低于此值就不当缓存用（给一集播放留余量）。 */
+        internal const val PLAY_URL_EXPIRY_MARGIN_MS = 10L * 60 * 1000
+
+        /** 缓存地址是否不可用：写入超过 [ttlMs]，或直链过期时间已知且距过期不足安全余量。 */
+        internal fun isPlayUrlExpired(
+            cachedAtMs: Long, expiresAtMs: Long, nowMs: Long, ttlMs: Long
+        ): Boolean =
+            nowMs - cachedAtMs > ttlMs ||
+                (expiresAtMs > 0 && nowMs >= expiresAtMs - PLAY_URL_EXPIRY_MARGIN_MS)
+
         /** 播放 host 与画像四元组：改读 HongguoNetProfiles（version.json `hg_net`
          *  热更覆盖，2026-11-21 起；探针实证通过的组合就是其内置档——b 线 host +
          *  运行设备真实画像（HongguoEnv），HGTV F0.n3.f2118b 集群 a/b/c
@@ -477,6 +537,21 @@ class HongguoPlay {
 
         /** 熔断冷却期内的异常 code（未发网络请求）。 */
         const val COOLDOWN = "COOLDOWN"
+
+        // ---- 业务码分类常量（出处：MyDouyin `internal/hg/playback_fallback.go` 的
+        //      classifyPlaybackCode，真网抓包沉淀的服务端业务码分组）。101000 不在映射里：
+        //      保持 BIZ_101000 原样透传，上层重注册恢复链靠它触发。----
+        /** 服务端限流：计熔断冷却（前台）或整批放弃预取（后台）。 */
+        const val RATE_LIMITED = "RATE_LIMITED"
+
+        /** 需登录红果账号后观看。 */
+        const val AUTH_REQUIRED = "AUTH_REQUIRED"
+
+        /** 内容不存在、已下架或暂不可观看。 */
+        const val CONTENT_UNAVAILABLE = "CONTENT_UNAVAILABLE"
+
+        /** `BaseResp.StatusCode=263175/263176`：设备级拒收，继续请求无益。 */
+        const val DEVICE_REJECTED = "DEVICE_REJECTED"
 
         /** V5 模板画像：与 [HongguoPlaybackV5] 签名 proto 同源（proto 从 query 取
          *  channel/device_type/os_version），版本号另走 [HongguoVersionProfiles.default]。 */
@@ -756,6 +831,15 @@ class HongguoPlay {
         // 容错按无密钥明文处理（URL 为明文流时正确；真加密流会在播放期自然报错）
         val contentKey = if (spade.isNotEmpty()) runCatching { deriveContentKey(spade) }.getOrNull() else null
         val keySeed = info.optString("key_seed")
+        // 直链过期时刻（毫秒）：video_model 内 url_expire（优先）/expire_time，其次响应
+        // data 顶层（entry 行）同名字段，秒级 Unix 时间戳 ×1000（optLong 兼容数字字符串）；
+        // 全缺失存 0（未知，缓存层只按 TTL 判）
+        val expireSec = model.optLong("url_expire").takeIf { it > 0 }
+            ?: model.optLong("expire_time").takeIf { it > 0 }
+            ?: entry.optLong("url_expire").takeIf { it > 0 }
+            ?: entry.optLong("expire_time").takeIf { it > 0 }
+            ?: 0L
+        val expiresAtMs = expireSec * 1000L
         val urls = ArrayList<String>()
         best.obj.optString("main_url").takeIf { it.isNotEmpty() }?.let { urls.add(it) }
         best.obj.optString("backup_url").takeIf { it.isNotEmpty() }?.let { urls.add(it) }
@@ -799,7 +883,8 @@ class HongguoPlay {
                     pixels = best.pixels,
                     availableQualities = availableQualities,
                     bigThumbs = bigThumbs,
-                    kidHex = kidHex
+                    kidHex = kidHex,
+                    expiresAtMs = expiresAtMs
                 )
             } catch (_: Exception) {
                 // 尝试下一候选 URL

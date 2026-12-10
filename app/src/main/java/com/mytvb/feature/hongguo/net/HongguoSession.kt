@@ -114,6 +114,11 @@ class HongguoSession(context: Context) : HongguoDeviceRegister.SessionView {
         get() = prefs.getLong(K_LAST_BEAT_AT, 0L)
         set(v) = prefs.edit().putLong(K_LAST_BEAT_AT, v).apply()
 
+    /** 登录态已被服务端判定过期(session_expired):票据仍在但不再发账号请求,界面显示未登录;重新登录或登出时清除。 */
+    var sessionExpired: Boolean
+        get() = prefs.getBoolean(K_ACCOUNT_SESSION_EXPIRED, false)
+        set(v) = prefs.edit().putBoolean(K_ACCOUNT_SESSION_EXPIRED, v).apply()
+
     val loggedIn: Boolean
         get() = !accountCookies["sessionid"].isNullOrEmpty() || !accountCookies["sessionid_ss"].isNullOrEmpty()
 
@@ -150,6 +155,7 @@ class HongguoSession(context: Context) : HongguoDeviceRegister.SessionView {
         private const val K_ACCOUNT_TOKEN = "account_token"
         private const val K_ACCOUNT_EXPIRES = "account_expires"
         private const val K_LAST_BEAT_AT = "last_beat_at"
+        private const val K_ACCOUNT_SESSION_EXPIRED = "account_session_expired"
         private const val K_KLINK = "klink_egdi"
         private const val K_DEVICE_TOKEN = "device_token"
     }

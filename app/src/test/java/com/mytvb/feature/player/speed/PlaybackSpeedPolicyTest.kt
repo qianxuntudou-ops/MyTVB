@@ -53,6 +53,25 @@ class PlaybackSpeedPolicyTest {
     }
 
     @Test
+    fun holdBoostRaisesBelowTwoXAndKeepsAtOrAbove() {
+        // 长按 OK 临时倍速：低于 2x 提到 2x，已不低于 2x（含 3x）保持不变
+        assertEquals(2.0f, PlaybackSpeedPolicy.holdBoostSpeed(1.0f))
+        assertEquals(2.0f, PlaybackSpeedPolicy.holdBoostSpeed(0.5f))
+        assertEquals(2.0f, PlaybackSpeedPolicy.holdBoostSpeed(1.5f))
+        assertEquals(2.0f, PlaybackSpeedPolicy.holdBoostSpeed(2.0f))
+        assertEquals(3.0f, PlaybackSpeedPolicy.holdBoostSpeed(3.0f))
+    }
+
+    @Test
+    fun speedBadgeTextDropsTrailingZero() {
+        // 整数倍不带尾零，小数档保留原样；长按 OK 提到的 2x 角标同样不带尾零
+        assertEquals("2x", PlaybackSpeedPolicy.speedBadgeText(2.0f))
+        assertEquals("3x", PlaybackSpeedPolicy.speedBadgeText(3.0f))
+        assertEquals("1.25x", PlaybackSpeedPolicy.speedBadgeText(1.25f))
+        assertEquals("2x", PlaybackSpeedPolicy.speedBadgeText(PlaybackSpeedPolicy.holdBoostSpeed(1.5f)))
+    }
+
+    @Test
     fun tiePrefersSmallerOption() {
         // 1.125 距 1.0 与 1.25 等距，取靠前（较小）档
         assertEquals(1.0f, PlaybackSpeedPolicy.nearestPlaybackSpeed(1.125f))

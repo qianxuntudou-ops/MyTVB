@@ -151,6 +151,9 @@
     <string name="hongguo_send_failed">傳送失敗</string>
     <string name="hongguo_import_success">匯入成功</string>
     <string name="hongguo_import_failed">匯入失敗</string>
+    <string name="hongguo_login_not_provisioned">該帳號尚未在官方紅果 App 初始化資料，請先在手機紅果 App 登入一次</string>
+    <string name="hongguo_login_profile_unavailable">暫時無法連接紅果帳號，請重試</string>
+    <string name="hongguo_login_cancelled">帳號狀態已變更，已取消這次登入</string>
     <string name="hongguo_login_sync_hint">登入後同步雲端資料</string>
     <string name="hongguo_login_privacy">登入後收藏與觀看記錄將與帳號同步</string>
     <string name="hongguo_login_privacy_sub">不登入也可正常觀看，記錄僅儲存在本機</string>
@@ -204,6 +207,9 @@
     <string name="hongguo_switch_failed">切換失敗</string>
     <string name="hongguo_play_encrypted">本集為加密串流</string>
     <string name="hongguo_play_bytevc2">本集僅提供 ByteVC2 編碼，暫不支援</string>
+    <string name="hongguo_play_auth_required">該內容需要登入紅果帳號後觀看</string>
+    <string name="hongguo_play_content_unavailable">內容不存在、已下架或暫不可觀看</string>
+    <string name="hongguo_play_device_rejected">播放裝置被紅果暫時拒絕，請稍後再試</string>
     <string name="setting_group_teen_time">時間限制</string>
     <string name="setting_group_teen_psas">公益廣告</string>
     <string name="setting_group_about_app">應用程式</string>

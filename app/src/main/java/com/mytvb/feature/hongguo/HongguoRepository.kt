@@ -34,7 +34,7 @@ class HongguoRepository private constructor(context: Context) {
     private val web = HongguoWeb()
     private val play = HongguoPlay()
     private val search = HongguoSearch(client)
-    val account = HongguoAccount(session)
+    val account = HongguoAccount(session, client)
 
     init {
         // 已注册设备立即补 applog 激活埋点（哑巴设备嫌疑对策）——不等到首次
@@ -466,7 +466,12 @@ class HongguoRepository private constructor(context: Context) {
 
     private fun takeCachedPlayUrl(key: String): HongguoPlay.PlayUrl? = synchronized(playUrlCacheLock) {
         val cached = playUrlCache[key] ?: return null
-        if (System.currentTimeMillis() - (playUrlCacheAt[key] ?: 0L) > PLAY_URL_TTL_MS) {
+        // 写入超 TTL，或直链自身已知过期且不足安全余量（HongguoPlay.isPlayUrlExpired）：
+        // 删条目当 miss，重新实时解析
+        if (HongguoPlay.isPlayUrlExpired(
+                playUrlCacheAt[key] ?: 0L, cached.expiresAtMs, System.currentTimeMillis(), PLAY_URL_TTL_MS
+            )
+        ) {
             playUrlCache.remove(key); playUrlCacheAt.remove(key)
             return null
         }
@@ -520,21 +525,21 @@ class HongguoRepository private constructor(context: Context) {
                     it.writeInt(t.cellWidth); it.writeInt(t.cellHeight)
                     it.writeInt(t.xLen); it.writeInt(t.intervalSec); it.writeInt(t.frameCount)
                 }
+                // 直链过期时刻（毫秒）：旧版本读新文件会忽略尾部字节；新版本读旧文件见下
+                it.writeLong(value.expiresAtMs)
             }
             f.delete()
             if (!tmp.renameTo(f)) tmp.delete()
         }.onFailure { AppLog.d("Hongguo", "playurl disk write fail: ${it.message}") }
     }
 
-    private fun takeDiskPlayUrl(key: String): HongguoPlay.PlayUrl? = runCatching {
+    /** 磁盘命中结果：PlayUrl + 文件 mtime（写入时间，回填内存层沿用，防内存层被反复续命）。 */
+    private fun takeDiskPlayUrl(key: String): Pair<HongguoPlay.PlayUrl, Long>? = runCatching {
         val f = java.io.File(playUrlDiskDir(), "$key.purl")
         if (!f.isFile) return null
         // mtime 即写入时间（tmp+rename 保证原子，mtime 跟随 rename 不变）
-        if (System.currentTimeMillis() - f.lastModified() > PLAY_URL_TTL_MS) {
-            f.delete()
-            return null
-        }
-        java.io.DataInputStream(f.inputStream().buffered()).use {
+        val cachedAtMs = f.lastModified()
+        val play = java.io.DataInputStream(f.inputStream().buffered()).use {
             val url = it.readUTF()
             val keyHex = it.readUTF().ifEmpty { null }
             val kidHex = it.readUTF().ifEmpty { null }
@@ -553,10 +558,20 @@ class HongguoRepository private constructor(context: Context) {
                     imageUrl, it.readInt(), it.readInt(), it.readInt(), it.readInt(), it.readInt()
                 )
             } else null
+            // expiresAtMs 为后加字段：改动前的旧缓存文件无尾部字节，按 0（未知）兼容
+            val expiresAtMs = if (it.available() > 0) it.readLong() else 0L
             HongguoPlay.PlayUrl(
-                url, keyHex, codec, quality, width, height, durationSec, vid, pixels, quals, thumbs, kidHex
+                url, keyHex, codec, quality, width, height, durationSec, vid, pixels, quals, thumbs, kidHex,
+                expiresAtMs
             )
         }
+        // 写入超 TTL 或直链临近过期：删条目当 miss（与内存层同口径）；删前先关流——
+        // Windows 上打开中的文件删不掉，故统一挪到反序列化之后判（原 mtime 预判语义不变）
+        if (HongguoPlay.isPlayUrlExpired(cachedAtMs, play.expiresAtMs, System.currentTimeMillis(), PLAY_URL_TTL_MS)) {
+            f.delete()
+            return null
+        }
+        play to cachedAtMs
     }.getOrNull()
 
     /** 地址失效清理（播放器 403/404 时调用）：删内存+磁盘条目，重试/重进即重新解析。 */
@@ -578,13 +593,15 @@ class HongguoRepository private constructor(context: Context) {
                 return@withContext it
             }
             // P1 磁盘层：内存 miss 先查磁盘（冷启动重进同集），命中只回填内存（不重写磁盘）
-            takeDiskPlayUrl(key)?.let {
+            takeDiskPlayUrl(key)?.let { (play, cachedAtMs) ->
                 AppLog.d("Hongguo", "playUrl disk hit vid=$vid q=$preferredPixels")
+                // 回填内存沿用文件 mtime（写入时间），不用当前时间：否则每次冷启动回填
+                // 都给内存层续命，直链已临近过期仍被当新缓存用
                 synchronized(playUrlCacheLock) {
-                    playUrlCache[key] = it
-                    playUrlCacheAt[key] = System.currentTimeMillis()
+                    playUrlCache[key] = play
+                    playUrlCacheAt[key] = cachedAtMs
                 }
-                return@withContext it
+                return@withContext play
             }
             // 2026-11-23 重试链收敛（去空响应风暴）：11-23 探针实证服务端空 body 与设备
             // 身份无关（换注册方式同样空），重发、换号都救不了，只会多制造空响应，且密集
@@ -623,19 +640,25 @@ class HongguoRepository private constructor(context: Context) {
                     null
                 }
             }
-            result?.also { cachePlayUrl(key, it) }
-                ?: run {
-                    AppLog.w("Hongguo", "playUrl resolve failed vid=$vid q=$preferredPixels: ${lastError?.message}")
-                    // 熔断冷却中：剩余时间透传给用户；其余原因统一文案
-                    val e = lastError
-                    throw IllegalStateException(
-                        if (e is HongguoPlay.PlayException && e.code == HongguoPlay.COOLDOWN) {
-                            e.message ?: "红果播放地址解析失败"
-                        } else {
-                            "红果播放地址解析失败"
-                        }
-                    )
+            result?.also {
+                cachePlayUrl(key, it)
+                AppLog.d("Hongguo", "playUrl resolved vid=$vid q=$preferredPixels expiresAt=${it.expiresAtMs}")
+            } ?: run {
+                AppLog.w("Hongguo", "playUrl resolve failed vid=$vid q=$preferredPixels: ${lastError?.message}")
+                // 失败分类透传给上层：冷却/需授权/内容不可用/设备拒收沿用原始 message+code，
+                // 其余统一文案 + UNKNOWN（PlayException 是 IllegalStateException 子类，上层 catch 不受影响）
+                val e = lastError as? HongguoPlay.PlayException
+                val (failMessage, failCode) = when {
+                    e == null -> "红果播放地址解析失败" to PLAY_URL_ERROR_UNKNOWN
+                    e.code == HongguoPlay.COOLDOWN ||
+                        e.code == HongguoPlay.AUTH_REQUIRED ||
+                        e.code == HongguoPlay.CONTENT_UNAVAILABLE ||
+                        e.code == HongguoPlay.DEVICE_REJECTED ->
+                        (e.message ?: "红果播放地址解析失败") to e.code
+                    else -> "红果播放地址解析失败" to PLAY_URL_ERROR_UNKNOWN
                 }
+                throw HongguoPlay.PlayException(failMessage, failCode)
+            }
         }
 
     /**
@@ -646,9 +669,11 @@ class HongguoRepository private constructor(context: Context) {
      * 已缓存的集先过滤（命中免重），全部命中直接跳过（零请求）。
      * 媒体头预取（moov+首GOP 512KB）仍只对即将播放的下一集做——CDN 数据预取
      * 与地址层互补，逐集全拉头部是流量浪费（HGTV 同款克制）。
+     * [withHeadPrefetch]=false 用于『播到一半预取下下集』——媒体头部只对即将播放的
+     * 下一集预取，逐集全拉是流量浪费。
      * 全部失败静默，切集实时解析兜底。in-flight 闸防快速连切并发重复请求。
      */
-    fun preloadUpcoming(vids: List<String>) {
+    fun preloadUpcoming(vids: List<String>, withHeadPrefetch: Boolean = true) {
         if (vids.isEmpty()) return
         val pixels = defaultQualityPixels()
         cloudScope.launch {
@@ -669,12 +694,14 @@ class HongguoRepository private constructor(context: Context) {
                 }.getOrNull() ?: return@launch
                 batch.forEach { (vid, play) -> cachePlayUrl("$vid@$pixels", play) }
                 AppLog.d("Hongguo", "preload upcoming ok ${batch.size}/${missing.size} pixels=$pixels")
-                // 媒体头预取：仅即将播放的下一集（列表首个成功项）
-                batch.values.firstOrNull()?.let { play ->
-                    if (play.contentKeyHex != null) {
-                        runCatching { prefetchHead(play) }
-                    } else {
-                        AppLog.d("Hongguo", "prefetch next plain vid=${play.vid} (直链不走 PSSH 手术)")
+                // 媒体头预取：仅即将播放的下一集（列表首个成功项）；withHeadPrefetch=false 时整体跳过
+                if (withHeadPrefetch) {
+                    batch.values.firstOrNull()?.let { play ->
+                        if (play.contentKeyHex != null) {
+                            runCatching { prefetchHead(play) }
+                        } else {
+                            AppLog.d("Hongguo", "prefetch next plain vid=${play.vid} (直链不走 PSSH 手术)")
+                        }
                     }
                 }
             } finally {
@@ -913,13 +940,20 @@ class HongguoRepository private constructor(context: Context) {
         kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
     )
 
+    /** 登录提交作用域：不随登录弹窗关闭而取消 —— 用户已点「登录」，关窗只是不想等，这次登录应照常完成。 */
+    val loginScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.Dispatchers.Main.immediate + kotlinx.coroutines.SupervisorJob()
+    )
+
     private fun cloudAsync(block: suspend HongguoSync.() -> Unit) {
-        if (!session.loggedIn) return
+        // 登录态已过期不再发云同步，等用户重新登录
+        if (!session.loggedIn || session.sessionExpired) return
         cloudScope.launch {
             runCatching { sync.block() }
                 .onFailure {
                     if (it is HongguoSync.SyncException && it.code == "SESSION_EXPIRED") {
                         AppLog.w("HongguoSync", "登录态过期，云同步停用（下次登录恢复）")
+                        loginEvents.tryEmit(Unit) // 通知界面刷新登录态显示
                     } else {
                         AppLog.d("HongguoSync", "cloud sync fail: ${it.message}")
                     }
@@ -1106,10 +1140,18 @@ class HongguoRepository private constructor(context: Context) {
 
     /** 登录态保活（播放启动等低频场景调用；30 分钟阈值内部判定）。 */
     fun beatIfNeeded() {
-        if (!session.loggedIn) return
+        // 登录态已过期不再发云同步，等用户重新登录
+        if (!session.loggedIn || session.sessionExpired) return
         cloudScope.launch {
             runCatching { sync.beatIfNeeded(scene = "play") }
-                .onFailure { AppLog.d("HongguoSync", "beat fail: ${it.message}") }
+                .onFailure {
+                    if (it is HongguoSync.SyncException && it.code == "SESSION_EXPIRED") {
+                        AppLog.w("HongguoSync", "beat: session expired")
+                        loginEvents.tryEmit(Unit) // 通知界面刷新登录态显示
+                    } else {
+                        AppLog.d("HongguoSync", "beat fail: ${it.message}")
+                    }
+                }
         }
     }
 
@@ -1133,9 +1175,10 @@ class HongguoRepository private constructor(context: Context) {
 
     fun history(): List<WatchRecord> = readRecords("history")
 
-    /** 退出红果账号：清账号票据并清空进程内历史删除墓碑，避免切号串墓碑。 */
+    /** 退出红果账号：清账号票据、上报冷却并清空进程内历史删除墓碑，避免切号串墓碑。 */
     fun logout() {
         account.logout()
+        sync.clearReportCooldown()
         deletedHistoryIds.clear()
     }
 
@@ -1281,6 +1324,9 @@ class HongguoRepository private constructor(context: Context) {
     companion object {
         /** 预取地址有效期约 6h（x-expires），缓存 5h 留余量防过期 URL 起播 403。 */
         private const val PLAY_URL_TTL_MS = 5L * 60 * 60 * 1000
+
+        /** playUrl 失败透传码：未分类的取址失败（冷却/授权/内容/设备等分类码见 HongguoPlay companion）。 */
+        private const val PLAY_URL_ERROR_UNKNOWN = "UNKNOWN"
 
         /** 指纹继承重注册冷却（对齐风暴教训：连续失败每集烧一号=农场画像）。 */
         private const val RE_REGISTER_COOLDOWN_MS = 60_000L

@@ -182,6 +182,48 @@ class HongguoLoginDialog(
         }
     }
 
+    /** 登录失败提示：已分类的错误显示对应三语文案，其余沿用异常 message 或调用方给的兜底文案。 */
+    private fun loginErrorMessage(e: Throwable, fallbackRes: Int = R.string.hongguo_login_failed): String =
+        when ((e as? com.mytvb.feature.hongguo.net.HongguoAccount.AccountException)?.code) {
+            "NOT_PROVISIONED" -> context.getString(R.string.hongguo_login_not_provisioned)
+            "PROFILE_UNAVAILABLE" -> context.getString(R.string.hongguo_login_profile_unavailable)
+            "LOGIN_CANCELLED" -> context.getString(R.string.hongguo_login_cancelled)
+            else -> e.message ?: context.getString(fallbackRes)
+        }
+
+    /**
+     * 提交一次登录(短信 / MFA 确认 / 导入 / 扫码确认后收口)。
+     * 跑在仓库的 [HongguoRepository.loginScope] 而不是弹窗的 lifecycleScope:用户已经点了「登录」,
+     * 关掉弹窗只是不想等,这次登录应照常完成(落盘 + 登录后同步 + 提示)。
+     * 失败或需要二次验证时,只在弹窗仍显示才更新界面。
+     */
+    private fun submitLogin(
+        successRes: Int = R.string.hongguo_login_success,
+        onError: (Exception) -> Unit,
+        onMfa: (HongguoAccount.MfaRequiredException) -> Unit = { showMfa(it.challenge) },
+        action: () -> Unit,
+    ) {
+        binding.progressLogin.visibility = View.VISIBLE
+        repository.loginScope.launch {
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { action() }
+                // 成功:提示与登录后处理不依赖弹窗;只有收尾要判弹窗是否还在
+                AppToast.show(context, context.getString(successRes))
+                onLoggedIn()
+                if (isShowing) dismiss()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HongguoAccount.MfaRequiredException) {
+                if (isShowing) onMfa(e)
+            } catch (e: Exception) {
+                android.util.Log.w("Hongguo", "login failed: ${e.javaClass.simpleName}: ${e.message}")
+                if (isShowing) onError(e)
+            } finally {
+                if (isShowing) binding.progressLogin.visibility = View.GONE
+            }
+        }
+    }
+
     // ---- 扫码 ----
 
     private fun startQr() {
@@ -217,18 +259,12 @@ class HongguoLoginDialog(
                 when (ticket.status) {
                     2 -> binding.textQrStatus.setText(R.string.hongguo_qr_scanned)
                     3 -> {
-                        binding.progressLogin.visibility = View.VISIBLE
-                        try {
-                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repository.account.finishQrLogin(ticket) }
-                            AppToast.show(context, context.getString(R.string.hongguo_login_success))
-                            onLoggedIn()
-                            dismiss()
-                            return@launch
-                        } catch (e: Exception) {
-                            binding.progressLogin.visibility = View.GONE
-                            binding.textQrStatus.text = e.message ?: context.getString(R.string.hongguo_login_failed)
-                            return@launch
-                        }
+                        // 已确认:收口走 submitLogin(关窗也照常完成),轮询到此为止
+                        submitLogin(
+                            onError = { binding.textQrStatus.text = loginErrorMessage(it) },
+                            action = { repository.account.finishQrLogin(ticket) },
+                        )
+                        return@launch
                     }
                     4 -> { binding.textQrStatus.setText(R.string.hongguo_login_canceled); return@launch }
                     5 -> { binding.textQrStatus.setText(R.string.hongguo_qr_expired); return@launch }
@@ -323,21 +359,10 @@ class HongguoLoginDialog(
             AppToast.show(context, context.getString(R.string.hongguo_input_phone_code))
             return
         }
-        binding.progressLogin.visibility = View.VISIBLE
-        lifecycleScope.launch {
-            try {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repository.account.smsLogin(phone, code) }
-                AppToast.show(context, context.getString(R.string.hongguo_login_success))
-                onLoggedIn()
-                dismiss()
-            } catch (e: com.mytvb.feature.hongguo.net.HongguoAccount.MfaRequiredException) {
-                showMfa(e.challenge)
-            } catch (e: Exception) {
-                AppToast.show(context, e.message ?: context.getString(R.string.hongguo_login_failed))
-            } finally {
-                binding.progressLogin.visibility = View.GONE
-            }
-        }
+        submitLogin(
+            onError = { AppToast.show(context, loginErrorMessage(it)) },
+            action = { repository.account.smsLogin(phone, code) },
+        )
     }
 
     /** MFA 短信上行指引（服务端下发号码+内容，用户拿自己手机发完后点「我已发送」）。 */
@@ -355,24 +380,11 @@ class HongguoLoginDialog(
         val challenge = mfaChallenge ?: return
         val phone = binding.editPhone.text?.toString().orEmpty()
         val code = binding.editSmsCode.text?.toString().orEmpty()
-        binding.progressLogin.visibility = View.VISIBLE
-        lifecycleScope.launch {
-            try {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    repository.account.smsLoginMfa(phone, code, challenge)
-                }
-                AppToast.show(context, context.getString(R.string.hongguo_login_success))
-                onLoggedIn()
-                dismiss()
-            } catch (e: com.mytvb.feature.hongguo.net.HongguoAccount.MfaRequiredException) {
-                // 服务端更新了短信内容（新挑战），刷新指引继续引导
-                showMfa(e.challenge)
-            } catch (e: Exception) {
-                AppToast.show(context, e.message ?: context.getString(R.string.hongguo_verify_failed))
-            } finally {
-                binding.progressLogin.visibility = View.GONE
-            }
-        }
+        // 服务端更新了短信内容（新挑战），刷新指引继续引导
+        submitLogin(
+            onError = { AppToast.show(context, loginErrorMessage(it, R.string.hongguo_verify_failed)) },
+            action = { repository.account.smsLoginMfa(phone, code, challenge) },
+        )
     }
 
     // ---- 导入 ----
@@ -398,19 +410,19 @@ class HongguoLoginDialog(
                 AppToast.show(context, context.getString(R.string.hongguo_login_import_hint))
                 return@setOnClickListener
             }
-            binding.progressLogin.visibility = View.VISIBLE
-            lifecycleScope.launch {
-                try {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { repository.account.importSession(raw) }
-                    AppToast.show(context, context.getString(R.string.hongguo_import_success))
-                    onLoggedIn()
-                    dismiss()
-                } catch (e: Exception) {
-                    AppToast.show(context, e.message ?: context.getString(R.string.hongguo_import_failed))
-                } finally {
-                    binding.progressLogin.visibility = View.GONE
-                }
-            }
+            submitLogin(
+                successRes = R.string.hongguo_import_success,
+                onError = { e ->
+                    // importSession 拉不到资料时抛带导入指引的 message，PROFILE_UNAVAILABLE 时原样保留
+                    AppToast.show(
+                        context,
+                        if ((e as? com.mytvb.feature.hongguo.net.HongguoAccount.AccountException)?.code == "PROFILE_UNAVAILABLE")
+                            e.message ?: context.getString(R.string.hongguo_login_profile_unavailable)
+                        else loginErrorMessage(e, R.string.hongguo_import_failed)
+                    )
+                },
+                action = { repository.account.importSession(raw) },
+            )
         }
     }
 

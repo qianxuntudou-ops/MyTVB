@@ -188,6 +188,9 @@
     <string name="hongguo_qr_ttl">二维码 60 秒有效 · 过期自动刷新</string>
     <string name="hongguo_play_encrypted">本集为加密流</string>
     <string name="hongguo_play_bytevc2">本集仅提供 ByteVC2 编码，暂不支持</string>
+    <string name="hongguo_play_auth_required">该内容需要登录红果账号后观看</string>
+    <string name="hongguo_play_content_unavailable">内容不存在、已下架或暂不可观看</string>
+    <string name="hongguo_play_device_rejected">播放设备被红果暂时拒绝，请稍后再试</string>
     <!-- 2026-11-15 多语言适配：UI 层硬编码文案抽取 -->
     <string name="hongguo_form_comic">漫剧</string>
     <string name="hongguo_form_real">真人剧</string>
@@ -222,6 +225,9 @@
     <string name="hongguo_verify_failed">验证失败</string>
     <string name="hongguo_import_success">导入成功</string>
     <string name="hongguo_import_failed">导入失败</string>
+    <string name="hongguo_login_not_provisioned">该账号尚未在官方红果 App 初始化资料，请先在手机红果 App 登录一次</string>
+    <string name="hongguo_login_profile_unavailable">暂时无法连接红果账号，请重试</string>
+    <string name="hongguo_login_cancelled">账号状态已变化，已取消这次登录</string>
     <string name="hongguo_player_title_episode">%1$s · 第%2$d集</string>
     <string name="hongguo_quality_only_one">唯一</string>
     <string name="hongguo_no_episodes">暂无选集信息</string>

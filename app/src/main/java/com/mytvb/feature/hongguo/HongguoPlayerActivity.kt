@@ -7,6 +7,8 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
@@ -30,6 +32,8 @@ import com.mytvb.core.ui.base.UiOrientation
 import com.mytvb.core.ui.base.UiScale
 import com.mytvb.databinding.ActivityHongguoPlayerBinding
 import com.mytvb.feature.player.PlayerInstancePool
+import com.mytvb.feature.player.PlayerPlaybackPolicy
+import com.mytvb.feature.player.settings.AudioBalanceSettings
 import com.mytvb.feature.player.settings.PlayerSettingsStore
 import com.mytvb.feature.player.session.PlaybackService
 import com.mytvb.feature.player.session.PlaybackSessionCoordinator
@@ -39,6 +43,8 @@ import com.mytvb.feature.player.shortcut.PlayerShortcutKeyDispatcher
 import com.mytvb.feature.player.shortcut.ShortcutSettingKeys
 import com.mytvb.feature.player.shortcut.hasTextInputFocus
 import com.mytvb.feature.player.shortcut.showShortcutChoiceDialog
+import com.mytvb.feature.player.VideoFrameHeartbeat
+import com.mytvb.feature.player.VideoFrameStallDetector
 import com.mytvb.feature.player.speed.PlaybackSpeedPolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -96,12 +102,64 @@ class HongguoPlayerActivity : AppCompatActivity() {
     private var currentPlay: com.mytvb.feature.hongguo.net.HongguoPlay.PlayUrl? = null
     /** 换源互斥：画质切换/切集进行中时拦截再入，防止并发起播错乱。 */
     private var switchingSource = false
+    /** 直链过期自动重取配额：记录已重取过的 vid，同一集只自动重取一次——新地址仍 403/404
+     *  说明不是签名过期（风控/下架等），继续重试只会打爆接口；换集后 currentVid 变化可再触发。 */
+    private var urlRefreshVid = ""
     /** runtime 类错误自动重试预算（成功出流即清零，见 attachPlaybackListener 的重试块）。 */
     private var runtimeRetryCount = 0
-    /** OK 键按下时刻（长按弹画质弹窗、短按播放暂停）。 */
-    private var okDownAt = 0L
+    /** 本集是否已触发「播到一半预取下下集」：换源（切集/切画质）置回 false，见 startPositionWatcher。 */
+    private var secondHalfPrefetched = false
+    /** 本次播放是否已渲染首帧：换源置 false，onRenderedFirstFrame 置 true。
+     *  STATE_READY 收缓冲圈必须以此为准——media3 报 READY 时画面未必已上屏
+     *  （音频先就绪/首帧回调晚到），提前收圈会黑屏干等无反馈。 */
+    private var firstFrameRendered = false
+    /** 首帧兜底：换源后 4s 仍未收到首帧回调且已 STATE_READY 时收圈，
+     *  防首帧回调因故不来（解码器/ROM 兼容性）导致缓冲圈永久转。 */
+    private val firstFrameFallbackMs = 4_000L
+    private val firstFrameFallbackRunnable = Runnable {
+        if (!firstFrameRendered && player?.playbackState == Player.STATE_READY) {
+            binding.progressBuffering.visibility = View.GONE
+        }
+    }
+    /** 视频帧心跳：判定「位置在涨、渲染帧数不涨」的解码器停摆并触发原地重建自愈（见 onVideoFrameStall）。 */
+    private val videoFrameHeartbeat = VideoFrameHeartbeat(
+        onFrameStall = ::onVideoFrameStall,
+        videoOutputActive = { !stallSurfaceDetached }
+    )
+    /** 停摆自愈期间 Surface 处于「已解绑」状态：此时帧数不涨属正常，供心跳暂停停摆检测。 */
+    private var stallSurfaceDetached = false
+    /** 停摆重建等待中：解绑与重绑必须隔着一条主线程消息（同消息里连做会被渲染器合并成无变化）。 */
+    private var decoderRebuildPending = false
+    private val decoderRebuildRunnable = Runnable {
+        decoderRebuildPending = false
+        val p = player ?: return@Runnable
+        // 等待期间已被别处重新绑定（如回前台的恢复路径），不重复处理
+        if (!stallSurfaceDetached) return@Runnable
+        stallSurfaceDetached = false
+        when (val surfaceView = binding.playerView.videoSurfaceView) {
+            is SurfaceView -> p.setVideoSurfaceView(surfaceView)
+            is TextureView -> p.setVideoTextureView(surfaceView)
+            else -> Unit
+        }
+        if (p.playbackState == Player.STATE_READY || p.playbackState == Player.STATE_BUFFERING) {
+            p.seekTo(p.currentPosition)
+        }
+    }
+    /** 片尾不发结束事件的卡死兜底：每秒轮询判「片尾窗口内播放头静止」即已播完（见 startPositionWatcher）。 */
+    private val endStallDetector = HongguoEndStallDetector()
     /** 本次 OK 键序列是否被路由接管（false = 焦点按钮自身 click，放行框架分发）。 */
     private var okKeyTaken = false
+    /** 长按临时 2x 进行中（OK 长按 / 触摸长按共用；松手与生命周期兜底恢复原速）。 */
+    private var holdBoostActive = false
+    /** 本次 OK 键序列已进入过长按 2x：松手只恢复原速，不再当作短按（播放/暂停）。 */
+    private var okHoldConsumed = false
+    /** 长按 OK = 临时 2x 倍速：按住满 okLongPressMs 即提速（松手见 handleOkKeyUp；画质弹窗改走 MENU 键）。 */
+    private val okHoldRunnable = Runnable {
+        if (!okKeyTaken) return@Runnable // 松手前 removeCallbacks 已摘除，此为兜底（如 repeat 期间接管状态反转）
+        if (player?.isPlaying != true) return@Runnable // 暂停/缓冲中不提速：松手仍按短按处理（B 站同款）
+        okHoldConsumed = true
+        startHoldBoost("ok")
+    }
 
     /** 主线程单一 Handler：postDelayed/removeCallbacks 必须与发送时同实例才能移除
      * （MessageQueue.removeMessages 按 target==handler 匹配），每次临时 new 会导致
@@ -137,7 +195,7 @@ class HongguoPlayerActivity : AppCompatActivity() {
     private val holdTraverseMs = 10_000L     // 长按恒定时长走完全片（B 站 HOLD_SCRUB_TRAVERSE_MS）
     private val tapCommitDelayMs = 450L      // 短按累积合并提交延迟（B 站 tapCommitDelayMs）
     private val exitSeekUiDelayMs = 400L     // 瞬时条提交后停留时长
-    private val okLongPressMs = 500L         // OK 长按画质弹窗阈值
+    private val okLongPressMs = 500L         // OK 长按临时 2x 倍速阈值（松手恢复原速）
 
     private var seekUiActive = false
     /** 触发会话时焦点是否在进度条（决定收尾形态：完整控制栏保持 vs 瞬时条退出） */
@@ -171,6 +229,22 @@ class HongguoPlayerActivity : AppCompatActivity() {
     private var swipeTargetMs = 0L
     /** 垂直滑动切集会话（与水平 seek 互斥，按主导轴判定）：画面跟手滑出模式。 */
     private var isSwipeEpisode = false
+
+    /** 触摸长按计时中（按下未满阈值、未挪过 touchSlop）；到点转 [touchHoldTriggered]。 */
+    private var touchHoldPending = false
+    /** 触摸长按已触发临时 2x：后续移动/抬指只恢复原速，不进入滑动 seek、不当单击。 */
+    private var touchHoldTriggered = false
+    /** 触摸长按 = 临时 2x：按住画面满 okLongPressMs 触发，抬指恢复（与长按 OK 同阈值、同恢复逻辑）。 */
+    private val touchHoldRunnable = Runnable {
+        if (!touchHoldPending) return@Runnable
+        touchHoldPending = false
+        if (player?.isPlaying != true) return@Runnable // 暂停中不提速：抬指照常当作单击
+        touchHoldTriggered = true
+        // 底栏压着右下角会盖住倍速角标：先收起控制栏（B 站长按加速前 hideController 同款）
+        if (controlsVisible) hideControls()
+        cancelRootTouch()
+        startHoldBoost("touch")
+    }
     /** 切集触发阈值：屏高 12%（约 130px）。 */
     private val episodeSwipeThresholdPx by lazy {
         (resources.displayMetrics.heightPixels * 0.12f).toInt().coerceAtLeast(80)
@@ -256,7 +330,7 @@ class HongguoPlayerActivity : AppCompatActivity() {
         binding.buttonQuality.setOnClickListener { showQualityDialog() }
         binding.buttonEpisodes.setOnClickListener { showEpisodePanel() }
         binding.buttonSpeed.setOnClickListener { showSpeedPanel() }
-        // 顶栏画质文本=画质弹窗入口（触屏；遥控走长按 OK / MENU 键，见 onKeyDown）
+        // 顶栏画质文本=画质弹窗入口（触屏；遥控走 MENU 键，OK 长按已改为临时 2x 倍速）
         binding.textQuality.setOnClickListener {
             bumpControls()
             showQualityDialog()
@@ -384,7 +458,7 @@ class HongguoPlayerActivity : AppCompatActivity() {
                 throw e
             } catch (e: Exception) {
                 AppLog.w("Hongguo", "switch quality failed", e)
-                AppToast.show(this@HongguoPlayerActivity, e.message ?: getString(R.string.hongguo_quality_switch_failed))
+                AppToast.show(this@HongguoPlayerActivity, playUrlFailureMessage(e, R.string.hongguo_quality_switch_failed))
             } finally {
                 switchingSource = false
                 binding.progressBuffering.visibility = View.GONE
@@ -401,22 +475,46 @@ class HongguoPlayerActivity : AppCompatActivity() {
     ): com.mytvb.feature.hongguo.net.HongguoPlay.PlayUrl =
         repository.playUrl(vid, preferredPixels)
 
+    /** 取址失败的用户提示:已分类的错误显示对应文案,其余沿用异常 message 或调用方给的通用文案。 */
+    private fun playUrlFailureMessage(e: Throwable, fallbackRes: Int = R.string.hongguo_play_failed): String {
+        return when ((e as? com.mytvb.feature.hongguo.net.HongguoPlay.PlayException)?.code) {
+            com.mytvb.feature.hongguo.net.HongguoPlay.AUTH_REQUIRED -> getString(R.string.hongguo_play_auth_required)
+            com.mytvb.feature.hongguo.net.HongguoPlay.CONTENT_UNAVAILABLE -> getString(R.string.hongguo_play_content_unavailable)
+            com.mytvb.feature.hongguo.net.HongguoPlay.DEVICE_REJECTED -> getString(R.string.hongguo_play_device_rejected)
+            else -> e.message ?: getString(fallbackRes)
+        }
+    }
+
     /** 本集官方雪碧图（big_thumbs）绑定；未下发/解码失败 = 预览降级纯时间提示。 */
     private fun bindThumbs(play: com.mytvb.feature.hongguo.net.HongguoPlay.PlayUrl) {
         thumbProvider?.bind(play.bigThumbs)
     }
 
-    /** 起播/切集成功后预取后续剧集地址（逐集限速，见 Repository.preloadUpcoming）。 */
+    /** 起播/切集成功后预取下一集地址（含媒体头部）；下下集等播到一半再由 prefetchNextNextEpisode 预取
+     *  （逐集限速，见 Repository.preloadUpcoming）。快速划走时每集少打一次取址接口，
+     *  看到一半的用户总请求数不变。 */
     private fun preloadFollowingEpisodes() {
         if (seriesId.isEmpty()) return
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
                 val episodes = repository.detail(seriesId).episodes
-                // episodeIndex 为 1-based：下一集起 = drop(episodeIndex)；只取接下来 2 集——
-                // video_tab 是单集接口，逐集请求，多取只会多打接口（2026-11-24 起 4→2，
-                // 配合集间 800ms，降低被服务端按请求次数限流的风险）
-                val upcoming = episodes.drop(episodeIndex).take(2).map { it.videoId }
+                // episodeIndex 为 1-based：下一集 = drop(episodeIndex)；起播只预取下一集（含媒体头部），
+                // 播到一半再预取下下集（不拉头部）
+                val upcoming = episodes.drop(episodeIndex).take(1).map { it.videoId }
                 if (upcoming.isNotEmpty()) repository.preloadUpcoming(upcoming)
+            }
+        }
+    }
+
+    /** 播到一半时预取下下集地址（不拉媒体头部——头部只对即将播放的下一集预取，逐集全拉是流量浪费）。 */
+    private fun prefetchNextNextEpisode() {
+        if (seriesId.isEmpty()) return
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val episodes = repository.detail(seriesId).episodes
+                // episodeIndex 为 1-based：下下集 = drop(episodeIndex + 1)
+                val upcoming = episodes.drop(episodeIndex + 1).take(1).map { it.videoId }
+                if (upcoming.isNotEmpty()) repository.preloadUpcoming(upcoming, withHeadPrefetch = false)
             }
         }
     }
@@ -450,7 +548,7 @@ class HongguoPlayerActivity : AppCompatActivity() {
                 finish()
                 AppToast.show(
                     this@HongguoPlayerActivity,
-                    e.message ?: getString(R.string.hongguo_play_failed),
+                    playUrlFailureMessage(e),
                     relayOnFinish = true
                 )
             } finally {
@@ -504,6 +602,44 @@ class HongguoPlayerActivity : AppCompatActivity() {
     }
 
     /**
+     * 直链过期（HTTP 403/404）自愈：重取一次播放地址并从当前位置续播，不再只报错让用户退出重进。
+     * 直链带签名时效，播到中途过期是常态；只重取一次（配额见 [urlRefreshVid]）——重取后仍失败
+     * 说明不是过期，走 onPlayerError 原有的软解密回落/runtime 重试/报错路径终局。
+     * 流程同 [switchQuality]（记进度 → 暂停 → 重解析 → resumeMs 续播），复用 switchingSource 防再入。
+     */
+    private fun refreshPlayUrlAndResume(httpCode: Int) {
+        if (switchingSource) return
+        switchingSource = true
+        val resumePos = player?.currentPosition ?: 0L
+        player?.pause()
+        lifecycleScope.launch {
+            try {
+                // 旧画面已断流，立即出圈覆盖重解析全程，收圈统一在 finally
+                binding.progressBuffering.visibility = View.VISIBLE
+                // 保持用户当前画质档（currentPlay 须在下方重新赋值前读取）；无档位信息时回落设置页默认画质
+                val play = resolvePlayUrl(currentVid, currentPlay?.pixels?.takeIf { it > 0 } ?: repository.defaultQualityPixels())
+                val playable = resolvePlayable(play)
+                currentPlay = play
+                binding.textQuality.text = play.quality.ifEmpty { play.codec }
+                bindThumbs(play)
+                resumeMs = resumePos
+                startPlayer(playable)
+                resumeMs = 0L
+                AppLog.w("Hongguo", "url_refresh ok http=$httpCode vid=$currentVid resume=${resumePos}ms")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 不 finish()：与 403 清缓存后仅报错的现状终局一致，留在播放页提示
+                AppLog.w("Hongguo", "url_refresh failed http=$httpCode", e)
+                AppToast.show(this@HongguoPlayerActivity, playUrlFailureMessage(e))
+            } finally {
+                switchingSource = false
+                binding.progressBuffering.visibility = View.GONE
+            }
+        }
+    }
+
+    /**
      * 播放错误详细日志（2026-11-24 排查 "Source error"）：PlaybackException 在 source /
      * 解码层抛出时 message 是通用文案（"Source error"），根因只藏在 cause 链里——此处逐层
      * 打类名+message，遇到数据源异常连 dataSpec 的位置/长度、HTTP 响应码、容器解析信息
@@ -539,6 +675,22 @@ class HongguoPlayerActivity : AppCompatActivity() {
         }
     }
 
+    /** 沿 cause 链（最多 8 层）找 HTTP 响应码：PlaybackException 的根因常包在更深层
+     *  （如 ExoPlaybackException → IOException → InvalidResponseCodeException），
+     *  只看 error.cause 第一层会漏判，遍历写法同 [logPlaybackError]。找不到返回 null。 */
+    private fun findHttpResponseCode(error: Throwable): Int? {
+        var cause: Throwable? = error.cause
+        var depth = 0
+        while (cause != null && depth < 8) {
+            if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                return cause.responseCode
+            }
+            cause = cause.cause
+            depth++
+        }
+        return null
+    }
+
     /** player 懒加载单例（二轮，2026-11-18）：Activity 生命周期内复用——切集/切画质
      *  只 setMediaSource 换源不重建（对齐 HGTV 播放器常驻架构）。listener 只注册一次。
      *  音频焦点托管 media3：B 站等其它播放器起播抢焦点时红果自动让位暂停。 */
@@ -559,6 +711,10 @@ class HongguoPlayerActivity : AppCompatActivity() {
 
     private fun obtainPlayer(): ExoPlayer {
         player?.let { return it }
+        // 音量均衡档位在构建 player 前同步到全局 store（对齐 B 站 PlayerInstancePool.
+        // buildPlayer）：渲染器工厂里的 VolumeBalanceAudioProcessor 每个音频块读全局
+        // 档位，设置页切换即时生效，无需重建播放器。此前红果从不同步，档位恒为默认关。
+        AudioBalanceSettings.level = PlayerSettingsStore.load(this).audioBalance
         val p = ExoPlayer.Builder(this)
             // 缓冲窗口对齐 BT（BT 反编译 NativePlayerActivity:17089 读设置项
             // buffer_max_sec，默认 30s，minBufferMs = maxBufferMs / 2 = 15s；
@@ -575,14 +731,11 @@ class HongguoPlayerActivity : AppCompatActivity() {
             // FFmpeg 音频兜底、frameRate 超 codec 声明剥除防御（BT 对拍，issue#113）。
             // 之前裸 Builder 走 media3 默认 DefaultRenderersFactory，这些全没有。
             .setRenderersFactory(PlayerInstancePool.createRenderersFactory(this))
-            .setAudioAttributes(
-                androidx.media3.common.AudioAttributes.Builder()
-                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
-                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
-                    .build(),
-                /* handleAudioFocus= */ true
-            )
             .build()
+            // 音频属性/焦点与拔耳机自动暂停统一走 B 站同款 PlayerPlaybackPolicy：
+            // USAGE_MEDIA / CONTENT_TYPE_MOVIE / handleAudioFocus=true 与原手写等价，
+            // 额外补上 setHandleAudioBecomingNoisy(true)（此前缺失，拔耳机/断蓝牙不暂停）。
+            .also(PlayerPlaybackPolicy::apply)
         player = p
         binding.playerView.player = p
         attachPlaybackListener(p)
@@ -599,6 +752,14 @@ class HongguoPlayerActivity : AppCompatActivity() {
         }
         val p = obtainPlayer()
         activeSource = source
+        // 新源尚未出画面：首帧标记清零并重排兜底（4s 内无首帧回调且已 READY 则收圈）
+        firstFrameRendered = false
+        // 新集的「播到一半预取下下集」重新起算
+        secondHalfPrefetched = false
+        // 换集/换画质后片尾卡死计时重新起算（同一集只触发一次的配额也随新源重置）
+        endStallDetector.reset()
+        mainHandler.removeCallbacks(firstFrameFallbackRunnable)
+        mainHandler.postDelayed(firstFrameFallbackRunnable, firstFrameFallbackMs)
         if (source.keyHex != null) {
             p.setMediaSource(buildSoftDecryptMediaSource(source))
         } else {
@@ -607,8 +768,10 @@ class HongguoPlayerActivity : AppCompatActivity() {
         p.prepare()
         if (resumeMs > 0) p.seekTo(resumeMs)
         p.playWhenReady = true
-        // 切集/切画质换源后保持会话倍速（B 站换视频速度不重置）
-        p.playbackParameters = PlaybackParameters(speed)
+        // 切集/切画质换源后保持会话倍速（B 站换视频速度不重置）；长按 2x 按住期间换源则保持 2x（角标与实际一致）
+        p.playbackParameters = PlaybackParameters(
+            if (holdBoostActive) PlaybackSpeedPolicy.holdBoostSpeed(speed) else speed
+        )
         startPositionWatcher()
         if (revealControls) bumpControls()
     }
@@ -618,8 +781,15 @@ class HongguoPlayerActivity : AppCompatActivity() {
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 AppLog.d("Hongguo", "player state=$state")
-                binding.progressBuffering.visibility =
-                    if (state == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
+                binding.progressBuffering.visibility = when (state) {
+                    Player.STATE_BUFFERING -> View.VISIBLE
+                    // READY 不直接收圈：等首帧真渲染上屏（onRenderedFirstFrame）才收，
+                    // 首帧未到期间保持现状，由 firstFrameFallbackRunnable 兜底
+                    Player.STATE_READY ->
+                        if (firstFrameRendered) View.GONE else binding.progressBuffering.visibility
+                    // IDLE/ENDED 无画面可等，直接收
+                    else -> View.GONE
+                }
                 updatePauseBigIcon()
                 if (state == Player.STATE_READY) {
                     saveProgress(p.currentPosition)
@@ -630,6 +800,19 @@ class HongguoPlayerActivity : AppCompatActivity() {
                     saveProgress(durationMs())
                     playNext()
                 }
+            }
+
+            // 首帧真渲染上屏（同 MyPlayerView 的 Player.Listener.onRenderedFirstFrame）：
+            // 标记已出画面，解除 READY 收圈的限制；仍处 BUFFERING（如 seek 后未缓冲段）
+            // 时圈交由状态回调管理
+            override fun onRenderedFirstFrame() {
+                firstFrameRendered = true
+                mainHandler.removeCallbacks(firstFrameFallbackRunnable)
+                if (player?.playbackState != Player.STATE_BUFFERING) {
+                    binding.progressBuffering.visibility = View.GONE
+                }
+                // 首帧已渲染：从这一刻起开始帧心跳（含解码器停摆检测）
+                videoFrameHeartbeat.start { player }
             }
 
             // 暂停/恢复第一时间联动右下角大图标（isPlaying 要等状态机确认，慢半拍）
@@ -665,10 +848,20 @@ class HongguoPlayerActivity : AppCompatActivity() {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 AppLog.w("Hongguo", "player error code=0x${Integer.toHexString(error.errorCode)}", error)
                 logPlaybackError(error)
-                // 签名地址过期（403/404）：清三层缓存（内存地址/磁盘地址/头部），重进重试即重新解析
-                val respCode = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode
+                // 签名地址过期（403/404）：清三层缓存（内存地址/磁盘地址/头部），重进重试即重新解析。
+                // 响应码用 findHttpResponseCode 沿 cause 链找，包在深层时 error.cause 第一层拿不到
+                val respCode = findHttpResponseCode(error)
                 if (respCode == 403 || respCode == 404) {
                     currentPlay?.let { repository.dropPlayUrlCache(it.vid, it.pixels) }
+                }
+                // 直链过期自愈：自动重取一次地址并从当前位置续播，不让用户手动退出重进。
+                // 每集只重试一次（urlRefreshVid 记配额，换集后 currentVid 变化可再次触发）；
+                // 重取期间仍失败走下面原有的软解密回落 / runtime 重试 / 报错路径。
+                if ((respCode == 403 || respCode == 404) && currentVid.isNotEmpty() && urlRefreshVid != currentVid) {
+                    urlRefreshVid = currentVid
+                    AppLog.w("Hongguo", "url_refresh retry http=$respCode vid=$currentVid")
+                    refreshPlayUrlAndResume(respCode)
+                    return
                 }
                 // ClearKey 源失败先回落整集下载解密（每源一次），仍失败才报错退出
                 if (maybeFallbackFromClearKey(error)) return
@@ -719,14 +912,17 @@ class HongguoPlayerActivity : AppCompatActivity() {
                 if (event.action == KeyEvent.ACTION_DOWN) {
                     okKeyTaken = routeOkKeyDown()
                     if (okKeyTaken) {
-                        if (event.repeatCount == 0) okDownAt = SystemClock.uptimeMillis()
+                        if (event.repeatCount == 0) {
+                            // 长按 OK = 临时 2x：按住满 okLongPressMs 即触发（松手在 handleOkKeyUp 恢复）
+                            mainHandler.removeCallbacks(okHoldRunnable)
+                            okHoldConsumed = false
+                            mainHandler.postDelayed(okHoldRunnable, okLongPressMs)
+                        }
                         return true
                     }
                 } else if (okKeyTaken) {
                     okKeyTaken = false
-                    val heldMs = if (okDownAt > 0) SystemClock.uptimeMillis() - okDownAt else 0L
-                    okDownAt = 0L
-                    handleOkKeyUp(heldMs)
+                    handleOkKeyUp()
                     return true
                 }
             }
@@ -813,7 +1009,7 @@ class HongguoPlayerActivity : AppCompatActivity() {
 
     /**
      * OK DOWN 路由。焦点在控制栏按钮上：返回 false 放行框架（按钮自身 click）。
-     * 控制栏隐藏 / 进度条持焦：接管本次 OK 序列（DOWN 记时刻，UP 分流长短按）。
+     * 控制栏隐藏 / 进度条持焦：接管本次 OK 序列（DOWN 排长按计时，UP 分流临时倍速/短按）。
      */
     private fun routeOkKeyDown(): Boolean {
         if (controlsVisible && !binding.timeBar.hasFocus()) {
@@ -822,10 +1018,35 @@ class HongguoPlayerActivity : AppCompatActivity() {
         return true
     }
 
-    /** OK UP 分流：长按画质弹窗；短按隐藏态=呼出控制栏+切换播放暂停，进度条持焦=播放暂停。 */
-    private fun handleOkKeyUp(heldMs: Long) {
-        if (heldMs >= okLongPressMs) {
-            showQualityDialog()
+    /** 进入长按临时 2x：提速并亮右下角倍速角标（OK 长按与触摸长按共用；仅播放中生效）。 */
+    private fun startHoldBoost(source: String) {
+        if (holdBoostActive || player?.isPlaying != true) return
+        holdBoostActive = true
+        val boostSpeed = PlaybackSpeedPolicy.holdBoostSpeed(speed)
+        binding.textHoldBoost.text = PlaybackSpeedPolicy.speedBadgeText(boostSpeed)
+        binding.textHoldBoost.visibility = View.VISIBLE
+        player?.playbackParameters = PlaybackParameters(boostSpeed)
+        AppLog.d("Hongguo", "hold_boost on src=$source speed=${speed}")
+    }
+
+    /** 退出长按临时 2x：恢复原速并收起倍速角标（未在 2x 中则不动）。 */
+    private fun stopHoldBoost() {
+        if (!holdBoostActive) return
+        holdBoostActive = false
+        binding.textHoldBoost.visibility = View.GONE
+        player?.playbackParameters = PlaybackParameters(speed)
+        AppLog.d("Hongguo", "hold_boost off speed=${speed}")
+    }
+
+    /**
+     * OK UP 分流：长按已由 okHoldRunnable 进入临时 2x 倍速 → 恢复原速（画质弹窗改走 MENU 键，
+     * 见 onKeyDown）；短按隐藏态=呼出控制栏+切换播放暂停，进度条持焦=播放暂停。
+     */
+    private fun handleOkKeyUp() {
+        mainHandler.removeCallbacks(okHoldRunnable)
+        if (okHoldConsumed) {
+            okHoldConsumed = false
+            stopHoldBoost()
             return
         }
         if (!controlsVisible) {
@@ -834,6 +1055,13 @@ class HongguoPlayerActivity : AppCompatActivity() {
         } else {
             togglePlayPause() // 进度条持焦：OK=播放/暂停（B 站对齐，红果无章节弹窗）
         }
+    }
+
+    /** 长按临时倍速兜底：摘除待触发的 OK 长按与触摸长按计时；已在 2x 中则恢复原速（松手/抬指事件丢失防呆）。 */
+    private fun cancelOkHoldBoost() {
+        mainHandler.removeCallbacks(okHoldRunnable)
+        cancelTouchHold()
+        stopHoldBoost()
     }
 
     /** LEFT/RIGHT 路由：会话中/控制栏隐藏/进度条持焦 → seek 状态机；按钮持焦 → 默认导航。 */
@@ -1149,6 +1377,23 @@ class HongguoPlayerActivity : AppCompatActivity() {
                         binding.timeBar.setPosition(p.currentPosition)
                         saveProgress(p.currentPosition)
                     }
+                    // 播到一半时预取下下集地址（每轮都判，与 seek 预览分支无关；本集只触发一次）
+                    if (!secondHalfPrefetched && dur > 0L && p.currentPosition * 2 >= dur) {
+                        secondHalfPrefetched = true
+                        prefetchNextNextEpisode()
+                    }
+                    // 片尾不发结束事件的解码器卡死兜底：每轮都判（与 seek 预览分支无关），
+                    // 判定已播完则落进度并按播完连播
+                    if (endStallDetector.onTick(
+                            p.currentPosition, dur,
+                            playing = p.playWhenReady && p.playbackState == Player.STATE_READY,
+                            nowMs = SystemClock.uptimeMillis()
+                        )
+                    ) {
+                        saveProgress(durationMs())
+                        AppLog.w("Hongguo", "end_stall fired pos=${p.currentPosition}")
+                        playNext()
+                    }
                 }
             }
         }
@@ -1174,6 +1419,56 @@ class HongguoPlayerActivity : AppCompatActivity() {
             switchEpisode(episodeIndex + 1)
         } else {
             finish()
+        }
+    }
+
+    /**
+     * 视频解码器停摆自愈：画面定格、音频继续，且暂停/播放、seek 都救不回时调用
+     * （由 VideoFrameHeartbeat 判定后触发，做法同 MyPlayerView.recoverVideoDecoderStall）。
+     *
+     * 手段：先解绑 Surface 让 video renderer 释放视频解码器，隔一条主线程消息后重绑让它重建，
+     * 最后 seek 到当前位置逼它出帧；MediaSource、编码、音频都不动。
+     * 解绑与重绑之间必须让出时间：同一消息里连着调用，渲染器看到的前后输出相同，会被合并成无变化。
+     *
+     * @return 是否已发起重建（正在重建中或没有播放器/画面时返回 false）。
+     */
+    private fun recoverVideoDecoderStall(reason: String): Boolean {
+        val p = player ?: return false
+        val surfaceView = binding.playerView.videoSurfaceView ?: return false
+        if (stallSurfaceDetached || decoderRebuildPending) return false
+        stallSurfaceDetached = true
+        decoderRebuildPending = true
+        AppLog.w(
+            "Hongguo",
+            "decoder_stall_rebuild reason=$reason surface=${surfaceView.javaClass.simpleName} " +
+                "state=${p.playbackState} pos=${p.currentPosition}"
+        )
+        when (surfaceView) {
+            is SurfaceView -> p.clearVideoSurfaceView(surfaceView)
+            is TextureView -> p.clearVideoTextureView(surfaceView)
+            else -> p.clearVideoSurface()
+        }
+        mainHandler.removeCallbacks(decoderRebuildRunnable)
+        mainHandler.postDelayed(decoderRebuildRunnable, DECODER_REBUILD_DELAY_MS)
+        return true
+    }
+
+    /**
+     * 帧心跳判定视频解码器停摆后的处理：原地重建解码器（编码不变，同一视频最多两次）；
+     * 配额用尽只提示，不自动换流。
+     */
+    private fun onVideoFrameStall(trigger: VideoFrameStallDetector.Trigger) {
+        if (trigger.attempt <= 0) {
+            AppLog.w("Hongguo", "frame_stall give_up pos=${trigger.positionMs} stalledMs=${trigger.stalledMs}")
+            AppToast.show(this, getString(R.string.player_frame_stall_give_up))
+            return
+        }
+        if (recoverVideoDecoderStall(reason = "frame_stall_${trigger.attempt}")) {
+            AppLog.w(
+                "Hongguo",
+                "frame_stall rebuild pos=${trigger.positionMs}ms stalledMs=${trigger.stalledMs} attempt=${trigger.attempt}"
+            )
+            AppToast.show(this, getString(R.string.player_frame_stall_recovering))
         }
     }
 
@@ -1204,7 +1499,7 @@ class HongguoPlayerActivity : AppCompatActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                AppToast.show(this@HongguoPlayerActivity, e.message ?: getString(R.string.hongguo_switch_failed))
+                AppToast.show(this@HongguoPlayerActivity, playUrlFailureMessage(e, R.string.hongguo_switch_failed))
             } finally {
                 switchingSource = false
                 binding.progressBuffering.visibility = View.GONE
@@ -1285,6 +1580,39 @@ class HongguoPlayerActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(event)
     }
 
+    /** 撤销触摸长按计时并复位触发标志（未触发 / 已触发都回到初始态）。 */
+    private fun cancelTouchHold() {
+        mainHandler.removeCallbacks(touchHoldRunnable)
+        touchHoldPending = false
+        touchHoldTriggered = false
+    }
+
+    /** 触点是否落在可见的控制栏面板（顶栏 / 底栏）上：面板上的按钮与进度条各自响应触摸，不参与长按倍速。 */
+    private fun touchOnControls(x: Float, y: Float): Boolean =
+        touchInside(binding.panelTop, x, y) || touchInside(binding.panelBottom, x, y)
+
+    /** 触点（窗口坐标）是否落在当前可见的 View 范围内。 */
+    private fun touchInside(view: View, x: Float, y: Float): Boolean {
+        if (view.visibility != View.VISIBLE) return false
+        val loc = IntArray(2)
+        view.getLocationInWindow(loc)
+        return x >= loc[0] && x <= loc[0] + view.width && y >= loc[1] && y <= loc[1] + view.height
+    }
+
+    /** 向根布局补发 CANCEL，清掉它的按压态与待执行单击（长按已接管这次触摸，抬指不再 toggle 控制栏）。 */
+    private fun cancelRootTouch() {
+        val cancel = MotionEvent.obtain(
+            android.os.SystemClock.uptimeMillis(),
+            android.os.SystemClock.uptimeMillis(),
+            MotionEvent.ACTION_CANCEL,
+            swipeDownX,
+            swipeDownY,
+            0
+        )
+        binding.root.dispatchTouchEvent(cancel)
+        cancel.recycle()
+    }
+
     /** 屏幕滑动（B 站 MyPlayerView.handleSwipeSeekTouch 同款）：
      * - 水平为主的拖动 → 快进：瞬时条+预览浮窗实时预览，松手提交、取消回退，
      *   滑动期间画面不冻结（与 B 站一致），交由现有 seek 会话状态机统一渲染
@@ -1299,8 +1627,20 @@ class HongguoPlayerActivity : AppCompatActivity() {
                 swipeStartMs = p.currentPosition.coerceAtLeast(0L)
                 swipeTargetMs = swipeStartMs
                 isSwipeEpisode = false
+                // 触摸长按 = 临时 2x：按在画面上满 okLongPressMs 触发；按在控制栏面板上不起表（按钮 / 进度条各自响应）
+                cancelTouchHold()
+                touchHoldPending = !touchOnControls(event.x, event.y)
+                if (touchHoldPending) mainHandler.postDelayed(touchHoldRunnable, okLongPressMs)
             }
             MotionEvent.ACTION_MOVE -> {
+                if (touchHoldTriggered) return true // 长按已接管：移动不再进入滑动 seek / 切集
+                // 挪过触摸阈值 = 滑动意图，撤掉长按计时（滑动 seek / 切集照常）
+                if (touchHoldPending && (kotlin.math.abs(event.x - swipeDownX) > touchSlop ||
+                        kotlin.math.abs(event.y - swipeDownY) > touchSlop)
+                ) {
+                    touchHoldPending = false
+                    mainHandler.removeCallbacks(touchHoldRunnable)
+                }
                 val dx = event.x - swipeDownX
                 val dy = event.y - swipeDownY
                 if (!isSwipeSeeking && !isSwipeEpisode) {
@@ -1339,6 +1679,13 @@ class HongguoPlayerActivity : AppCompatActivity() {
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                mainHandler.removeCallbacks(touchHoldRunnable)
+                touchHoldPending = false
+                if (touchHoldTriggered) {
+                    touchHoldTriggered = false
+                    stopHoldBoost()
+                    return true // 长按已接管：抬指不当作单击（不 toggle 控制栏）
+                }
                 if (isSwipeEpisode) {
                     val dy = event.y - swipeDownY
                     isSwipeEpisode = false
@@ -1457,6 +1804,8 @@ class HongguoPlayerActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        // 长按 OK 临时倍速兜底：退后台收不到 UP 事件时恢复原速，防止一直停在 2x
+        cancelOkHoldBoost()
         // 后台播放开启时保持出声；Service 由 onStop 启动（此处 onStop 紧随其后）
         if (!PlaybackSessionCoordinator.isBackgroundPlaybackEnabled(this)) {
             player?.playWhenReady = false
@@ -1513,9 +1862,13 @@ class HongguoPlayerActivity : AppCompatActivity() {
         cancelTapCommit()
         cancelExitSeekUi()
         mainHandler.removeCallbacks(hideRunnable)
+        mainHandler.removeCallbacks(firstFrameFallbackRunnable)
+        mainHandler.removeCallbacks(decoderRebuildRunnable)
+        cancelOkHoldBoost()
         thumbProvider?.release()
         PlaybackService.stop(this)
         PlaybackSessionCoordinator.detach(player)
+        videoFrameHeartbeat.stop()
         player?.release()
         player = null
     }
@@ -1533,6 +1886,9 @@ class HongguoPlayerActivity : AppCompatActivity() {
         private const val EXTRA_EPISODE = "hg_episode"
         private const val EXTRA_EPISODE_COUNT = "hg_episode_count"
         private const val EXTRA_RESUME_MS = "hg_resume_ms"
+
+        /** 停摆自愈：解绑 Surface 与重绑之间隔的毫秒数（同 MyPlayerView.DECODER_REBUILD_DELAY_MS）。 */
+        private const val DECODER_REBUILD_DELAY_MS = 150L
 
         fun start(
             context: Context, seriesId: String, title: String,

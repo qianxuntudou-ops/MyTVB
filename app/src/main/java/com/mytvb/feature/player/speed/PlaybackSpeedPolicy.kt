@@ -24,6 +24,18 @@ object PlaybackSpeedPolicy {
         return options.minByOrNull { abs(it - value) } ?: 1.0f
     }
 
+    /** 长按 OK 临时倍速的目标值。 */
+    val HOLD_BOOST_SPEED = 2.0f
+
+    /** 长按期间使用的倍速：当前倍速已不低于 [HOLD_BOOST_SPEED] 时保持不变，否则提到 [HOLD_BOOST_SPEED]。 */
+    fun holdBoostSpeed(currentSpeed: Float): Float = maxOf(currentSpeed, HOLD_BOOST_SPEED)
+
+    /** 倍速角标文案（同 B 站 MyPlayerView.formatSpeedBadgeText）：整数倍显示"2x"，小数档显示"1.25x"。 */
+    fun speedBadgeText(speed: Float): String {
+        val rounded = kotlin.math.round(speed * 100f) / 100f
+        return if (rounded % 1f == 0f) "${rounded.toInt()}x" else "${rounded}x"
+    }
+
     /** 设置页「默认播放速度」单选弹窗的选项串（与档位表同源，字面量与既有存储值一致）。 */
     fun storedSpeedOptions(options: FloatArray = DEFAULT_PLAYBACK_SPEED_OPTIONS): Array<String> =
         options.map(Float::toString).toTypedArray()

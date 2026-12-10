@@ -745,8 +745,8 @@ class HongguoClient(
 
     // ---- 统一签名信封（POST/GET 共用；2026-11-14 收编 Sync/Search/plan 三套手写样板） ----
 
-    /** 业务 code 非 0（code 随异常携带，调用方按码决定重试/降级）。 */
-    class ApiException(val code: String) : IllegalStateException("红果接口 code=$code")
+    /** 业务 code 非 0（code 随异常携带，调用方按码决定重试/降级）；rawBody 保留原始响应，供上层读服务端附带的字段（如限流等待时间）。 */
+    class ApiException(val code: String, val rawBody: String = "") : IllegalStateException("红果接口 code=$code")
 
     /** 登录态失效（error_name=session_expired）：调用方应引导重新登录。 */
     class SessionExpiredException : IllegalStateException("登录态已过期")
@@ -759,7 +759,11 @@ class HongguoClient(
         method: String, path: String, raw: ByteArray?,
         baseUrl: String, version: HongguoVersionRef,
         extraQuery: Map<String, String>, auth: Boolean,
-        attempts: Int, retryOn: (ApiException) -> Boolean
+        attempts: Int, retryOn: (ApiException) -> Boolean,
+        /** 覆盖登录态 Cookie 源（缺省仍取 session.accountCookies；仅 auth 分支生效）。 */
+        accountCookies: Map<String, String>? = null,
+        /** 覆盖登录态 x-tt-token（缺省仍取 session.accountToken；仅 auth 分支生效）。 */
+        accountToken: String? = null
     ): JSONObject {
         if (auth) {
             val s = session ?: throw IllegalStateException("登录态请求需要 HongguoSession")
@@ -767,7 +771,10 @@ class HongguoClient(
                 s.deviceId, s.installId, s.cdid, s.openUdid, s.cookies,
                 s.klinkEgdi, s.deviceToken, s.clientUdid
             )
-            return once(method, path, raw, identity, baseUrl, version, extraQuery, auth = true)
+            return once(
+                method, path, raw, identity, baseUrl, version, extraQuery, auth = true,
+                accountCookies = accountCookies, accountToken = accountToken
+            )
         }
         var lastError: Exception? = null
         for (attempt in 0 until attempts.coerceIn(1, 3)) {
@@ -801,7 +808,11 @@ class HongguoClient(
         method: String, path: String, raw: ByteArray?,
         identity: HongguoDeviceRegister.Identity,
         baseUrl: String, version: HongguoVersionRef,
-        extraQuery: Map<String, String>, auth: Boolean
+        extraQuery: Map<String, String>, auth: Boolean,
+        /** 覆盖登录态 Cookie 源（null=回落 session.accountCookies）。 */
+        accountCookies: Map<String, String>? = null,
+        /** 覆盖登录态 x-tt-token（null=回落 session.accountToken）。 */
+        accountToken: String? = null
     ): JSONObject {
         val q = java.util.LinkedHashMap<String, String>()
         q["iid"] = identity.installId
@@ -873,8 +884,11 @@ class HongguoClient(
             "x-reading-request" to "$ticket-${java.security.SecureRandom().nextLong() and 0xffffffffL}",
             "x-ss-stub" to (signed.headers["X-SS-STUB"] ?: "")
         ) else emptyList()
+        // 登录态 Cookie/token 源：调用方可显式覆盖（如刚扫码拿到、还没落盘的新票据），缺省仍读 session
+        val cookies: Map<String, String> = accountCookies ?: session?.accountCookies ?: emptyMap()
+        val token: String = accountToken ?: session?.accountToken ?: ""
         val cookieHeader = if (auth) HongguoCookieStoreParser.COOKIE_ORDER.mapNotNull { name ->
-            session?.accountCookies?.get(name)?.takeIf { it.isNotEmpty() }?.let { "$name=$it" }
+            cookies[name]?.takeIf { it.isNotEmpty() }?.let { "$name=$it" }
         }.joinToString("; ") else ""
 
         val req = Request.Builder()
@@ -885,8 +899,8 @@ class HongguoClient(
                 else get()
                 if (cookieHeader.isNotEmpty()) addHeader("Cookie", cookieHeader)
                 // 登录第二票据（b.java b1()：有才带）
-                if (auth && session?.accountToken?.isNotEmpty() == true) {
-                    addHeader("x-tt-token", session.accountToken)
+                if (auth && token.isNotEmpty()) {
+                    addHeader("x-tt-token", token)
                 }
             }
             .build()
@@ -913,7 +927,7 @@ class HongguoClient(
                 if (auth && (payload.optString("error_name") == "session_expired" ||
                         payload.optJSONObject("data")?.optString("error_name") == "session_expired")
                 ) throw SessionExpiredException()
-                throw ApiException(code)
+                throw ApiException(code, text)
             }
             return payload
         }
@@ -946,10 +960,20 @@ class HongguoClient(
         altBase, HongguoVersionProfiles.default, emptyMap(), auth = true, attempts = 1, retryOn = { false }
     )
 
-    /** 登录态 GET（云端历史/预约列表族）。 */
-    internal fun authGet(path: String, values: Map<String, String>): JSONObject = signedJson(
+    /**
+     * 登录态 GET（云端历史/预约列表族）。
+     * @param accountCookies 覆盖 Cookie 源（缺省 null=session.accountCookies；登录刚拿到新票据未落盘时传入）
+     * @param accountToken 覆盖 x-tt-token（缺省 null=session.accountToken）
+     */
+    internal fun authGet(
+        path: String,
+        values: Map<String, String>,
+        accountCookies: Map<String, String>? = null,
+        accountToken: String? = null
+    ): JSONObject = signedJson(
         "GET", path, null,
-        altBase, HongguoVersionProfiles.default, values, auth = true, attempts = 1, retryOn = { false }
+        altBase, HongguoVersionProfiles.default, values, auth = true, attempts = 1, retryOn = { false },
+        accountCookies = accountCookies, accountToken = accountToken
     )
 
     /** 搜索 tab（空响应/100103 游标失效自动轮换身份，其余 code 直接抛给调用方降级）。 */

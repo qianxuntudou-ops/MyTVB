@@ -182,6 +182,7 @@
                 android:layout_marginTop="@dimen/px20"/>
 
             <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/text_guest_hint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/hongguo_mine_empty_guest"

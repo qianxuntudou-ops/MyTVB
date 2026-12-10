@@ -50,6 +50,9 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
     private var loggedIn = false
     private var subscribeItems: List<HongguoSync.SubscribeItem> = emptyList()
 
+    /** 未登录引导的权益说明原文案（expired 时临时换成「登录已过期」，恢复用）。 */
+    private var guestHintOriginal: CharSequence? = null
+
     override fun onCreateView(
         inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?
     ): View {
@@ -83,6 +86,11 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
         binding.buttonClear.setOnKeyListener(leftToSidebar)
         setupLanes()
         refreshLoginState()
+        // 登录态变化（登录成功 / 登出 / 服务端判定过期）时即时刷新——本页是 ViewPager2 子页，
+        // 用户停在页上时不会走 onResume，只能靠事件
+        viewLifecycleOwner.lifecycleScope.launch {
+            repository.loginEvents.collect { if (_binding != null) refreshLoginState() }
+        }
         // ScrollView 根与 lane RV 自身不可聚焦：ScrollView 构造器 initScrollView 会
         // setFocusable(true)（XML 覆盖不了，必须代码设），DOWN 放行后它们以全页
         // 几何赢过一切子项——首次 DOWN 焦点"消失"（落在无高亮的容器上）的根因
@@ -121,7 +129,8 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
         // 修复此前「登录后要重启才见云数据」——已加载的 tab 不会自己刷新，落库后读本地即见
         HongguoLoginDialog.show(requireContext(), repository) {
             repository.syncAfterLogin()
-            refreshLoginState()
+            // 登录提交不随弹窗取消:关窗后才完成时,本页视图可能已销毁
+            if (_binding != null) refreshLoginState()
         }
     }
 
@@ -184,7 +193,9 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
     }
 
     private fun refreshLoginState() {
-        val profile = repository.account.storedProfile()
+        // 服务端已判定登录态过期：按未登录显示并提示重登（票据保留，重新登录即覆盖）
+        val expired = repository.account.isSessionExpired()
+        val profile = if (expired) null else repository.account.storedProfile()
         loggedIn = profile != null
         val stats = getString(
             R.string.hongguo_mine_stats,
@@ -200,14 +211,24 @@ class HongguoMinePage : Fragment(), HongguoPageFocus {
             binding.textStats.text = getString(R.string.hongguo_cloud_sync_on) + " · " + stats
             binding.dotSync.isVisible = true
             binding.groupAccountActions.isVisible = true
-            // 启动登录态校验+token 滚动（HGTV H0/g.c() scene=boot 同款；失败静默）
+            // 启动登录态校验+token 滚动（HGTV H0/g.c() scene=boot 同款）
             lifecycleScope.launch {
                 runCatching { withContext(Dispatchers.IO) { repository.sync.bootVerify() } }
+                    .onFailure {
+                        // 仅登录态过期才刷新（此时 Sync 已打标记）；其它失败保持静默，否则会自我循环
+                        if (it is HongguoSync.SyncException &&
+                            it.code == "SESSION_EXPIRED" && _binding != null
+                        ) refreshLoginState()
+                    }
             }
             applyAvatar(profile.avatar.takeIf { it.startsWith("http") })
             fetchSubscribe()
         } else {
             subscribeItems = emptyList()
+            // 过期提示复用引导页权益说明位（text_guest_hint）
+            if (guestHintOriginal == null) guestHintOriginal = binding.textGuestHint.text
+            binding.textGuestHint.text =
+                if (expired) getString(R.string.login_expired) else guestHintOriginal ?: binding.textGuestHint.text
         }
         refreshLanes()
     }

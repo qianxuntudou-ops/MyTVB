@@ -281,4 +281,23 @@
         android:visibility="gone"
         android:layout_width="@dimen/px113"
         android:layout_height="@dimen/px113"/>
+
+    <!-- 长按临时 2x 倍速角标：右下角，样式对齐 B 站 MyPlayerView.createSpeedBadge -->
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/text_hold_boost"
+        android:textSize="@dimen/px34"
+        android:textColor="@color/white"
+        android:gravity="center"
+        android:background="@drawable/bg_hongguo_speed_badge"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="16dp"
+        android:layout_marginBottom="16dp"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:visibility="gone"
+        android:importantForAccessibility="no" />
 </FrameLayout>

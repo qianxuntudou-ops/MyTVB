@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 红果长按临时 2x 倍速角标底：样式对齐 B 站 MyPlayerView.createSpeedBadge（圆角 6dp、70% 黑） -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#B3000000" />
+    <corners android:radius="6dp" />
+</shape>
