@@ -1,0 +1,1114 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MyTVB · 抖音入口 · 界面设计稿</title>
+<style>
+/* ================================================================
+   MyTVB · 抖音入口 · 界面设计稿(1920×1080 横屏电视 · 遥控器焦点 · 黑/白双主题)
+   ------------------------------------------------------------
+   · token 全部落在 :root(黑默认)/ html.light(白),主题切换只改变量。
+   · 焦点三型:.f 默认 = 雾底+左缘8px色条+1.02;.f.btn = 雾底+2px强调描边;
+     .f.round(圆钮)= 雾底+1.02;弹窗条目 .f.in-dlg 不缩放;
+     动效只跑 transform/opacity,100ms cubic-bezier(0.23,1,0.32,1)。
+   · 画布 1920×1080,fit() 按 stage-wrap 宽度缩放;数字键 1~7 切画面。
+   ================================================================ */
+:root {
+  /* 黑主题(默认)· 现 App 实测值 */
+  --bg:#303030; --card:#454545; --panel:#232323; --near-black:#050505;
+  --text:#eeeeee; --text-2:#cccccc;
+  --accent:#bb86fc;
+  --focus-fill:rgba(255,255,255,.10);      /* #1AFFFFFF */
+  --focus-bar:#bb86fc;
+  --divider:rgba(238,238,238,.10);
+  --avatar-bg:#454545;
+  /* 固定值(不随主题):视频页恒黑 / 弹窗壳恒深 */
+  --video-bg:#000000; --dlg-shell:#232323;
+  --dlg-text:#eeeeee; --dlg-text-2:#cccccc;
+  --on-video:#ffffff; --on-video-2:rgba(255,255,255,.72);
+  --scrim-60:rgba(0,0,0,.6);
+  --v-btn-bg:rgba(255,255,255,.10);
+  --clock-bg:rgba(255,255,255,.14); --clock-border:rgba(255,255,255,.26);
+  /* 形状 / 字号 / 布局 */
+  --r-card:15px; --r-pill:999px; --r-panel:28px; --r-cover:8px;
+  --fs-title:56px; --fs-card:40px; --fs-body:28px; --fs-sub:24px;
+  --safe:54px;
+  /* 动效 */
+  --dur-focus:100ms; --ease-focus:cubic-bezier(0.23,1,0.32,1); --dur-ui:150ms;
+}
+html.light {
+  /* 白主题 */
+  --bg:#F6F7F8; --card:#FFFFFF; --panel:#FFFFFF;
+  --text:#18191C; --text-2:#61666D;
+  --accent:#FB7299;
+  --focus-fill:rgba(0,0,0,.06);            /* #0F000000 */
+  --focus-bar:#FB7299;
+  --divider:#E3E5E7;
+  --avatar-bg:#E3E5E7;
+}
+
+/* ---- 基线 + 宿主隔离(防 iframe 样式渗透,反杀用 !important) ---- */
+*, *::before, *::after { box-sizing:border-box }
+html, body { margin:0; padding:0 }
+body { font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  background:var(--bg); color:var(--text) }
+#dy-app :focus { outline:none }
+#dy-app div, #dy-app span { line-height:1.35 !important; margin-block:0 }
+
+/* ---- chrome 工具条(画布外) ---- */
+.chrome { display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+  padding:10px 14px; background:var(--panel); border-bottom:1px solid var(--divider) }
+.chrome .title { font-size:15px; font-weight:600; margin-right:8px }
+.chrome button { border:1px solid var(--text-2); background:transparent; color:var(--text);
+  padding:6px 16px; border-radius:999px; cursor:pointer; font-size:14px; font-family:inherit;
+  transition:background var(--dur-ui) var(--ease-focus), border-color var(--dur-ui) var(--ease-focus) }
+.chrome button.on { background:var(--accent); color:#ffffff; border-color:transparent }
+.chrome .gap { flex:1 }
+.chrome .hint { font-size:12px; color:var(--text-2) }
+.stage-note { padding:8px 16px; font-size:14px; color:var(--text-2);
+  background:var(--bg); border-bottom:1px solid var(--divider) }
+
+/* ---- 画布 ---- */
+.stage-wrap { background:var(--bg); overflow:hidden }
+.stage { width:1920px; height:1080px; background:var(--bg); position:relative;
+  transform-origin:top left; display:none }
+.stage.on { display:block }
+.demo-note { position:absolute; right:22px; bottom:14px; font-size:22px;
+  color:var(--text-2); opacity:.7; z-index:9; pointer-events:none }
+
+/* ---- 焦点系统 ---- */
+.f { cursor:pointer; outline:none; position:relative; border-radius:var(--r-card);
+  transition:transform var(--dur-focus) var(--ease-focus) }
+.f::before { content:""; position:absolute; left:0; top:0; bottom:0; width:8px;
+  border-radius:var(--r-card) 0 0 var(--r-card); background:var(--focus-bar);
+  opacity:0; pointer-events:none; z-index:2;
+  transition:opacity var(--dur-focus) var(--ease-focus) }
+.f:focus-visible, .f.focused { transform:scale(1.02); background:var(--focus-fill); z-index:5 }
+.f:focus-visible::before, .f.focused::before { opacity:1 }
+/* 按钮型:雾底 + 2px 强调描边,不缩放、无左条 */
+.f.btn { border-radius:var(--r-card) }
+.f.btn::before { display:none }
+.f.btn:focus-visible, .f.btn.focused { transform:none; background:var(--focus-fill);
+  box-shadow:0 0 0 2px var(--accent) }
+/* 圆钮型:雾底 + 1.02,无描边、无左条 */
+.f.round { border-radius:var(--r-pill) }
+.f.round::before { display:none }
+.f.round:focus-visible, .f.round.focused { transform:scale(1.02);
+  background:var(--focus-fill); box-shadow:none }
+/* 弹窗条目:雾底 + 左条,不缩放 */
+.f.in-dlg:focus-visible, .f.in-dlg.focused { transform:none }
+/* 全屏视频区静默焦点位 */
+.f.plain { border-radius:0 }
+.f.plain::before { display:none }
+.f.plain:focus-visible, .f.plain.focused { transform:none;
+  background:rgba(255,255,255,.07); box-shadow:none }
+.f.focused.pressed { transform:scale(0.97); transition-duration:130ms }
+
+/* ============ 侧栏(宽100 满高 圆钮70 间距12) ============ */
+.page { display:flex; height:100% }
+.rail { width:100px; height:100%; flex:none; display:flex; flex-direction:column;
+  align-items:center; gap:12px; background:var(--panel); border-right:1px solid var(--divider) }
+.rail-btn { width:70px; height:70px; flex:none; border-radius:var(--r-pill);
+  display:flex; align-items:center; justify-content:center; color:var(--text-2);
+  transition:color var(--dur-ui) var(--ease-focus) }
+.rail-btn svg { width:34px; height:34px }
+.rail-btn.active { color:var(--accent) }
+.rail-search { margin-top:32px }
+.rail-flex { flex:1 }
+.rail-end { margin-bottom:32px }
+.rail-avatar { width:70px; height:70px; flex:none; border-radius:var(--r-pill);
+  display:flex; align-items:center; justify-content:center; overflow:hidden;
+  background:var(--avatar-bg); color:var(--text-2) }
+.rail-avatar .user-ic { width:36px; height:36px }
+.rail-avatar .init { font-size:30px; font-weight:600; color:#ffffff }
+html:not(.logged-in) .rail-avatar .init { display:none }
+html.logged-in .rail-avatar .user-ic { display:none }
+html.logged-in .rail-avatar { background:#7E57C2 }
+
+/* ---- 页面通用:标题行 / 右上登录区 ---- */
+.main { flex:1; min-width:0; display:flex; flex-direction:column; padding:var(--safe) var(--safe) 0 24px }
+.topbar { display:flex; align-items:center; height:96px; flex:none }
+.page-title { font-size:var(--fs-title); font-weight:700 }
+.spring { flex:1 }
+.login-btn { height:60px; padding:0 30px; border-radius:var(--r-pill); display:flex;
+  align-items:center; gap:12px; font-size:var(--fs-body); color:var(--accent);
+  border:2px solid var(--accent); background:transparent; width:max-content }
+.login-btn svg { width:30px; height:30px }
+.me-zone { display:flex; align-items:center; gap:16px }
+.me-avatar { width:64px; height:64px; border-radius:var(--r-pill); background:#7E57C2;
+  color:#ffffff; font-size:28px; font-weight:600; display:flex; align-items:center; justify-content:center }
+.me-name { font-size:var(--fs-body) }
+html:not(.logged-in) .me-zone { display:none }
+html.logged-in .login-btn { display:none }
+
+/* ============ 画面1 · 频道页 ============ */
+.cards { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; gap:60px }
+.chan-card { width:480px; height:640px; flex:none; border-radius:var(--r-card);
+  background:var(--card); overflow:hidden; display:flex; flex-direction:column }
+.cov480 { height:480px; flex:none; position:relative; overflow:hidden }
+.cov480 svg { position:absolute; inset:0; width:100%; height:100% }
+.cc-info { flex:1; padding:24px 32px; display:flex; flex-direction:column; gap:10px }
+.cc-t { font-size:var(--fs-card); font-weight:700 }
+.cc-s { font-size:var(--fs-sub); color:var(--text-2) }
+.chan-card.locked { opacity:.6 }
+html.logged-in .chan-card.locked { opacity:1 }
+.lock { display:none; position:absolute; inset:0; z-index:2;
+  align-items:center; justify-content:center; color:#ffffff }
+html:not(.logged-in) .locked .lock { display:flex }
+html.logged-in .locked .lock { display:none }
+.lock svg { width:96px; height:96px; filter:drop-shadow(0 4px 16px rgba(0,0,0,.5)) }
+.sub-in { display:none }
+html.logged-in .sub-out { display:none }
+html.logged-in .sub-in { display:inline }
+
+/* ============ 画面2/3/4 · 推荐流 ============ */
+.v-stage { position:absolute; inset:0; background:var(--video-bg); overflow:hidden }
+.v-video { position:absolute; left:656px; top:0; width:608px; height:1080px; overflow:hidden }
+.v-video svg { width:100%; height:100%; display:block }
+#screen-cm .v-video { left:336px }   /* 画面4:视频居中于左侧 1280 区 */
+.v-left { position:absolute; left:80px; bottom:120px; width:540px; z-index:2; color:var(--on-video) }
+.v-author { font-size:32px; font-weight:700 }
+.v-text { font-size:var(--fs-body); margin-top:14px;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
+.v-tag { font-size:var(--fs-body); margin-top:10px; color:var(--accent) }
+.v-right { position:absolute; left:1292px; bottom:120px; z-index:2;
+  display:flex; flex-direction:column; align-items:center; gap:44px }
+.v-ava { width:96px; height:96px; border-radius:var(--r-pill); flex:none;
+  display:flex; align-items:center; justify-content:center;
+  font-size:40px; font-weight:600; color:#ffffff; border:2px solid rgba(255,255,255,.5) }
+.v-act { width:96px; height:96px; border-radius:var(--r-pill); flex:none;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:6px;
+  color:var(--on-video) }
+.v-act svg { width:44px; height:44px }
+.v-act .num { font-size:var(--fs-body) }
+/* 画面3 · 顶栏 + 控制条 */
+.v-top { position:absolute; top:0; left:0; right:0; height:150px; z-index:3;
+  display:flex; align-items:center; gap:22px; padding:24px 30px 0;
+  background:linear-gradient(180deg, rgba(0,0,0,.62), rgba(0,0,0,0)); color:var(--on-video) }
+.v-back { width:80px; height:80px; flex:none; display:flex; align-items:center; justify-content:center }
+.v-back svg { width:44px; height:44px }
+.v-chan { font-size:var(--fs-body) }
+.v-clock { margin-left:auto; padding:10px 26px; border-radius:var(--r-pill);
+  font-size:var(--fs-body); background:var(--clock-bg); border:2px solid var(--clock-border) }
+.v-bottom { position:absolute; left:30px; right:30px; bottom:0; z-index:3; padding:50px 0 36px;
+  background:linear-gradient(0deg, rgba(0,0,0,.62), rgba(0,0,0,0)) }
+.v-progress { height:6px; border-radius:999px; background:rgba(255,255,255,.28); position:relative }
+.v-progress .played { position:absolute; left:0; top:0; bottom:0; width:38%;
+  border-radius:999px; background:var(--accent) }
+.v-btnrow { display:flex; justify-content:center; gap:10px; margin-top:34px }
+.v-btn { width:113px; height:113px; border-radius:var(--r-card); flex:none;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px;
+  color:var(--on-video); background:var(--v-btn-bg) }
+.v-btn svg { width:44px; height:44px }
+.v-btn .lb { font-size:22px }
+.v-time { margin-top:26px; text-align:center; font-size:35px; color:var(--on-video) }
+/* 画面4 · 评论面板 */
+.cm-panel { position:absolute; top:0; right:0; bottom:0; width:640px; z-index:4;
+  background:var(--panel); border-left:1px solid var(--divider);
+  display:flex; flex-direction:column }
+.cm-head { flex:none; padding:34px 40px 22px; font-size:32px; font-weight:700 }
+.cm-list { flex:1; min-height:0; overflow:hidden; padding:0 20px }
+.cm-item { display:flex; gap:16px; padding:18px 20px }
+.cm-item .c-ava { width:60px; height:60px; flex:none; border-radius:var(--r-pill);
+  display:flex; align-items:center; justify-content:center; font-size:24px; font-weight:600; color:#ffffff }
+.cm-item .c-body { flex:1; min-width:0 }
+.c-name { font-size:var(--fs-sub); color:var(--text-2) }
+.c-text { font-size:var(--fs-body); margin-top:6px;
+  display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
+.c-foot { display:flex; align-items:center; margin-top:10px; font-size:var(--fs-sub); color:var(--text-2) }
+.c-foot .c-like { margin-left:auto; display:flex; align-items:center; gap:6px }
+.c-like svg { width:22px; height:22px }
+
+/* ============ 画面5 · 扫码登录 ============ */
+.backdrop-slot { position:absolute; inset:0; overflow:hidden }
+.backdrop-clone { position:absolute; left:0; top:0; width:1920px; height:1080px;
+  background:var(--bg); pointer-events:none }
+.login-mask { position:absolute; inset:0; z-index:1; background:var(--scrim-60) }
+.login-dlg-wrap { position:absolute; inset:0; z-index:2;
+  display:flex; align-items:center; justify-content:center }
+.login-dlg { width:860px; height:560px; flex:none; background:var(--dlg-shell);
+  border-radius:var(--r-panel); position:relative; padding:40px 56px 56px; color:var(--dlg-text) }
+.login-dlg:focus { outline:none }
+.login-title { font-size:36px; font-weight:700; color:var(--dlg-text) }
+.login-close { position:absolute; top:26px; right:26px; width:56px; height:56px;
+  border-radius:var(--r-pill); display:flex; align-items:center; justify-content:center;
+  color:var(--dlg-text-2); border:2px solid rgba(255,255,255,.2) }
+.login-close svg { width:28px; height:28px }
+.login-body { display:flex; gap:56px; margin-top:40px; align-items:flex-start }
+.qr-card { width:300px; height:300px; flex:none; background:#ffffff; border-radius:var(--r-cover);
+  position:relative; display:flex; align-items:center; justify-content:center;
+  transition:opacity var(--dur-ui) var(--ease-focus) }
+.qr-card svg { width:260px; height:260px }
+.qr-card.expired { opacity:.5 }
+.qr-exp-t { display:none; position:absolute; inset:0; align-items:center; justify-content:center;
+  font-size:30px; font-weight:700; color:#18191C }
+.qr-card.expired .qr-exp-t { display:flex }
+.login-info { display:flex; flex-direction:column; gap:18px; padding-top:8px }
+.li-title { font-size:30px; font-weight:700; color:var(--dlg-text) }
+.li-status { font-size:var(--fs-sub); color:var(--dlg-text) }
+.li-ttl { font-size:var(--fs-sub); color:var(--dlg-text-2) }
+.refresh-btn { margin-top:10px; height:56px; padding:0 30px; border-radius:var(--r-pill);
+  display:flex; align-items:center; gap:10px; font-size:var(--fs-sub); width:max-content;
+  color:var(--accent); border:2px solid var(--accent); background:transparent }
+.refresh-btn svg { width:26px; height:26px }
+.login-foot { position:absolute; left:0; right:0; bottom:22px; text-align:center;
+  font-size:22px; color:var(--dlg-text-2) }
+
+/* ============ 画面6 · 历史 ============ */
+.history-main { flex:1; min-width:0; display:flex; flex-direction:column;
+  padding:var(--safe) var(--safe) 0 24px }
+.grid-h { margin-top:12px; display:grid; grid-template-columns:repeat(7,210px);
+  gap:32px; justify-content:center }
+.h-card { width:210px }
+.h-cov { position:relative; width:210px; height:373px; border-radius:var(--r-cover); overflow:hidden }
+.h-cov svg { position:absolute; inset:0; width:100%; height:100% }
+.h-dur { position:absolute; right:10px; bottom:8px; font-size:var(--fs-sub); color:#ffffff }
+.h-author { margin-top:8px; font-size:var(--fs-sub); color:var(--text);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+
+/* ============ 画面7 · 设置 ============ */
+.settings-main { flex:1; min-width:0; padding:var(--safe) var(--safe) 0 24px; overflow:hidden }
+.s-group-name { font-size:var(--fs-sub); color:var(--text-2); margin:26px 0 12px }
+.s-group-name:first-of-type { margin-top:8px }
+.s-group { background:var(--card); border-radius:var(--r-card); overflow:hidden }
+.s-row { display:flex; align-items:center; gap:18px; height:96px; padding:0 30px;
+  border-bottom:1px solid var(--divider) }
+.s-row:last-child { border-bottom:none }
+.s-row .ic { width:36px; height:36px; flex:none; color:var(--text-2) }
+.s-row .rt { font-size:var(--fs-body); font-weight:500 }
+.s-row .right { margin-left:auto; display:flex; align-items:center; gap:14px }
+.val-chip { font-size:var(--fs-sub); color:var(--accent);
+  background:color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius:var(--r-pill); padding:6px 20px }
+.s-arrow { width:24px; height:24px; color:var(--text-2) }
+.sw { width:64px; height:40px; border-radius:var(--r-pill); background:var(--divider);
+  position:relative; flex:none; transition:background-color var(--dur-ui) var(--ease-focus) }
+.sw::after { content:""; position:absolute; top:8px; left:8px; width:24px; height:24px;
+  border-radius:var(--r-pill); background:var(--text-2);
+  transition:left var(--dur-ui) var(--ease-focus), background-color var(--dur-ui) var(--ease-focus) }
+.sw.on { background:var(--accent) }
+.sw.on::after { left:32px; background:#ffffff }
+
+/* ---- 动效纪律:偏好减少动效时去掉位移/缩放,保留颜色即时呈现 ---- */
+@media (prefers-reduced-motion: reduce) {
+  .f, .f::before, .f.pressed, .sw, .sw::after { transition-duration:0ms !important }
+  .f:focus-visible, .f.focused, .f.focused.pressed { transform:none }
+}
+</style>
+</head>
+<body>
+
+<div id="dy-app">
+  <div class="chrome">
+    <span class="title">MyTVB · 抖音入口 · 界面设计稿</span>
+    <button data-page="channel" class="on">1 频道页</button>
+    <button data-page="feed">2 推荐流</button>
+    <button data-page="ctl">3 控制条</button>
+    <button data-page="cm">4 评论面板</button>
+    <button data-page="login">5 扫码登录</button>
+    <button data-page="history">6 历史</button>
+    <button data-page="settings">7 设置</button>
+    <span class="gap"></span>
+    <button id="theme-toggle">切换白色主题</button>
+    <span class="hint">数字键 1~7 切画面 · ↑↓←→ 焦点 · Enter 确认 · Esc 返回</span>
+  </div>
+
+  <div class="stage-note" id="stage-note"></div>
+
+  <div class="stage-wrap">
+
+    <!-- ============ 画面1 · 频道页 ============ -->
+    <section class="stage on" id="screen-channel" data-init-focus="#chan-card-rec">
+      <div class="page">
+        <aside class="rail" id="rail-channel"></aside>
+        <div class="main">
+          <div class="topbar">
+            <div class="page-title">抖音</div>
+            <div class="spring"></div>
+            <div class="login-btn f btn" tabindex="0" data-ok="login" data-nav-down="#chan-card-rec" id="top-login">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M4 12h16"/></svg>
+              <span>扫码登录</span>
+            </div>
+            <div class="me-zone">
+              <div class="me-avatar f round" tabindex="0" data-nav-down="#chan-card-rec">柚</div>
+              <div class="me-name">柚子酱</div>
+            </div>
+          </div>
+          <div class="cards">
+            <!-- 推荐 -->
+            <div class="chan-card f" tabindex="0" id="chan-card-rec" data-ok="feed-rec"
+              data-nav-left='.rail-btn[data-name="抖音"]' data-nav-up="#top-login">
+              <div class="cov480">
+                <svg viewBox="0 0 480 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="cr-base" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#26262e"/><stop offset="1" stop-color="#0f0f14"/></linearGradient>
+                    <linearGradient id="cr-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9d6c"/><stop offset="1" stop-color="#bb4467"/></linearGradient>
+                    <linearGradient id="cr-b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6c8cff"/><stop offset="1" stop-color="#313d80"/></linearGradient>
+                    <linearGradient id="cr-c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#43d3b0"/><stop offset="1" stop-color="#1f5a55"/></linearGradient>
+                  </defs>
+                  <rect width="480" height="480" fill="url(#cr-base)"/>
+                  <g transform="rotate(-8 130 250)">
+                    <rect x="40" y="90" width="180" height="320" rx="8" fill="url(#cr-a)"/>
+                    <circle cx="96" cy="150" r="26" fill="#ffffff" opacity=".85"/>
+                    <path d="M40 330 q40 -20 90 0 t90 0 V410 H40 Z" fill="#000000" opacity=".25"/>
+                  </g>
+                  <rect x="150" y="80" width="180" height="320" rx="8" fill="url(#cr-b)"/>
+                  <rect x="172" y="170" width="40" height="120" fill="#1f2752"/><rect x="222" y="140" width="50" height="150" fill="#283066"/><rect x="284" y="190" width="30" height="100" fill="#1f2752"/>
+                  <g fill="#ffe9a8"><rect x="230" y="156" width="8" height="10"/><rect x="250" y="156" width="8" height="10"/><rect x="230" y="184" width="8" height="10"/></g>
+                  <path d="M150 340 q40 -18 90 0 t90 0 V400 H150 Z" fill="#000000" opacity=".28"/>
+                  <g transform="rotate(6 390 250)">
+                    <rect x="300" y="70" width="160" height="284" rx="8" fill="url(#cr-c)"/>
+                    <circle cx="330" cy="150" r="20" fill="#ffffff" opacity=".8"/>
+                    <path d="M300 280 l50 -60 40 44 30 -30 40 50 V354 H300 Z" fill="#12403a"/>
+                  </g>
+                  <path d="M0 0 h480 v14 q-120 10 -240 0 t-240 0 Z" fill="#000000" opacity=".3"/>
+                </svg>
+              </div>
+              <div class="cc-info">
+                <div class="cc-t">推荐</div>
+                <div class="cc-s">上下键切换 · 无需登录</div>
+              </div>
+            </div>
+            <!-- 关注 -->
+            <div class="chan-card f locked" tabindex="0" id="chan-card-follow" data-ok="feed-follow" data-nav-up="#top-login">
+              <div class="cov480">
+                <svg viewBox="0 0 480 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="cf-base" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#26262e"/><stop offset="1" stop-color="#0f0f14"/></linearGradient>
+                  </defs>
+                  <rect width="480" height="480" fill="url(#cf-base)"/>
+                  <g stroke="#ffffff" stroke-width="2" opacity=".14">
+                    <path d="M140 150 L300 130"/><path d="M300 130 L240 260"/><path d="M240 260 L110 330"/><path d="M240 260 L360 320"/><path d="M110 330 L240 410"/><path d="M360 320 L240 410"/>
+                  </g>
+                  <circle cx="140" cy="150" r="56" fill="#7E57C2" stroke="#ffffff" stroke-width="3"/>
+                  <text x="140" y="150" dy=".35em" text-anchor="middle" font-size="44" font-weight="600" fill="#ffffff">山</text>
+                  <circle cx="300" cy="130" r="56" fill="#26A69A" stroke="#ffffff" stroke-width="3"/>
+                  <text x="300" y="130" dy=".35em" text-anchor="middle" font-size="44" font-weight="600" fill="#ffffff">城</text>
+                  <circle cx="240" cy="260" r="66" fill="#EF6292" stroke="#ffffff" stroke-width="3"/>
+                  <text x="240" y="260" dy=".35em" text-anchor="middle" font-size="50" font-weight="600" fill="#ffffff">爪</text>
+                  <circle cx="110" cy="330" r="56" fill="#FFA726" stroke="#ffffff" stroke-width="3"/>
+                  <text x="110" y="330" dy=".35em" text-anchor="middle" font-size="44" font-weight="600" fill="#ffffff">屋</text>
+                  <circle cx="360" cy="320" r="56" fill="#5C6BC0" stroke="#ffffff" stroke-width="3"/>
+                  <text x="360" y="320" dy=".35em" text-anchor="middle" font-size="44" font-weight="600" fill="#ffffff">晚</text>
+                  <circle cx="240" cy="410" r="50" fill="#3a3a44" stroke="#ffffff" stroke-width="3"/>
+                  <text x="240" y="410" dy=".35em" text-anchor="middle" font-size="40" font-weight="600" fill="#ffffff">月</text>
+                </svg>
+                <div class="lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg></div>
+              </div>
+              <div class="cc-info">
+                <div class="cc-t">关注</div>
+                <div class="cc-s"><span class="sub-out">登录后查看</span><span class="sub-in">你关注作者的新作品</span></div>
+              </div>
+            </div>
+            <!-- 历史 -->
+            <div class="chan-card f locked" tabindex="0" id="chan-card-history" data-ok="go-history"
+              data-nav-right="#chan-card-rec" data-nav-up="#top-login">
+              <div class="cov480">
+                <svg viewBox="0 0 480 480" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="ch-base" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#26262e"/><stop offset="1" stop-color="#0f0f14"/></linearGradient>
+                    <linearGradient id="ch-p" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232a5c"/><stop offset="1" stop-color="#0e1030"/></linearGradient>
+                    <linearGradient id="ch-q" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a3d2e"/><stop offset="1" stop-color="#3d1712"/></linearGradient>
+                  </defs>
+                  <rect width="480" height="480" fill="url(#ch-base)"/>
+                  <g transform="rotate(-5 150 240)">
+                    <rect x="55" y="60" width="190" height="338" rx="8" fill="url(#ch-p)"/>
+                    <rect x="85" y="150" width="36" height="120" fill="#1f2752"/><rect x="130" y="120" width="44" height="150" fill="#283066"/><rect x="186" y="170" width="30" height="100" fill="#1f2752"/>
+                    <g fill="#ffe9a8"><rect x="138" y="136" width="7" height="9"/><rect x="154" y="136" width="7" height="9"/><rect x="138" y="160" width="7" height="9"/></g>
+                    <text x="228" y="384" text-anchor="end" font-size="20" fill="#ffffff" opacity=".92">05:12</text>
+                  </g>
+                  <g transform="rotate(5 330 240)">
+                    <rect x="240" y="60" width="190" height="338" rx="8" fill="url(#ch-q)"/>
+                    <circle cx="335" cy="230" r="64" fill="#1c0d0a"/><circle cx="335" cy="230" r="52" fill="#2b1410"/>
+                    <ellipse cx="335" cy="218" rx="38" ry="15" fill="#b3552f"/>
+                    <circle cx="335" cy="212" r="10" fill="#f2c14e"/>
+                    <g stroke="#ffffff" stroke-width="5" fill="none" opacity=".5" stroke-linecap="round"><path d="M310 140 q-8 -18 3 -32"/><path d="M356 136 q-8 -18 3 -32"/></g>
+                    <text x="412" y="384" text-anchor="end" font-size="20" fill="#ffffff" opacity=".92">12:36</text>
+                  </g>
+                </svg>
+                <div class="lock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg></div>
+              </div>
+              <div class="cc-info">
+                <div class="cc-t">历史</div>
+                <div class="cc-s"><span class="sub-out">登录后查看</span><span class="sub-in">接着上次看</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 画面2 · 推荐流 · 全屏 ============ -->
+    <section class="stage" id="screen-feed" data-init-focus=".v-video">
+      <div class="v-stage">
+        <div class="v-video feed-video f plain" tabindex="0" data-ok="to-ctl" data-nav-right=".v-cmt"></div>
+        <div class="v-left">
+          <div class="v-author feed-author"></div>
+          <div class="v-text feed-text"></div>
+          <div class="v-tag feed-tag"></div>
+        </div>
+        <div class="v-right">
+          <div class="v-ava feed-avatar"></div>
+          <div class="v-act">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21C6.4 16.6 2.5 13 2.5 8.9 2.5 5.6 5 3.2 8 3.2c1.6 0 3 .7 4 2 1-1.3 2.4-2 4-2 3 0 5.5 2.4 5.5 5.7 0 4.1-3.9 7.7-9.5 12.1z"/></svg>
+            <span class="num feed-likes"></span>
+          </div>
+          <div class="v-act f round v-cmt" tabindex="0" data-ok="comments" data-nav-left=".v-video">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3C6.9 3 2.8 6.6 2.8 11c0 2.5 1.3 4.7 3.4 6.2L5.4 21l4-2.2c.8.2 1.7.3 2.6.3 5.1 0 9.2-3.6 9.2-8.1S17.1 3 12 3z"/></svg>
+            <span class="num feed-cmts"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 画面3 · 推荐流 · 控制条 ============ -->
+    <section class="stage" id="screen-ctl" data-init-focus="#ctl-play">
+      <div class="v-stage">
+        <div class="v-video feed-video"></div>
+        <div class="v-left">
+          <div class="v-author feed-author"></div>
+          <div class="v-text feed-text"></div>
+          <div class="v-tag feed-tag"></div>
+        </div>
+        <div class="v-right">
+          <div class="v-ava feed-avatar"></div>
+          <div class="v-act">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21C6.4 16.6 2.5 13 2.5 8.9 2.5 5.6 5 3.2 8 3.2c1.6 0 3 .7 4 2 1-1.3 2.4-2 4-2 3 0 5.5 2.4 5.5 5.7 0 4.1-3.9 7.7-9.5 12.1z"/></svg>
+            <span class="num feed-likes"></span>
+          </div>
+          <div class="v-act f round v-cmt" tabindex="0" data-ok="comments">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3C6.9 3 2.8 6.6 2.8 11c0 2.5 1.3 4.7 3.4 6.2L5.4 21l4-2.2c.8.2 1.7.3 2.6.3 5.1 0 9.2-3.6 9.2-8.1S17.1 3 12 3z"/></svg>
+            <span class="num feed-cmts"></span>
+          </div>
+        </div>
+        <div class="v-top">
+          <div class="v-back f btn" tabindex="0" data-ok="esc">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg>
+          </div>
+          <div class="v-chan ctl-chan-name">推荐</div>
+          <div class="v-clock">20:47</div>
+        </div>
+        <div class="v-bottom">
+          <div class="v-progress"><div class="played"></div></div>
+          <div class="v-btnrow">
+            <div class="v-btn f btn" tabindex="0" id="ctl-play" data-ok="play-toggle"
+              data-nav-left="" data-nav-right="#ctl-quality">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 4h4v16H7zM13 4h4v16h-4z"/></svg>
+              <span class="lb">暂停</span>
+            </div>
+            <div class="v-btn f btn" tabindex="0" id="ctl-quality" data-ok="quality"
+              data-nav-left="#ctl-play" data-nav-right="#ctl-speed">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg>
+              <span class="lb">1080P</span>
+            </div>
+            <div class="v-btn f btn" tabindex="0" id="ctl-speed" data-ok="speed"
+              data-nav-left="#ctl-quality" data-nav-right="#ctl-cm">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 8l14 8M19 8 5 16"/></svg>
+              <span class="lb">1.0x</span>
+            </div>
+            <div class="v-btn f btn" tabindex="0" id="ctl-cm" data-ok="comments"
+              data-nav-left="#ctl-speed" data-nav-right="#ctl-chan">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 3C6.9 3 2.8 6.6 2.8 11c0 2.5 1.3 4.7 3.4 6.2L5.4 21l4-2.2c.8.2 1.7.3 2.6.3 5.1 0 9.2-3.6 9.2-8.1S17.1 3 12 3z"/></svg>
+              <span class="lb">评论</span>
+            </div>
+            <div class="v-btn f btn" tabindex="0" id="ctl-chan" data-ok="to-channel"
+              data-nav-left="#ctl-cm" data-nav-right="">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+              <span class="lb">频道</span>
+            </div>
+          </div>
+          <div class="v-time">12:36 / 32:40</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 画面4 · 评论面板 ============ -->
+    <section class="stage" id="screen-cm" data-init-focus=".cm-item">
+      <div class="v-stage">
+        <div class="v-video feed-video"></div>
+        <div class="cm-panel">
+          <div class="cm-head">评论 128</div>
+          <div class="cm-list" id="cm-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 画面5 · 扫码登录 ============ -->
+    <section class="stage" id="screen-login" data-init-focus="#login-dlg">
+      <div class="backdrop-slot" data-backdrop="channel"></div>
+      <div class="login-mask"></div>
+      <div class="login-dlg-wrap">
+        <div class="login-dlg" id="login-dlg" tabindex="-1">
+          <div class="login-title">登录抖音账号</div>
+          <div class="login-close f btn" tabindex="0" data-ok="qr-close">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </div>
+          <div class="login-body">
+            <div class="qr-card" id="qr-card">
+              <svg id="qr-svg" viewBox="0 0 250 250" aria-hidden="true"></svg>
+              <div class="qr-exp-t">已过期</div>
+            </div>
+            <div class="login-info">
+              <div class="li-title">扫码登录</div>
+              <div class="li-status" id="qr-status">打开抖音 App,扫一扫二维码</div>
+              <div class="li-ttl">有效期 180 秒</div>
+              <div class="refresh-btn f btn" tabindex="0" data-ok="qr-refresh">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>
+                <span>刷新二维码</span>
+              </div>
+            </div>
+          </div>
+          <div class="login-foot">仅在本机保存登录信息</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 画面6 · 历史 ============ -->
+    <section class="stage" id="screen-history" data-init-focus=".h-card">
+      <div class="page">
+        <aside class="rail" id="rail-history"></aside>
+        <div class="history-main">
+          <div class="topbar">
+            <div class="page-title">历史</div>
+            <div class="spring"></div>
+            <div class="me-zone">
+              <div class="me-avatar f round" tabindex="0">柚</div>
+              <div class="me-name">柚子酱</div>
+            </div>
+          </div>
+          <div class="grid-h" id="grid-h"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 画面7 · 设置 · 抖音入口 ============ -->
+    <section class="stage" id="screen-settings" data-init-focus=".s-row">
+      <div class="page">
+        <aside class="rail" id="rail-settings"></aside>
+        <div class="settings-main">
+          <div class="topbar"><div class="page-title">设置</div></div>
+          <div class="s-group-name">红果短剧</div>
+          <div class="s-group">
+            <div class="s-row f" tabindex="0" data-ok="sw">
+              <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="14.5" r="6.5"/><path d="M12 8c0-2.8 1.8-4.6 4.5-4.6"/><path d="M12 8c0-2.2-1.6-3.6-3.8-3.8"/></svg>
+              <div class="rt">红果短剧入口</div>
+              <div class="right"><div class="sw"></div></div>
+            </div>
+            <div class="s-row f" tabindex="0" data-ok="none">
+              <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
+              <div class="rt">推荐受众</div>
+              <div class="right"><span class="val-chip">不限</span><svg class="s-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></div>
+            </div>
+            <div class="s-row f" tabindex="0" data-ok="none">
+              <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+              <div class="rt">搜索源</div>
+              <div class="right"><span class="val-chip">App</span><svg class="s-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></div>
+            </div>
+            <div class="s-row f" tabindex="0" data-ok="none">
+              <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/></svg>
+              <div class="rt">默认画质</div>
+              <div class="right"><span class="val-chip">1080P</span><svg class="s-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m9 5 7 7-7 7"/></svg></div>
+            </div>
+          </div>
+          <div class="s-group-name">抖音</div>
+          <div class="s-group">
+            <div class="s-row f" tabindex="0" data-ok="sw">
+              <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17V6l10-2v11"/><circle cx="6.8" cy="17.2" r="2.6"/><circle cx="16.8" cy="15.2" r="2.6"/></svg>
+              <div class="rt">抖音入口</div>
+              <div class="right"><div class="sw"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<script>
+(function () {
+  var doc = document;
+  function $ (s, r) { return (r || doc).querySelector(s); }
+  function $$ (s, r) { return Array.prototype.slice.call((r || doc).querySelectorAll(s)); }
+
+  /* ================= 演示数据 ================= */
+  var AVA_COLORS = ['#5C6BC0', '#26A69A', '#EF6292', '#7E57C2', '#FFA726'];
+  var FEEDS = [
+    { author: '山野食记',     text: '冬天第一顿铁锅炖,热气腾腾的才叫生活', tag: '铁锅炖', likes: '32.1万', cmts: '8642', art: 0 },
+    { author: '城市漫游指南', text: '凌晨四点的批发市场,藏着这座城市最真实的烟火气,一起来逛逛', tag: '城市漫游', likes: '12.8万', cmts: '3204', art: 1 },
+    { author: '爪爪星球',     text: '猫主子第一次见到雪,从炸毛到躺平只要十秒钟', tag: '萌宠日常', likes: '56.4万', cmts: '1.2万', art: 2 },
+    { author: '老屋改造记',   text: '花三万块把三十年的老厨房,改成了全家最爱待的地方', tag: '老屋改造', likes: '8.9万', cmts: '2157', art: 3 },
+    { author: '晚霞观测站',   text: '今天的风是橙色的,晚霞提前十分钟抵达山顶', tag: '晚霞', likes: '21.7万', cmts: '6890', art: 4 }
+  ];
+  var CMTS = [
+    { n: '柚子酱',     t: '2 分钟前', ip: '广东', c: '这个运镜也太丝滑了吧,收藏了慢慢学', l: '328' },
+    { n: '山顶看日出', t: '15 分钟前', ip: '浙江', c: '求 background music,评论区蹲一个歌名', l: '1,204' },
+    { n: '阿茶',       t: '1 小时前', ip: '四川', c: '看到最后那一帧的晚霞,突然就想回家乡了。明年开春一定再去一趟,把没走完的那段山路补上', l: '8,642' },
+    { n: '像素猫',     t: '3 小时前', ip: '北京', c: '建议出个教程,从器材到后期讲清楚的那种', l: '567' },
+    { n: '晚风集邮者', t: '昨天',     ip: '江苏', c: '同款路线走过,风大记得带帽子,经验之谈', l: '89' },
+    { n: '月亮邮局',   t: '昨天',     ip: '福建', c: '已三连,期待更新,每周都来报到', l: '2,310' }
+  ];
+  var HIST = [
+    { a: '山野食记',     d: '03:24' }, { a: '城市漫游指南', d: '12:36' },
+    { a: '爪爪星球',     d: '00:58' }, { a: '老屋改造记',   d: '08:41' },
+    { a: '晚霞观测站',   d: '01:12' }, { a: '晨跑日记',     d: '05:47' },
+    { a: '深夜食堂',     d: '09:03' }, { a: '手工周记',     d: '15:29' },
+    { a: '山野食记',     d: '02:15' }, { a: '城市漫游指南', d: '21:08' },
+    { a: '爪爪星球',     d: '04:36' }, { a: '晚霞观测站',   d: '00:41' },
+    { a: '老屋改造记',   d: '11:20' }, { a: '晨跑日记',     d: '06:52' }
+  ];
+  var NOTES = {
+    channel: '频道页 · ←→ 三卡(历史→推荐循环,推荐←到侧栏)· ↑ 登录/头像 · OK 进入 · 未登录按关注或历史 → 扫码登录',
+    feed:    '推荐流 · ↑↓ 切换视频 · OK 控制条 · 评论 OK 评论面板 · Esc 返回频道页',
+    ctl:     '控制条 · ←→ 五钮 · Esc 收起回推荐流 · 频道 OK 返回频道页 · 评论 OK 评论面板',
+    cm:      '评论面板 · ↑↓ 移动 · Esc 收起并回到收起前状态',
+    login:   '扫码登录 · 弹窗内 OK 推进:等待 → 已扫码 → 登录成功 · R 切 已过期/需验证 · 刷新 OK 重置 · Esc 关闭',
+    history: '历史(已登录演示)· OK 播放(频道名=历史)· Esc 返回频道页',
+    settings: '设置 · OK 切换开关 · Esc 返回频道页'
+  };
+
+  /* ================= 图标库(单色线性 SVG) ================= */
+  var ICONS = {
+    search:  '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+    home:    '<path d="M3 11l9-8 9 8"/><path d="M5 9v11h14V9"/>',
+    grid:    '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+    moments: '<path d="M17 8a5 5 0 1 0-10 0"/><path d="M3 16a9 4 0 0 0 18 0"/>',
+    live:    '<rect x="3" y="6" width="13" height="12" rx="3"/><path d="m16 10 5-3v10l-5-3"/>',
+    tv:      '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M8 21h8"/>',
+    fruit:   '<circle cx="12" cy="14.5" r="6.5"/><path d="M12 8c0-2.8 1.8-4.6 4.5-4.6"/><path d="M12 8c0-2.2-1.6-3.6-3.8-3.8"/>',
+    note:    '<path d="M9 17V6l10-2v11"/><circle cx="6.8" cy="17.2" r="2.6"/><circle cx="16.8" cy="15.2" r="2.6"/>',
+    me:      '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/>',
+    gear:    '<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.5-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.5-1-2 3.5 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.4-2.6a7 7 0 0 0 2-1.2l2.5 1 2-3.5-2-1.5c.1-.4.1-.8.1-1.2z"/>',
+    back:    '<path d="m15 5-7 7 7 7"/>',
+    close:   '<path d="M18 6 6 18M6 6l12 12"/>',
+    refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>',
+    scan:    '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M4 12h16"/>',
+    arrow:   '<path d="m9 5 7 7-7 7"/>',
+    lock:    '<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
+    speed:   '<path d="M12 3v18M5 8l14 8M19 8 5 16"/>',
+    heart:   '<path fill="currentColor" stroke="none" d="M12 21C6.4 16.6 2.5 13 2.5 8.9 2.5 5.6 5 3.2 8 3.2c1.6 0 3 .7 4 2 1-1.3 2.4-2 4-2 3 0 5.5 2.4 5.5 5.7 0 4.1-3.9 7.7-9.5 12.1z"/>',
+    bubble:  '<path fill="currentColor" stroke="none" d="M12 3C6.9 3 2.8 6.6 2.8 11c0 2.5 1.3 4.7 3.4 6.2L5.4 21l4-2.2c.8.2 1.7.3 2.6.3 5.1 0 9.2-3.6 9.2-8.1S17.1 3 12 3z"/>',
+    pause:   '<path fill="currentColor" stroke="none" d="M7 4h4v16H7zM13 4h4v16h-4z"/>',
+    play:    '<path fill="currentColor" stroke="none" d="M8 5v14l11-7z"/>'
+  };
+  function svgWrap (name, w) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="'
+      + (w || 1.7) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+      + ICONS[name] + '</svg>';
+  }
+
+  /* ================= 侧栏构建(三屏共用,图标只写一份) ================= */
+  var RAIL_ITEMS = [['search', '搜索'], ['home', '首页'], ['grid', '分类'], ['moments', '动态'],
+    ['live', '直播'], ['tv', 'CCTV影视'], ['fruit', '红果'], ['note', '抖音'], ['me', '我的']];
+  function buildRail (slotId, active) {
+    var slot = doc.getElementById(slotId);
+    if (!slot) return;
+    var h = '';
+    RAIL_ITEMS.forEach(function (it, i) {
+      h += '<div class="rail-btn f round' + (i === 0 ? ' rail-search' : '')
+        + (it[1] === active ? ' active' : '') + '" tabindex="0" data-name="' + it[1]
+        + '" aria-label="' + it[1] + '">' + svgWrap(it[0]) + '</div>';
+    });
+    h += '<div class="rail-flex"></div>';
+    h += '<div class="rail-avatar f round" tabindex="0" aria-label="用户头像">'
+      + '<svg class="user-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + ICONS.me + '</svg>'
+      + '<span class="init">柚</span></div>';
+    h += '<div class="rail-btn f round rail-end' + (active === '设置' ? ' active' : '')
+      + '" tabindex="0" data-name="设置" aria-label="设置">' + svgWrap('gear') + '</div>';
+    slot.innerHTML = h;
+  }
+
+  /* ================= 推荐流示意画面(608×1080,渐变 + 形状) ================= */
+  var UID = 0;
+  function artSVG (i) {
+    var u = ++UID;
+    var scenes = [
+      /* 0 铁锅炖 */
+      ['<linearGradient id="fg' + u + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a3d2e"/><stop offset="1" stop-color="#3d1712"/></linearGradient>',
+       '<rect width="608" height="1080" fill="url(#fg' + u + ')"/>'
+       + '<circle cx="304" cy="700" r="240" fill="#1c0d0a"/><circle cx="304" cy="700" r="200" fill="#2b1410"/>'
+       + '<ellipse cx="304" cy="660" rx="150" ry="60" fill="#b3552f"/>'
+       + '<ellipse cx="270" cy="645" rx="46" ry="20" fill="#e8935c"/><ellipse cx="345" cy="672" rx="52" ry="22" fill="#d97b3f"/><circle cx="304" cy="638" r="26" fill="#f2c14e"/>'
+       + '<g stroke="#ffffff" stroke-width="10" fill="none" opacity=".5" stroke-linecap="round"><path d="M240 520 q-14 -34 6 -64 q18 -28 4 -58"/><path d="M320 505 q-14 -34 6 -64 q18 -28 4 -58"/><path d="M398 530 q-14 -30 5 -56 q16 -26 4 -52"/></g>'
+       + '<rect y="250" width="608" height="46" fill="#ffffff" opacity=".08"/>'],
+      /* 1 城市夜 */
+      ['<linearGradient id="fg' + u + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#232a5c"/><stop offset="1" stop-color="#0e1030"/></linearGradient>',
+       '<rect width="608" height="1080" fill="url(#fg' + u + ')"/>'
+       + '<circle cx="470" cy="180" r="46" fill="#f4e9c8" opacity=".9"/>'
+       + '<rect x="40" y="420" width="110" height="420" fill="#1b2150"/><rect x="170" y="330" width="140" height="510" fill="#242b62"/>'
+       + '<rect x="330" y="480" width="100" height="360" fill="#1b2150"/><rect x="450" y="380" width="120" height="460" fill="#20265a"/>'
+       + '<path d="M170 330 l70 -50 70 50 Z" fill="#2a3170"/><path d="M450 380 l60 -40 60 40 Z" fill="#2a3170"/>'
+       + '<g fill="#ffe9a8"><rect x="60" y="450" width="12" height="16"/><rect x="90" y="450" width="12" height="16"/><rect x="60" y="500" width="12" height="16"/><rect x="200" y="370" width="14" height="18"/><rect x="240" y="370" width="14" height="18"/><rect x="200" y="420" width="14" height="18"/><rect x="355" y="510" width="11" height="14"/><rect x="470" y="410" width="13" height="16"/><rect x="510" y="410" width="13" height="16"/></g>'
+       + '<rect y="840" width="608" height="240" fill="#0a0c22"/>'
+       + '<rect y="900" width="608" height="14" fill="#3a4290" opacity=".7"/><rect y="940" width="608" height="14" fill="#3a4290" opacity=".45"/>'],
+      /* 2 萌宠 */
+      ['<linearGradient id="fg' + u + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3e9d8"/><stop offset="1" stop-color="#cfc4b0"/></linearGradient>',
+       '<rect width="608" height="1080" fill="url(#fg' + u + ')"/>'
+       + '<path d="M170 330 l40 -96 62 74 Z" fill="#c9bba4"/><path d="M438 330 l-40 -96 -62 74 Z" fill="#c9bba4"/>'
+       + '<circle cx="304" cy="470" r="170" fill="#e7dcc8"/>'
+       + '<circle cx="250" cy="440" r="20" fill="#2b2620"/><circle cx="358" cy="440" r="20" fill="#2b2620"/>'
+       + '<path d="M292 492 h24 l-12 16 Z" fill="#b3552f"/>'
+       + '<path d="M296 508 q8 12 16 0" stroke="#2b2620" stroke-width="6" fill="none" stroke-linecap="round"/>'
+       + '<g stroke="#8a8070" stroke-width="6" stroke-linecap="round"><path d="M120 470 h130"/><path d="M126 510 h124"/><path d="M358 470 h130"/><path d="M358 510 h124"/></g>'
+       + '<ellipse cx="304" cy="880" rx="200" ry="130" fill="#dcd2be"/>'],
+      /* 3 老屋 */
+      ['<linearGradient id="fg' + u + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a6d5a"/><stop offset="1" stop-color="#1e3529"/></linearGradient>',
+       '<rect width="608" height="1080" fill="url(#fg' + u + ')"/>'
+       + '<rect x="150" y="560" width="310" height="220" fill="#2b4034"/>'
+       + '<path d="M120 560 L305 420 L490 560 Z" fill="#1a2c22"/>'
+       + '<rect x="270" y="640" width="70" height="140" fill="#153023"/>'
+       + '<rect x="180" y="600" width="60" height="60" fill="#f2c14e" opacity=".85"/>'
+       + '<rect x="370" y="600" width="60" height="60" fill="#f2c14e" opacity=".85"/>'
+       + '<rect x="180" y="600" width="60" height="60" fill="none" stroke="#4a6d5a" stroke-width="6"/>'
+       + '<rect x="370" y="600" width="60" height="60" fill="none" stroke="#4a6d5a" stroke-width="6"/>'
+       + '<rect y="780" width="608" height="300" fill="#16241d"/>'
+       + '<path d="M0 780 q90 -26 180 0 t180 0 t180 0 V1080 H0 Z" fill="#1c2f26"/>'],
+      /* 4 晚霞 */
+      ['<linearGradient id="fg' + u + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2a65a"/><stop offset=".55" stop-color="#c05d7a"/><stop offset="1" stop-color="#3d2352"/></linearGradient>',
+       '<rect width="608" height="1080" fill="url(#fg' + u + ')"/>'
+       + '<circle cx="304" cy="560" r="120" fill="#ffe9b0"/>'
+       + '<path d="M0 640 q90 -30 180 0 t180 0 t180 0 t68 -6 V1080 H0 Z" fill="#8a3d5c" opacity=".8"/>'
+       + '<path d="M0 740 q110 -36 220 0 t220 0 t168 -8 V1080 H0 Z" fill="#5c2f56" opacity=".9"/>'
+       + '<path d="M0 860 h608 V1080 H0 Z" fill="#2e1a3e"/>'
+       + '<g fill="#ffffff" opacity=".85"><circle cx="150" cy="330" r="4"/><circle cx="260" cy="270" r="3"/><circle cx="430" cy="310" r="3"/></g>']
+    ];
+    var sc = scenes[i % scenes.length];
+    return '<svg viewBox="0 0 608 1080" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'
+      + '<defs>' + sc[0]
+      + '<linearGradient id="fgd' + u + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity=".62"/></linearGradient></defs>'
+      + sc[1] + '<rect y="880" width="608" height="200" fill="url(#fgd' + u + ')"/></svg>';
+  }
+
+  /* ================= 历史竖版封面示意(216×384) ================= */
+  function coverV (i) {
+    var u = ++UID;
+    var pal = [
+      { a: '#6c8cff', b: '#313d80', s: '<rect x="20" y="150" width="52" height="120" fill="#1f2752"/><rect x="84" y="110" width="60" height="160" fill="#283066"/><rect x="156" y="170" width="44" height="100" fill="#1f2752"/><g fill="#ffe9a8"><rect x="96" y="130" width="8" height="10"/><rect x="112" y="130" width="8" height="10"/><rect x="96" y="156" width="8" height="10"/><rect x="36" y="170" width="7" height="9"/><rect x="166" y="190" width="7" height="9"/></g>' },
+      { a: '#ff9d6c', b: '#bb4467', s: '<circle cx="108" cy="200" r="64" fill="#3a1418"/><circle cx="108" cy="186" r="52" fill="#743024"/><ellipse cx="108" cy="178" rx="38" ry="16" fill="#e8935c"/><circle cx="108" cy="170" r="12" fill="#f2c14e"/><g stroke="#ffffff" stroke-width="5" fill="none" opacity=".5" stroke-linecap="round"><path d="M84 120 q-8 -20 3 -36"/><path d="M126 114 q-8 -20 3 -36"/></g>' },
+      { a: '#43d3b0', b: '#1f5a55', s: '<circle cx="108" cy="180" r="46" fill="#153029"/><circle cx="96" cy="172" r="7" fill="#dff5ec"/><circle cx="122" cy="172" r="7" fill="#dff5ec"/><path d="M92 196 q16 12 34 0" stroke="#dff5ec" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M66 118 l14 -22 12 18 10 -26 12 30" stroke="#dff5ec" stroke-width="6" fill="none" stroke-linejoin="round"/>' },
+      { a: '#7e9dff', b: '#2c3f86', s: '<rect x="48" y="130" width="120" height="90" fill="#1a2450"/><path d="M36 130 L108 80 L180 130 Z" fill="#141c3e"/><rect x="88" y="160" width="40" height="60" fill="#0f1633"/><rect x="60" y="142" width="26" height="26" fill="#f2c14e" opacity=".8"/><rect x="130" y="142" width="26" height="26" fill="#f2c14e" opacity=".8"/>' },
+      { a: '#f2a65a', b: '#8a3d5c', s: '<circle cx="108" cy="160" r="44" fill="#ffe9b0"/><path d="M0 200 q40 -14 80 0 t80 0 t56 -4 V384 H0 Z" fill="#5c2f56" opacity=".85"/><path d="M0 280 h216 V384 H0 Z" fill="#2e1a3e"/>' }
+    ];
+    var p = pal[i % pal.length];
+    return '<svg viewBox="0 0 210 373" preserveAspectRatio="xMidYMid slice" aria-hidden="true">'
+      + '<defs><linearGradient id="hc' + u + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + p.a + '"/><stop offset="1" stop-color="' + p.b + '"/></linearGradient>'
+      + '<linearGradient id="hd' + u + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000000" stop-opacity="0"/><stop offset="1" stop-color="#000000" stop-opacity=".62"/></linearGradient></defs>'
+      + '<rect width="210" height="373" fill="url(#hc' + u + ')"/>' + p.s
+      + '<rect y="253" width="210" height="120" fill="url(#hd' + u + ')"/></svg>';
+  }
+
+  /* ================= 推荐流渲染(三屏同步) ================= */
+  var feedIdx = 0;
+  var feedSource = '推荐';
+  function renderFeed () {
+    var f = FEEDS[feedIdx];
+    $$('.feed-video').forEach(function (n) { n.innerHTML = artSVG(f.art); });
+    $$('.feed-author').forEach(function (n) { n.textContent = '@' + f.author; });
+    $$('.feed-text').forEach(function (n) { n.textContent = f.text; });
+    $$('.feed-tag').forEach(function (n) { n.textContent = '#' + f.tag; });
+    $$('.feed-likes').forEach(function (n) { n.textContent = f.likes; });
+    $$('.feed-cmts').forEach(function (n) { n.textContent = f.cmts; });
+    $$('.feed-avatar').forEach(function (n) {
+      n.textContent = f.author.charAt(0);
+      n.style.background = AVA_COLORS[f.art % AVA_COLORS.length];
+    });
+    $$('.ctl-chan-name').forEach(function (n) { n.textContent = feedSource; });
+  }
+  function stepFeed (dir) {
+    feedIdx = (feedIdx + dir + FEEDS.length) % FEEDS.length;
+    renderFeed();
+  }
+
+  /* ================= 评论 / 历史 / 二维码 ================= */
+  function buildComments () {
+    var list = doc.getElementById('cm-list');
+    if (!list) return;
+    list.innerHTML = CMTS.map(function (c, i) {
+      var col = AVA_COLORS[i % AVA_COLORS.length];
+      return '<div class="cm-item f in-dlg' + (i === 0 ? ' focused' : '') + '" tabindex="0">'
+        + '<div class="c-ava" style="background:' + col + '">' + c.n.charAt(0) + '</div>'
+        + '<div class="c-body"><div class="c-name">' + c.n + '</div>'
+        + '<div class="c-text">' + c.c + '</div>'
+        + '<div class="c-foot"><span>' + c.t + ' · ' + c.ip + '</span>'
+        + '<span class="c-like">' + svgWrap('heart', 2) + c.l + '</span></div></div></div>';
+    }).join('');
+  }
+  function buildHistory () {
+    var grid = doc.getElementById('grid-h');
+    if (!grid) return;
+    grid.innerHTML = HIST.map(function (c, i) {
+      return '<div class="h-card f" tabindex="0" data-ok="hist-open">'
+        + '<div class="h-cov">' + coverV(i) + '<span class="h-dur">' + c.d + '</span></div>'
+        + '<div class="h-author">' + c.a + '</div></div>';
+    }).join('');
+  }
+  var qrState = 'wait';
+  var QR_TEXT = {
+    wait: '打开抖音 App,扫一扫二维码',
+    scanned: '已扫码,请在手机上确认',
+    expired: '二维码已过期',
+    verify: '请在手机上完成安全验证'
+  };
+  function drawQR () {
+    var svg = doc.getElementById('qr-svg');
+    if (!svg) return;
+    var m = 10, n = 25, dots = '', i, x, y;
+    function finder (x0, y0) {
+      return '<rect x="' + x0 * m + '" y="' + y0 * m + '" width="' + 7 * m + '" height="' + 7 * m + '" fill="#18191C"/>'
+        + '<rect x="' + (x0 + 1) * m + '" y="' + (y0 + 1) * m + '" width="' + 5 * m + '" height="' + 5 * m + '" fill="#ffffff"/>'
+        + '<rect x="' + (x0 + 2) * m + '" y="' + (y0 + 2) * m + '" width="' + 3 * m + '" height="' + 3 * m + '" fill="#18191C"/>';
+    }
+    for (i = 0; i < 150; i++) {
+      x = Math.floor(Math.random() * n); y = Math.floor(Math.random() * n);
+      if ((x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9)) continue;
+      if (x > 8 && x < 16 && y > 8 && y < 16) continue;
+      dots += '<rect x="' + x * m + '" y="' + y * m + '" width="' + m + '" height="' + m + '" fill="#18191C"/>';
+    }
+    svg.innerHTML = finder(0, 0) + finder(18, 0) + finder(0, 18) + dots;
+  }
+  function setQR (s) {
+    qrState = s;
+    var st = doc.getElementById('qr-status');
+    if (st) st.textContent = QR_TEXT[s];
+    var card = doc.getElementById('qr-card');
+    if (card) card.classList.toggle('expired', s === 'expired');
+  }
+  function advanceQR () {
+    if (qrState === 'wait') setQR('scanned');
+    else if (qrState === 'scanned') {
+      doc.documentElement.classList.add('logged-in');
+      showScreen('channel');
+    }
+  }
+  function cycleQR () {
+    setQR(qrState === 'wait' ? 'expired' : (qrState === 'expired' ? 'verify' : 'wait'));
+  }
+
+  /* ================= 画面切换 ================= */
+  var SCREENS = ['channel', 'feed', 'ctl', 'cm', 'login', 'history', 'settings'];
+  var current = 'channel';
+  var cmReturn = 'feed', cmFocusSel = null;
+  function logged () { return doc.documentElement.classList.contains('logged-in'); }
+  function showScreen (id, focusSel) {
+    current = id;
+    $$('.chrome [data-page]').forEach(function (b) {
+      b.classList.toggle('on', b.getAttribute('data-page') === id);
+    });
+    $$('.stage-wrap > .stage').forEach(function (s) {
+      s.classList.toggle('on', s.id === 'screen-' + id);
+    });
+    var note = doc.getElementById('stage-note');
+    if (note) note.textContent = NOTES[id] || '';
+    if (id === 'login') { setQR('wait'); drawQR(); }
+    var stage = doc.getElementById('screen-' + id);
+    var t = null;
+    if (focusSel) t = $(focusSel, stage);
+    if (!t) { var sel = stage.getAttribute('data-init-focus'); if (sel) t = $(sel, stage); }
+    if (!t) t = $('.f', stage);
+    if (t) claimFocus(t);
+  }
+
+  /* ---- 画面5 背景:克隆画面1(去 id / tabindex / 焦点类) ---- */
+  function initBackdrops () {
+    $$('[data-backdrop]').forEach(function (slot) {
+      var src = doc.getElementById('screen-' + slot.getAttribute('data-backdrop'));
+      if (!src) return;
+      var clone = src.cloneNode(true);
+      clone.removeAttribute('id');
+      clone.classList.remove('stage');
+      clone.classList.add('backdrop-clone');
+      clone.setAttribute('aria-hidden', 'true');
+      $$('[id]', clone).forEach(function (n) { n.removeAttribute('id'); });
+      $$('[tabindex]', clone).forEach(function (n) { n.removeAttribute('tabindex'); });
+      $$('.f', clone).forEach(function (n) { n.classList.remove('f', 'focused', 'pressed'); });
+      slot.innerHTML = '';
+      slot.appendChild(clone);
+    });
+  }
+
+  /* ================= OK 动作表 ================= */
+  var playState = true, qualityIdx = 0, speedIdx = 0;
+  var QUALITIES = ['1080P', '720P', '480P'];
+  var SPEEDS = ['1.0x', '1.25x', '1.5x', '2.0x'];
+  function openComments () {
+    var ae = doc.activeElement;
+    cmReturn = current;
+    cmFocusSel = ae && ae.id === 'ctl-cm' ? '#ctl-cm'
+      : (ae && ae.classList && ae.classList.contains('v-cmt') ? '.v-cmt' : null);
+    showScreen('cm');
+  }
+  function runOK (el) {
+    var act = el.getAttribute('data-ok');
+    if (!act || act === 'none') return;
+    switch (act) {
+      case 'feed-rec':    feedSource = '推荐'; renderFeed(); showScreen('feed'); break;
+      case 'feed-follow': if (logged()) { feedSource = '关注'; renderFeed(); showScreen('feed'); } else showScreen('login'); break;
+      case 'hist-open':   feedSource = '历史'; renderFeed(); showScreen('feed'); break;
+      case 'go-history':  showScreen(logged() ? 'history' : 'login'); break;
+      case 'login':       showScreen('login'); break;
+      case 'to-ctl':      showScreen('ctl'); break;
+      case 'to-channel':  showScreen('channel'); break;
+      case 'comments':    openComments(); break;
+      case 'esc':         onEsc(); break;
+      case 'sw':          var sw = $('.sw', el); if (sw) sw.classList.toggle('on'); break;
+      case 'qr-refresh':  setQR('wait'); drawQR(); break;
+      case 'qr-close':    showScreen('channel'); break;
+      case 'play-toggle':
+        playState = !playState;
+        var sv = $('svg', el), lb = $('.lb', el);
+        if (sv) sv.innerHTML = playState ? ICONS.pause : ICONS.play;
+        if (lb) lb.textContent = playState ? '暂停' : '播放';
+        break;
+      case 'quality':
+        qualityIdx = (qualityIdx + 1) % QUALITIES.length;
+        var ql = $('.lb', el); if (ql) ql.textContent = QUALITIES[qualityIdx];
+        break;
+      case 'speed':
+        speedIdx = (speedIdx + 1) % SPEEDS.length;
+        var sl = $('.lb', el); if (sl) sl.textContent = SPEEDS[speedIdx];
+        break;
+    }
+  }
+  function onEsc () {
+    if (current === 'feed') showScreen('channel');
+    else if (current === 'ctl') showScreen('feed');
+    else if (current === 'cm') { var r = cmReturn, f = cmFocusSel; cmFocusSel = null; showScreen(r, f); }
+    else if (current === 'login') showScreen('channel');
+    else if (current === 'history' || current === 'settings') showScreen('channel');
+  }
+
+  /* ================= 焦点导航(显式 data-nav 优先,几何就近兜底) ================= */
+  var GAP = 14;
+  function stageOf (el) {
+    var n = el;
+    while (n && !(n.classList && n.classList.contains('stage'))) n = n.parentNode;
+    return n;
+  }
+  function navExplicit (cur, dir, stage) {
+    var sel = cur.getAttribute ? cur.getAttribute('data-nav-' + dir) : null;
+    if (sel === null) return undefined;            /* 无显式声明 → 走几何 */
+    if (sel === '') return null;                   /* 显式到头 → 停 */
+    if (sel === '#top-login') {                    /* 频道页:登录钮/已登录头像二选一 */
+      var lg = $('#top-login', stage);
+      if (lg && lg.offsetParent !== null) return lg;
+      var mz = $('.me-avatar', stage);
+      return mz || null;
+    }
+    var t = $(sel, stage);
+    return t || null;
+  }
+  function moveFocus (dir) {
+    var cur = doc.activeElement;
+    if (!cur || !cur.classList || !cur.classList.contains('f')) return;
+    var stage = stageOf(cur);
+    if (!stage) return;
+    var ex = navExplicit(cur, dir, stage);
+    if (ex !== undefined) { if (ex) claimFocus(ex); return; }
+    var a = cur.getBoundingClientRect();
+    var cx = a.left + a.width / 2, cy = a.top + a.height / 2;
+    var best = null, bestScore = Infinity;
+    $$('.f', stage).forEach(function (el) {
+      if (el === cur) return;
+      var b = el.getBoundingClientRect();
+      var bx = b.left + b.width / 2, by = b.top + b.height / 2;
+      var dx = bx - cx, dy = by - cy, primary, cross;
+      if (dir === 'left')       { if (dx >= -GAP) return; primary = -dx; cross = Math.abs(dy); }
+      else if (dir === 'right') { if (dx <=  GAP) return; primary =  dx; cross = Math.abs(dy); }
+      else if (dir === 'up')    { if (dy >= -GAP) return; primary = -dy; cross = Math.abs(dx); }
+      else                      { if (dy <=  GAP) return; primary =  dy; cross = Math.abs(dx); }
+      var overlap = dir === 'left' || dir === 'right'
+        ? Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
+        : Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+      var score = primary - Math.min(overlap, 200) * .5 + cross * .9;
+      if (score < bestScore) { bestScore = score; best = el; }
+    });
+    if (best) claimFocus(best);
+  }
+  function claimFocus (el) {
+    $$('.f.focused').forEach(function (x) { if (x !== el) x.classList.remove('focused'); });
+    el.classList.add('focused');
+    try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+  }
+
+  /* ================= 键盘总控 ================= */
+  doc.addEventListener('keydown', function (e) {
+    var map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+    var isDir = !!map[e.key];
+    var isNum = e.key.length === 1 && e.key >= '1' && e.key <= '7';
+    if (!isDir && e.key !== 'Enter' && e.key !== 'Escape'
+      && !isNum && e.key !== 'r' && e.key !== 'R') return;
+
+    if (e.key === 'Escape') { e.preventDefault(); onEsc(); return; }
+    if (isNum) { e.preventDefault(); showScreen(SCREENS[+e.key - 1]); return; }
+    if ((e.key === 'r' || e.key === 'R') && current === 'login') { e.preventDefault(); cycleQR(); return; }
+
+    /* 无焦点兜底:先落到当前画面初始焦点 */
+    var cur = doc.activeElement;
+    if (!cur || !doc.getElementById('dy-app').contains(cur)
+      || !cur.classList || !cur.classList.contains('f')) {
+      var stage = doc.getElementById('screen-' + current);
+      if (!stage) return;
+      var sel = stage.getAttribute('data-init-focus');
+      cur = (sel && $(sel, stage)) || $('.f', stage);
+      if (!cur) return;
+      claimFocus(cur);
+    }
+    if (isDir) {
+      e.preventDefault();
+      /* 画面2 全局 ↑↓ = 切换视频 */
+      if (current === 'feed' && (map[e.key] === 'up' || map[e.key] === 'down')) {
+        stepFeed(map[e.key] === 'down' ? 1 : -1);
+        return;
+      }
+      moveFocus(map[e.key]);
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (cur.classList.contains('f')) {
+        cur.classList.add('pressed');
+        var off = function () { cur.classList.remove('pressed'); };
+        cur.addEventListener('keyup', off, { once: true });
+        setTimeout(off, 220);
+        runOK(cur);
+      } else if (current === 'login') {
+        advanceQR();   /* 焦点在弹窗容器上:推进扫码状态 */
+      }
+    }
+  });
+
+  /* ================= chrome 栏 / 主题 / 缩放 ================= */
+  $$('.chrome [data-page]').forEach(function (b) {
+    b.addEventListener('click', function () { showScreen(b.getAttribute('data-page')); });
+  });
+  var themeBtn = doc.getElementById('theme-toggle');
+  if (themeBtn) themeBtn.addEventListener('click', function () {
+    doc.documentElement.classList.toggle('light');
+    themeBtn.textContent = doc.documentElement.classList.contains('light') ? '切换黑色主题' : '切换白色主题';
+  });
+  function fit () {
+    var wrap = $('.stage-wrap');
+    if (!wrap) return;
+    var s = wrap.clientWidth / 1920;
+    $$('.stage-wrap > .stage').forEach(function (st) { st.style.transform = 'scale(' + s + ')'; });
+    wrap.style.height = (1080 * s) + 'px';
+  }
+  window.addEventListener('resize', fit);
+
+  /* ================= 初始化 ================= */
+  buildRail('rail-channel', '抖音');
+  buildRail('rail-history', '抖音');
+  buildRail('rail-settings', '设置');
+  buildComments();
+  buildHistory();
+  renderFeed();
+  $$('.stage-wrap > .stage').forEach(function (s) {
+    s.insertAdjacentHTML('beforeend', '<div class="demo-note">演示数据</div>');
+  });
+  initBackdrops();
+  fit();
+  showScreen('channel');
+})();
+</script>
+</body>
+</html>
