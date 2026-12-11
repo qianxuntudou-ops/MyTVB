@@ -1013,14 +1013,15 @@ class VideoCardTextLayerView @JvmOverloads constructor(
         }
         if (titleScrollRunning) {
             // 滚动态：裁剪到标题可视区（owner 行不参与），完整分行随偏移上移；
-            // 全文底接着再画一遍开头（首尾相接）：末行滚出视口的同时首行从底部滚入，
-            // offset 走完全文高度即与起点画面重合，回零无跳变（2026-12-10 按用户要求由
-            // 「到底停 1600ms 再跳回顶部」改为无缝循环）。播放图标仍只画一遍随滚动走，同原版。
+            // 全文底下隔一段空白再画一遍开头（首尾分界，2026-12-11 用户定案）：末行滚出、
+            // 空白经过、首行滚入，offset 走完全文+空白即与起点画面重合，回零无跳变。
+            // 空白高 = 标题视口高（titleLines 行），与 tickTitleScroll 的 loopGapPx 同口径。
+            // 播放图标仍只画一遍随滚动走，同原版。
             canvas.save()
             canvas.clipRect(0f, 0f, width.toFloat(), (lineHeight * titleLines).toFloat())
             canvas.translate(0f, -titleScrollOffset)
             drawTitleLines(canvas, lines, -fontMetrics.ascent, iconSpace, lineHeight)
-            canvas.translate(0f, (lines.size * lineHeight).toFloat())
+            canvas.translate(0f, (lines.size * lineHeight + lineHeight * titleLines).toFloat())
             drawTitleLines(canvas, lines, -fontMetrics.ascent, iconSpace, lineHeight)
             canvas.restore()
         } else {
@@ -1224,10 +1225,10 @@ class VideoCardTextLayerView @JvmOverloads constructor(
     }
 
     /**
-     * 焦点态长标题垂直滚动：先静止读首屏 [TITLE_SCROLL_START_HOLD_MS]，随后匀速连续上滚，
-     * 循环周期 = 全文高度（首尾相接无缝循环，末尾滚出的同时开头从底部滚入，滚完一篇画面
-     * 与起点重合回零无跳变，2026-12-10 由「到底停 1600ms 再跳回」改来）；失焦/换标题/
-     * 离屏即停并复位偏移。仅焦点卡片一张在滚，帧驱动重绘本 View 自身。
+     * 焦点态长标题垂直滚动：停 [TITLE_SCROLL_START_HOLD_MS] 读开头 → 滚到末尾露出（滚动完毕）
+     * → 停 [TITLE_SCROLL_END_HOLD_MS] → 不停顿继续滚剩余：末尾滚出、经空白间隔（首尾分界）
+     * 后开头滚入回零循环（2026-12-11 用户定案）；失焦/换标题/离屏即停并复位偏移。
+     * 仅焦点卡片一张在滚，帧驱动重绘本 View 自身。
      */
     private fun setTitleScrollEnabled(enabled: Boolean) {
         if (enabled) {
@@ -1256,20 +1257,34 @@ class VideoCardTextLayerView @JvmOverloads constructor(
             setTitleScrollEnabled(false)
             return
         }
-        // 周期 = 全文高度：滚完一整篇末尾接开头（画面与起点重合）回零，无缝循环
+        // 节奏（2026-12-11 用户定案）：停 START_HOLD 读开头 → 滚到末尾露出（滚动完毕）→
+        // 停 END_HOLD 0.5s 读末尾 → 不停顿继续滚剩余部分：末尾滚出、经过一段空白间隔
+        // （=标题视口高，末尾完全滚出后整屏空白一瞬，分清首尾）再滚入开头回零 → 循环。
+        // 空白即首尾分界，周期 = 全文高度 + 空白，副本从全文+空白处起画。
         val fullHeightPx = fullLines.size * lineHeight
-        val scrollDurationMs = (fullHeightPx / TITLE_SCROLL_SPEED_PX_PER_MS).toLong()
+        val maxScrollPx = fullHeightPx - lineHeight * titleLines
+        val loopGapPx = lineHeight * titleLines
+        val scroll1DurationMs = (maxScrollPx / TITLE_SCROLL_SPEED_PX_PER_MS).toLong()
             .coerceAtLeast(TITLE_SCROLL_MIN_DURATION_MS)
-        val cycleMs = TITLE_SCROLL_START_HOLD_MS + scrollDurationMs
+        val scroll2DurationMs = ((fullHeightPx + loopGapPx - maxScrollPx) / TITLE_SCROLL_SPEED_PX_PER_MS).toLong()
+            .coerceAtLeast(TITLE_SCROLL_MIN_DURATION_MS)
+        val phase1Ms = TITLE_SCROLL_START_HOLD_MS + scroll1DurationMs
+        val phase2Ms = phase1Ms + TITLE_SCROLL_END_HOLD_MS
+        val cycleMs = phase2Ms + scroll2DurationMs
         var elapsed = SystemClock.elapsedRealtime() - titleScrollCycleStartElapsedMs
         while (elapsed >= cycleMs) {
             elapsed -= cycleMs
             titleScrollCycleStartElapsedMs += cycleMs
         }
-        titleScrollOffset = if (elapsed < TITLE_SCROLL_START_HOLD_MS) {
-            0f
-        } else {
-            (elapsed - TITLE_SCROLL_START_HOLD_MS).toFloat() / scrollDurationMs.toFloat() * fullHeightPx
+        titleScrollOffset = when {
+            elapsed < TITLE_SCROLL_START_HOLD_MS -> 0f
+            elapsed < phase1Ms ->
+                (elapsed - TITLE_SCROLL_START_HOLD_MS).toFloat() / scroll1DurationMs.toFloat() * maxScrollPx
+            elapsed < phase2Ms -> maxScrollPx.toFloat()
+            else -> {
+                val progress = (elapsed - phase2Ms).toFloat() / scroll2DurationMs.toFloat()
+                maxScrollPx + progress * (fullHeightPx + loopGapPx - maxScrollPx)
+            }
         }
         postInvalidateOnAnimation()
         postOnAnimation(titleScrollRunnable)
@@ -1377,9 +1392,10 @@ class VideoCardTextLayerView @JvmOverloads constructor(
         /** 与 VideoAdapter.badgeTextFor 的已关注文案保持一致（分段绘制的形态判定键）。 */
         const val FOLLOWED_LABEL = "已关注"
 
-        /** 焦点标题滚动：起点静止时长与速度（px/ms，约 0.4~0.5s 滚一行）；滚动段无停顿、
-         *  周期=全文高度首尾相接循环（2026-12-10 用户改需求） */
+        /** 焦点标题滚动：开头/末尾静止时长与速度（px/ms，约 0.4~0.5s 滚一行）；
+         *  节奏=停800→滚到末尾露出→停500→续滚经空白间隔滚入开头回零（2026-12-11 用户定案） */
         private const val TITLE_SCROLL_START_HOLD_MS = 800L
+        private const val TITLE_SCROLL_END_HOLD_MS = 500L
         private const val TITLE_SCROLL_SPEED_PX_PER_MS = 1f / 14f
         private const val TITLE_SCROLL_MIN_DURATION_MS = 400L
     }

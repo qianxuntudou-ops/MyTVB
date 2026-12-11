@@ -9,19 +9,20 @@ import androidx.appcompat.widget.AppCompatTextView
 
 /**
  * 双行标题 + 焦点平滑匀速滚动（issue#140 / issue#172）：常态两行截断，获焦/选中且内容超两行时
- * 与首页视频卡片（VideoCardTextLayerView.tickTitleScroll）保持同款平滑匀速上滚，2026-12-10 起
- * 改为首尾相接的无缝循环：先停 800ms 读开头 → 匀速滚完全文高度（末尾滚出视口的同时开头从
- * 底部滚入，滚完一篇画面与起点重合、回零无跳变）→ 再停 800ms 循环（原版「到底停 1600ms
- * 再跳回顶部」跳变突兀，按用户要求去除）。原生 marquee 只支持单行，故采用 postOnAnimation
- * 帧驱动自管 scrollY。
+ * 与首页视频卡片（VideoCardTextLayerView.tickTitleScroll）保持同款节奏，2026-12-11 起
+ * 循环带首尾空白分界：停 800ms 读开头 → 匀速滚到末尾露出（滚动完毕）→ 停 500ms 读末尾 →
+ * 不停顿继续滚：末尾滚出、经一段空白（=视口高，整屏空白一瞬，分清首尾）后开头滚入回零
+ * → 停 800ms 循环（原版「到底停 1600ms 再跳回顶部」跳变突兀；无缝直滚版分不清首尾，
+ * 按用户要求定为本节奏）。
+ * 原生 marquee 只支持单行，故采用 postOnAnimation 帧驱动自管 scrollY。
  * 字号由布局决定（选集列表保持 px30 不缩，避免一屏条数变少）。
  *
- * 首尾相接的副本绘制（onDraw）：TextView 正文是「移动 clip 窗口」法绘制（文本固定画在
+ * 首尾副本绘制（onDraw）：TextView 正文是「移动 clip 窗口」法绘制（文本固定画在
  * extendedPaddingTop 处，clip 区随 scrollY 下移，见 AOSP API36 TextView.java#onDraw 的
  * save/clipRect/translate/restore），结束即 restore 无变换残留——所以 super.onDraw 画完第一遍
- * 全文后，自行 clip 同款视口、translate 一个全文高度补画 layout 副本即可接上开头；scrollY
- * 循环周期取全文高度（非 maxScroll），滚到 [maxScroll, fullHeight) 区间时视口上半是全文末尾、
- * 下半是副本开头，回到 0 时画面与起点完全重合。
+ * 全文后，自行 clip 同款视口、translate 全文高+空白高补画 layout 副本即可接上开头；scrollY
+ * 循环周期取全文高度+空白高，滚到末尾区/空白区时视口由全文末尾、空白、副本开头依次过渡，
+ * 回到 0 时画面与起点完全重合。
  *
  * XML 使用注意（issue#159）：不得带 android:ellipsize——ellipsize 会把 layout
  * 截断到 maxLines，getLineCount() 恒等于 maxLines，lineCount<=maxLines 滚动判定
@@ -89,8 +90,9 @@ class TwoLineScrollTextView @JvmOverloads constructor(
         val textLayout = layout ?: return
         val fullHeightPx = textLayout.height
         if (fullHeightPx <= 0) return
-        // 首尾相接副本：clip 与 super.onDraw 同款视口（文本固定画在 extendedPaddingTop、
-        // 视口随 scrollY 下移），translate 一个全文高度补画开头
+        // 首尾分界副本：clip 与 super.onDraw 同款视口（文本固定画在 extendedPaddingTop、
+        // 视口随 scrollY 下移），translate 全文高+空白高补画开头——空白与 tickScroll 的
+        // loopGapPx 同口径（视口高），末尾滚出、空白经过、开头滚入，回零画面与起点重合
         val saveCount = canvas.save()
         val viewportTop = getExtendedPaddingTop() + scrollY
         val viewportBottom = viewportTop + visibleViewportHeightPx()
@@ -100,7 +102,7 @@ class TwoLineScrollTextView @JvmOverloads constructor(
             (width - compoundPaddingRight).toFloat(),
             viewportBottom.toFloat()
         )
-        canvas.translate(0f, (getExtendedPaddingTop() + fullHeightPx).toFloat())
+        canvas.translate(0f, (getExtendedPaddingTop() + fullHeightPx + visibleViewportHeightPx()).toFloat())
         textLayout.draw(canvas, null, null, 0)
         canvas.restoreToCount(saveCount)
     }
@@ -146,19 +148,33 @@ class TwoLineScrollTextView @JvmOverloads constructor(
             stopScroll()
             return
         }
-        // 周期 = 全文高度：滚完一整篇末尾接开头（画面与起点重合）回零，无缝循环
-        val scrollDurationMs = (fullHeightPx / SPEED_PX_PER_MS).toLong()
+        // 节奏（2026-12-11 用户定案）：停 START_HOLD 读开头 → 滚到末尾露出（滚动完毕）→
+        // 停 END_HOLD 0.5s 读末尾 → 不停顿继续滚剩余：末尾滚出、经空白间隔（=视口高，
+        // 末尾完全滚出后整屏空白一瞬，分清首尾）后开头滚入回零 → 停 START_HOLD 循环。
+        // 周期 = 全文高度 + 空白，副本从全文+空白处起画（onDraw 同口径）。
+        val maxScrollPx = (fullHeightPx - visibleViewportHeightPx()).coerceAtLeast(0)
+        val loopGapPx = visibleViewportHeightPx()
+        val scroll1DurationMs = (maxScrollPx / SPEED_PX_PER_MS).toLong()
             .coerceAtLeast(MIN_SCROLL_DURATION_MS)
-        val cycleMs = START_HOLD_MS + scrollDurationMs
+        val scroll2DurationMs = ((fullHeightPx + loopGapPx - maxScrollPx) / SPEED_PX_PER_MS).toLong()
+            .coerceAtLeast(MIN_SCROLL_DURATION_MS)
+        val phase1Ms = START_HOLD_MS + scroll1DurationMs
+        val phase2Ms = phase1Ms + END_HOLD_MS
+        val cycleMs = phase2Ms + scroll2DurationMs
         var elapsed = SystemClock.elapsedRealtime() - cycleStartElapsedMs
         while (elapsed >= cycleMs) {
             elapsed -= cycleMs
             cycleStartElapsedMs += cycleMs
         }
-        val targetY = if (elapsed < START_HOLD_MS) {
-            0
-        } else {
-            ((elapsed - START_HOLD_MS).toFloat() / scrollDurationMs.toFloat() * fullHeightPx).toInt()
+        val targetY = when {
+            elapsed < START_HOLD_MS -> 0
+            elapsed < phase1Ms ->
+                ((elapsed - START_HOLD_MS).toFloat() / scroll1DurationMs.toFloat() * maxScrollPx).toInt()
+            elapsed < phase2Ms -> maxScrollPx
+            else -> {
+                val progress = (elapsed - phase2Ms).toFloat() / scroll2DurationMs.toFloat()
+                (maxScrollPx + progress * (fullHeightPx + loopGapPx - maxScrollPx)).toInt()
+            }
         }
         if (scrollY != targetY) {
             scrollTo(0, targetY)
@@ -180,6 +196,7 @@ class TwoLineScrollTextView @JvmOverloads constructor(
 
     companion object {
         private const val START_HOLD_MS = 800L
+        private const val END_HOLD_MS = 500L
         private const val SPEED_PX_PER_MS = 1f / 14f
         private const val MIN_SCROLL_DURATION_MS = 400L
     }
