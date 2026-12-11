@@ -14,6 +14,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import com.mytvb.core.common.log.AppLog
@@ -145,8 +146,12 @@ class RadioPlayerController(
         ExoPlayer.Builder(appContext)
             .setRenderersFactory(PlayerInstancePool.createRenderersFactory(appContext))
             .setLoadControl(
+                // 电台低码率(64k~192k)对网络抖动敏感,旧 5s/15s/1.5s/3s 是全项目最薄一档:
+                // 重缓冲只攒 3s 就续播,网络抖动即"播 3 秒断一次"的周期性卡顿
+                // (2026-12-11 MuMu 实测播放 4 分钟进 BUFFERING 17 次 + AudioFlinger write blocked)。
+                // 对齐直播档加厚,重缓冲攒 8s 再续播,同视频侧 issue#114 3s→10s 教训
                 DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(5_000, 15_000, 1_500, 3_000)
+                    .setBufferDurationsMs(10_000, 30_000, 1_500, 8_000)
                     .build()
             )
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -154,6 +159,22 @@ class RadioPlayerController(
             .also { p ->
                 PlayerPlaybackPolicy.apply(p)
                 p.addListener(playerListener)
+                // 视频侧 underrun 监听在 PlayerActivity,电台链路原本没有(只能靠 logcat AudioTrack 侧取证),
+                // 补齐音频断供计数,局域网日志页可直接定位卡顿
+                p.addAnalyticsListener(object : AnalyticsListener {
+                    override fun onAudioUnderrun(
+                        eventTime: AnalyticsListener.EventTime,
+                        bufferSize: Int,
+                        bufferSizeMs: Long,
+                        elapsedSinceLastFeedMs: Long
+                    ) {
+                        AppLog.w(
+                            TAG,
+                            "audio_underrun pos=${eventTime.eventPlaybackPositionMs}ms " +
+                                "bufferSizeMs=$bufferSizeMs 台=${currentStation?.name}"
+                        )
+                    }
+                })
             }
     }
 
