@@ -80,36 +80,12 @@ object EpgSource {
     // ==================== 频道名归一化 ====================
 
     /**
-     * 结尾修饰后缀剥离表。按 endsWith 循环剥离（顺序不敏感）；注意
-     * `CCTV-5+体育赛事` 剥「体育赛事」得 `CCTV5+`（加号保留），`CCTV5` 不含任何后缀不受影响。
-     */
-    private val STRIP_SUFFIXES = listOf(
-        "综合", "财经", "综艺", "中文国际", "体育赛事", "体育", "电影", "国防军事",
-        "电视剧", "新闻", "少儿", "农业农村", "音乐", "奥林匹克",
-        "HD", "高清", "50FPS", "HEVC", "4K",
-    )
-
-    /**
-     * 频道名归一键：大写 → 去空格/横线 → 循环剥结尾修饰后缀。
+     * 频道名归一键（2026-12-11 起委托 [ChannelSorter.normKey] 公共实现，原实现整体迁移）：
+     * 大写 → 去空格/横线 → 循环剥结尾修饰后缀。
      * `CCTV-1综合`→`CCTV1`、`CCTV-5+体育赛事`→`CCTV5+`、`CCTV 1`→`CCTV1`、
      * `CCTV13新闻`→`CCTV13`、`湖南卫视 50 FPS`→`湖南卫视`、`东方卫视`→`东方卫视`。
      */
-    fun normEpgKey(channelName: String): String {
-        var s = channelName.uppercase().replace(Regex("[\\s\u3000\\-\u2013\u2014]+"), "")
-        if (s.isEmpty()) return ""
-        var changed = true
-        while (changed) {
-            changed = false
-            for (suffix in STRIP_SUFFIXES) {
-                // 长度守卫防整个名字被剥空（如恰叫"高清"的频道保持原样）
-                if (s.length > suffix.length && s.endsWith(suffix)) {
-                    s = s.removeSuffix(suffix)
-                    changed = true
-                }
-            }
-        }
-        return s
-    }
+    fun normEpgKey(channelName: String): String = ChannelSorter.normKey(channelName)
 
     // ==================== 内存表与查询 ====================
 

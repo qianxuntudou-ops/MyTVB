@@ -20,6 +20,43 @@ object ChannelSorter {
     private val NUMBER_OR_TEXT = Regex("\\d+|\\D+")
     private val CCTV_NUM = Regex("CCTV-?(\\d+)")
 
+    // ==================== 频道名归一键（2026-12-11 自 EpgSource 抽公共） ====================
+
+    /**
+     * 结尾修饰后缀剥离表。按 endsWith 循环剥离（顺序不敏感）；注意
+     * `CCTV-5+体育赛事` 剥「体育赛事」得 `CCTV5+`（加号保留），`CCTV5` 不含任何后缀不受影响。
+     */
+    private val STRIP_SUFFIXES = listOf(
+        "综合", "财经", "综艺", "中文国际", "体育赛事", "体育", "电影", "国防军事",
+        "电视剧", "新闻", "少儿", "农业农村", "音乐", "奥林匹克",
+        "HD", "高清", "50FPS", "HEVC", "4K",
+    )
+
+    /**
+     * 频道名归一键：大写 → 去空格/横线 → 循环剥结尾修饰后缀。
+     * `CCTV-1综合`→`CCTV1`、`CCTV-5+体育赛事`→`CCTV5+`、`CCTV 1`→`CCTV1`、
+     * `CCTV13新闻`→`CCTV13`、`湖南卫视 50 FPS`→`湖南卫视`、`东方卫视`→`东方卫视`。
+     *
+     * 用途：EPG 频道匹配（[EpgSource.normEpgKey]）与云端/本地频道合并匹配
+     * （[com.mytvb.feature.marmot.CloudChannelMerger]），两边必须同键才能对上。
+     */
+    fun normKey(channelName: String): String {
+        var s = channelName.uppercase().replace(Regex("[\\s\u3000\\-\u2013\u2014]+"), "")
+        if (s.isEmpty()) return ""
+        var changed = true
+        while (changed) {
+            changed = false
+            for (suffix in STRIP_SUFFIXES) {
+                // 长度守卫防整个名字被剥空（如恰叫"高清"的频道保持原样）
+                if (s.length > suffix.length && s.endsWith(suffix)) {
+                    s = s.removeSuffix(suffix)
+                    changed = true
+                }
+            }
+        }
+        return s
+    }
+
     /** 凤凰系固定顺序（上游/清单都是这个次序，中文名按字符排会乱）。 */
     private val FENGHUANG_ORDER = listOf("凤凰中文", "凤凰资讯", "凤凰香港", "凤凰卫视")
 
@@ -53,6 +90,33 @@ object ChannelSorter {
             vods.any { DIGIT.containsMatchIn(it.name) } ->
                 vods.sortWith(Comparator { a, b -> compareNatural(a.name, b.name) })
         }
+    }
+
+    /**
+     * 合并后的央视云端组内排序（2026-12-11 央视合并定稿）：CCTV 编号频道自然序在前 →
+     * CGTN 系随其后 → 4K/8K/风云剧场等非编号频道垫底。通用 [sort] 的自然序会把
+     * CCTV4K/CCTV8K 插进编号队列中间（4<5），不满足该定稿，故央视组单独走本规则。
+     */
+    fun sortMergedCctv(vods: MutableList<Vod>) {
+        if (vods.size < 2) return
+        vods.sortWith(Comparator { a, b ->
+            val ta = cctvMergedTier(a.name)
+            val tb = cctvMergedTier(b.name)
+            if (ta != tb) ta.compareTo(tb) else compareNatural(a.name, b.name)
+        })
+    }
+
+    /**
+     * 央视合并组内档位：0=CCTV 编号频道（CCTV1/CCTV5+/CCTV14…）1=CGTN 系 2=其它（4K/8K/剧场等）。
+     * 判定用归一名（[normKey]）锚定匹配整个频道名：「CCTV-5+体育赛事」归一后 CCTV5+ 命中 tier0，
+     * 而 CCTV8K/CCTV4K 因 8K/4K 后缀非纯编号落 tier2（containsMatchIn 会把 8 误当编号，不可用）。
+     */
+    private val CCTV_NUM_ONLY = Regex("^CCTV-?\\d+\\+?$")
+
+    private fun cctvMergedTier(name: String): Int = when {
+        CCTV_NUM_ONLY.matches(normKey(name)) -> 0
+        name.startsWith("CGTN") -> 1
+        else -> 2
     }
 
     private fun compareSatellite(a: String, b: String): Int {

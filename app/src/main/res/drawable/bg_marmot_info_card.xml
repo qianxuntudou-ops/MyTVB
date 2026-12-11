@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 直播切台信息卡背景：比 transparent_black_bg(#77000000) 更深的圆角半透明黑，压住画面保证可读 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#CC000000"/>
+    <corners android:radius="@dimen/px16"/>
+</shape>

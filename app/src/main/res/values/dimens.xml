@@ -108,6 +108,7 @@
     <dimen name="px620">620dip</dimen>
     <dimen name="px640">640dip</dimen>
     <dimen name="px650">650dip</dimen>
+    <dimen name="px660">660dip</dimen>
     <dimen name="px675">675dip</dimen>
     <dimen name="px700">700dip</dimen>
     <dimen name="px740">740dip</dimen>

@@ -50,5 +50,22 @@ object MarmotModels {
         @Transient var flv: Boolean = false
         /** 云端源标注的台标 URL（EXTINF tvg-logo，空=回落本地 CctvChannelLogo 映射）。 */
         @Transient var logo: String? = null
+
+        // ---- 多线路（2026-12-11 央视合并）：hd/net 双线由 CloudChannelSource.parse 合并挂载，
+        // official 由 CloudChannelMerger 按归一名匹配本地官方链路挂载；均为运行期数据，
+        // 缓存/收藏持久化不含这些字段（下次 parse/merge 重建），故 @Transient 与既有惯例一致。
+
+        /** net 线路 URL（云端公网域名源，EXTINF x-line="net"；空=无 net 线）。 */
+        @Transient var netUrl: String? = null
+        /** net 线路编码标注（与 [codec] 同源解析自 net 条 EXTINF）。 */
+        @Transient var netCodec: String = ""
+        /** net 线路上游声明的 UA（空=默认）。 */
+        @Transient var netUa: String = ""
+        /** net 线路是否 FLV 流。 */
+        @Transient var netFlv: Boolean = false
+        /** official 线路 URL（App 本地官方链路 tv.cctv.com/yangshipin pid；空=无官方线，仅央视组有）。 */
+        @Transient var officialUrl: String? = null
+        /** 当前线路："hd"（默认，[url] 即 hd 档 URL）/"net"/"official"。 */
+        @Transient var line: String = "hd"
     }
 }

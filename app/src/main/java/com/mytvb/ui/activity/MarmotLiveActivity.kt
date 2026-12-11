@@ -5,11 +5,16 @@ import com.mytvb.core.common.json.GsonHolder
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -18,6 +23,8 @@ import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 
 import androidx.activity.OnBackPressedCallback
 import androidx.lifecycle.Lifecycle
@@ -44,11 +51,14 @@ import com.mytvb.feature.cctv.CctvLiveQualityHook
 import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.feature.marmot.ChannelSorter
 import com.mytvb.feature.marmot.CctvChannelLogo
+import com.mytvb.feature.marmot.CloudChannelMerger
 import com.mytvb.feature.marmot.CloudChannelSource
 import com.mytvb.feature.marmot.EpgSource
+import com.mytvb.feature.marmot.LineSelector
 import com.mytvb.feature.marmot.MarmotCloudUpdate
 import com.mytvb.feature.marmot.MarmotJsBridge
 import com.mytvb.feature.marmot.MarmotLiveData
+import com.mytvb.feature.marmot.Programme
 import com.mytvb.feature.marmot.domain.HzItem
 import com.mytvb.feature.marmot.domain.MarmotModels.Live
 import com.mytvb.feature.marmot.domain.MarmotModels.Vod
@@ -56,11 +66,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 /**
  * TV 直播主界面（对标参考 utao `LiveActivity.java`，基于系统 WebView）。
@@ -86,6 +99,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         private const val TAG = "MarmotLiveActivity"
         /** 播放UI无操作自动隐藏延时（对齐普通视频播放器控制栏 5s）。 */
         private const val CONTROLLER_HIDE_DELAY_MS = 5_000L
+        /** 切台信息卡「直播播放中」态常驻时长（换台重置计时）。加载中/缓冲中态不自动隐藏。 */
+        private const val LIVE_NAME_CARD_VISIBLE_MS = 3_000L
         /** 掀盖后播放停滞监测：轮询间隔 / 判定卡顿阈值 / 单频道自动重载上限。 */
         private const val STALL_WATCH_INTERVAL_MS = 2_000L
         private const val STALL_RECOVER_THRESHOLD_MS = 8_000L
@@ -396,7 +411,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     /**
      * 崩溃后原地重建 WebView 并按当前形态续播：
      * - 原生播放/解析中：新 WebView 只收在后面，不打断原生播放；
-     * - 其余（currentVod 已就绪）：走 playCurrent（刷新按钮同款入口）按当前频道重载；
+     * - 其余（currentVod 已就绪）：走 playCurrent 按当前频道重载；
      * - 数据尚未就绪：新 WebView 保持空白，等正常起播流程使用。
      */
     private fun rebuildWebEngineAfterCrash() {
@@ -429,95 +444,55 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 return@launch
             }
             provinces.clear()
-            // 频道白名单（issue#106，二轮补全）：①CCTV 频道（url 含 tv.cctv.com/live/，
-            // createLivePlayer/原生直拉）；②「卫视」组的央视频网页频道（yangshipin.cn
-            // 整页加载）；③「央视频超清」组（原央视源2）中与央视组不重复的频道——
-            // CCTV4K/8K/16-4K、CGTN 六语种、风云/第一/怀旧剧场（用户要求频道补全，
-            // 超清档播不播得动由设备自己消化）。与央视组重复的 CCTV1-17 不放（避免
-            // 列表重复）；各省地方台站点未实测仍不放开。PR #53 全量放开维持不采纳。
+            // 央视合并（2026-12-11，数据层定稿）：频道列表只渲染云端 3 组「央视/卫视/凤凰」
+            // （「网络源·」前缀取消）。本地「央视」组（tv2.json）与「央视频超清」组按归一名
+            // （ChannelSorter.normKey）并入云端央视组：匹配上的挂 officialUrl（official 本地
+            // 线路），匹配不上的（CCTV5+/4K/8K/CGTN 分语种/剧场）作为纯官方单线频道留在
+            // 央视组；本地其余组（少儿/教育/省级等）不再单独成组。合并实现收敛在
+            // CloudChannelMerger（纯函数），initData 缓存入口与 applyCloudUpdate 新鲜清单
+            // 入口共用，保证组结构/收藏键体系一致。
             val allLives = MarmotLiveData.getLives()
-            // 央视组的 pid 集合（判重复用：央视频超清组里同 pid = 同频道）
-            val cctvGroupPids = allLives
-                .firstOrNull { it.name == "央视" }?.vods.orEmpty()
-                .mapNotNull { Regex("pid=(\\d+)").find(it.url)?.groupValues?.get(1) }
-                .toSet()
-            // 取消独立「少儿」分组（issue#173）：过滤后原少儿组只剩 CCTV-14 少儿，本属央视体系，
-            // 并入「央视」组按频道号自然排序（去重防云端 tv2.json 后续补录导致重复）
-            val shaoerCctvVods = allLives
-                .filter { it.name == "少儿" || it.tag == "shaoer" }
-                .flatMap { it.vods }
-                .filter { extractCctvChannelId(it.url) != null }
-            var cctvIndex = 0
-            for (live in allLives) {
-                if (live.name == "少儿" || live.tag == "shaoer") continue
-                // 筛选白名单频道，重建 Vod 的导航索引
-                val cctvVods = when (live.name) {
-                    "央视" -> {
-                        val base = live.vods.filter { extractCctvChannelId(it.url) != null }
-                        val existingUrls = base.mapTo(HashSet()) { it.url }
-                        base + shaoerCctvVods.filter { it.url !in existingUrls }
-                    }
-                    "卫视" -> live.vods.filter { it.url.contains("yangshipin.cn") }
-                    "央视频超清", "央视源2" -> live.vods.filter { vod ->
-                        val pid = Regex("pid=(\\d+)").find(vod.url)?.groupValues?.get(1)
-                        pid != null && pid !in cctvGroupPids
-                    }
-                    else -> live.vods.filter { extractCctvChannelId(it.url) != null }
-                }
-                if (cctvVods.isEmpty()) continue
-                // 构造只含白名单频道的分组副本（重新编 tagIndex/detailIndex）；
-                // 「央视源2」是旧数据名，显示统一为「央视频超清」
-                val displayName = if (live.name == "央视源2") "央视频超清" else live.name
-                val sortedVods = cctvVods.toMutableList()
-                // 所有分组统一排序（2026-12-01）：卫视按行政区划，央视等按频道号自然序。
-                // 「我的收藏」是 provinces 按分组顺序 flatMap 出来的，跟着自然有序。
-                ChannelSorter.sort(sortedVods, displayName)
-                sortedVods.forEachIndexed { j, vod ->
-                    vod.tagIndex = cctvIndex
-                    vod.detailIndex = j
-                    vod.key = "${cctvIndex}_$j"
-                }
-                val filteredLive = Live(tag = live.tag, name = displayName, index = cctvIndex,
-                    vods = sortedVods)
-                provinces.add(filteredLive)
-                cctvIndex++
-            }
-            // 云端精选源（GitHub 每日筛选产物）：追加到列表尾部。
             // 先读磁盘缓存让列表秒出；后台拉最新版（下次进入生效，与 MarmotCloudUpdate
             // 同模式，不阻塞首播）。直链 HLS 由 playCurrent 的 startDirectHlsLive 播放。
-            val cloudPrefix = getString(R.string.marmot_cloud_source_prefix)
-            val cloudCached = CloudChannelSource.loadCached(this@MarmotLiveActivity, cloudPrefix)
-            // H.264 回退（2026-11-30 用户定）：设备无 HEVC 硬解时，云端源只留非 HEVC 的
-            // （清单里同频道会带一条 H264 回退源 [FB]，优先用它）；某频道只有 HEVC 源
-            // （如 4K）则整组隐藏——留着只会让用户点到必然失败的源。
-            val hasHevcHw = deviceSupportsHevc
-            for (live in cloudCached) {
-                val useVods = if (hasHevcHw) {
-                    live.vods
-                } else {
-                    live.vods.filter { it.codec != "HEVC" }
+            val cloudCached = CloudChannelSource.loadCached(this@MarmotLiveActivity)
+            val mergedCloud = CloudChannelMerger.merge(cloudCached, allLives)
+            var cctvIndex = 0
+            if (mergedCloud.isNotEmpty()) {
+                // H.264 回退（2026-11-30 用户定；2026-12-11 多线路语义修订）：设备无 HEVC
+                // 硬解时，hd 为 HEVC 但 net 档非 HEVC 可播的频道保留且默认线路落 net
+                // （[LineSelector.filterHevc] 就地置 line），hd/net 全 HEVC 才隐藏——
+                // 留着只会让用户点到必然失败的源（纯官方单线频道 codec 为空不受影响）
+                val hasHevcHw = deviceSupportsHevc
+                for (live in mergedCloud) {
+                    val useVods = if (hasHevcHw) {
+                        live.vods
+                    } else {
+                        live.vods.mapNotNull { LineSelector.filterHevc(it, hasHevcHw) }
+                    }
+                    if (useVods.isEmpty()) {
+                        AppLog.i(TAG, "initData: 云端组 ${live.name} 无 HEVC 硬解且无 H264 源，隐藏")
+                        continue
+                    }
+                    if (!hasHevcHw) {
+                        AppLog.i(TAG, "initData: 云端组 ${live.name} ${live.vods.size}→" +
+                            "${useVods.size} 条（无 HEVC 硬解，已过滤 HEVC / 可播者默认 net 线）")
+                    }
+                    val filteredLive = Live(tag = live.tag, name = live.name, index = cctvIndex,
+                        vods = useVods.toMutableList())
+                    useVods.forEachIndexed { j, vod ->
+                        vod.tagIndex = cctvIndex
+                        vod.detailIndex = j
+                        vod.key = "${cctvIndex}_$j"
+                    }
+                    provinces.add(filteredLive)
+                    cctvIndex++
                 }
-                if (useVods.isEmpty()) {
-                    AppLog.i(TAG, "initData: 云端组 ${live.name} 无 HEVC 硬解且无 H264 源，隐藏")
-                    continue
-                }
-                if (!hasHevcHw) {
-                    AppLog.i(TAG, "initData: 云端组 ${live.name} ${live.vods.size}→" +
-                        "${useVods.size} 条（无 HEVC 硬解，已过滤 HEVC）")
-                }
-                val filteredLive = Live(tag = live.tag, name = live.name, index = cctvIndex,
-                    vods = useVods.toMutableList())
-                useVods.forEachIndexed { j, vod ->
-                    vod.tagIndex = cctvIndex
-                    vod.detailIndex = j
-                    vod.key = "${cctvIndex}_$j"
-                }
-                provinces.add(filteredLive)
-                cctvIndex++
-            }
-            if (cloudCached.isNotEmpty()) {
-                AppLog.i(TAG, "initData: 云端源缓存 ${cloudCached.size} 组/" +
-                    "${cloudCached.sumOf { it.vods.size }} 频道")
+                AppLog.i(TAG, "initData: 云端合并源 ${mergedCloud.size} 组/" +
+                    "${mergedCloud.sumOf { it.vods.size }} 频道")
+            } else {
+                // 云端缓存为空（首次安装且拉取失败/缓存损坏）：回落纯本地央视体系白名单组
+                //（现网兜底行为），本地「央视/央视频超清/卫视」照旧成组
+                buildLocalFallbackProvinces(allLives)
             }
             AppLog.i(TAG, "initData: 频道白名单过滤后 ${provinces.size} 个分组，" +
                 "${provinces.sumOf { it.vods.size }} 个频道")
@@ -535,7 +510,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             // 键迁移（一次性，写回后不再执行）：
             // ① 云端：历史 "cloud_组#频道名" → "cloud#频道名"（分组会改名，如 付费→凤凰）
             // ② 本地：历史 URL 键 → "local#频道名"（频道表每日更新，URL 会变，用 URL 必丢）
-            val migratedFavorites = favoriteUrls.mapTo(LinkedHashSet()) { key ->
+            var migratedFavorites = favoriteUrls.mapTo(LinkedHashSet()) { key ->
                 Regex("^cloud_[^#]+#(.+)$").find(key)?.let { "cloud#${it.groupValues[1]}" } ?: key
             }
             var urlKeyMigrated = 0
@@ -551,11 +526,20 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     }
                 }
             }
+            // ③ 央视合并迁移（2026-12-11，一次性幂等）：本地官方 URL 键（tv.cctv.com/live/*
+            //    / yangshipin.cn/*）对上合并频道 officialUrl 的、以及 local#名字 键归一名
+            //    匹配上云端合并频道的 → "cloud#合并频道名"——本地央视/央视频超清组并入云端
+            //    央视组后旧键必失配，不迁收藏就丢；匹配不上/已是 cloud# 的原样保留（幂等：
+            //    迁移产物不再命中任何迁移分支）。纯函数在 CloudChannelMerger，可单测。
+            val beforeCctvMergeSet = LinkedHashSet(migratedFavorites)
+            migratedFavorites = CloudChannelMerger.migrateFavoriteKeys(migratedFavorites, provinces)
+            val cctvKeyMigrated = beforeCctvMergeSet.count { it !in migratedFavorites }
             if (migratedFavorites != favoriteUrls) {
                 favoriteUrls.clear()
                 favoriteUrls.addAll(migratedFavorites)
                 CctvPlayerPrefs.setFavoriteChannelUrls(this@MarmotLiveActivity, favoriteUrls)
-                AppLog.i(TAG, "收藏键迁移: URL 键迁移 $urlKeyMigrated 个，共 ${favoriteUrls.size} 个键")
+                AppLog.i(TAG, "收藏键迁移: URL 键迁移 $urlKeyMigrated 个，" +
+                    "央视合并迁移 $cctvKeyMigrated 个，共 ${favoriteUrls.size} 个键")
             }
             var favoriteMatched = 0
             provinces.flatMap { it.vods }.forEach { vod ->
@@ -566,14 +550,16 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             }
             AppLog.i(TAG, "收藏回填: ${favoriteUrls.size} 个键，命中 $favoriteMatched 个频道")
             rebuildFavoriteLive()
-            // 3. 恢复上次观看频道：优先按保存的 URL 反查（白名单频道），否则回退首个频道
+            // 3. 恢复上次观看频道：优先按保存的 URL 反查（hd 直链或合并频道的 official
+            //    官方链路——上次播的还是本地央视时 url 已是官方链接），否则回退首个频道
             val lastUrl = withContext(Dispatchers.IO) {
                 CctvPlayerPrefs.getLastChannelUrl(this@MarmotLiveActivity)
             }
             val savedFavContext = withContext(Dispatchers.IO) {
                 CctvPlayerPrefs.getLastPlayContextFavorites(this@MarmotLiveActivity)
             }
-            currentVod = provinces.flatMap { it.vods }.firstOrNull { it.url == lastUrl }
+            currentVod = provinces.flatMap { it.vods }
+                .firstOrNull { it.url == lastUrl || it.officialUrl == lastUrl }
                 ?: provinces.first().vods.first()
             if (currentVod == null) {
                 AppToast.show(this@MarmotLiveActivity, R.string.activity_no_channels)
@@ -586,7 +572,6 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 CctvPlayerPrefs.setLastPlayContextFavorites(this@MarmotLiveActivity, false)
             }
             playCurrent()
-            AppToast.show(this@MarmotLiveActivity, R.string.activity_remote_switch_channel_tip)
             // 2. 首播已发起：后台更新 tv-web（版本变化下次进入生效，不打断当前播放）
             launch {
                 val updated = withContext(Dispatchers.IO) {
@@ -599,7 +584,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             // 3. 后台刷新云端精选源（带镜像轮换；拉到新版立即生效，见 applyCloudUpdate）
             launch {
                 val fresh = withContext(Dispatchers.IO) {
-                    runCatching { CloudChannelSource.fetchAndCache(this@MarmotLiveActivity, cloudPrefix) }
+                    runCatching { CloudChannelSource.fetchAndCache(this@MarmotLiveActivity) }
                         .onFailure { AppLog.e(TAG, "云端源刷新异常: ${it.javaClass.simpleName}: ${it.message}", it) }
                         .getOrDefault(emptyList())
                 }
@@ -622,21 +607,88 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                         .getOrDefault(false)
                 }
                 if (epgReady && isControllerShowing) updateControllerTitle()
+                // EPG 后台就绪补刷：切台常先于加载完成（首进页要下载 6.4MB e.xml），
+                // 卡片显示时 EPG 两行还是空表查询结果（隐藏）；就绪后卡片若仍在
+                // 4s 窗口内，补刷一次节目单（频道无匹配数据的行保持隐藏，不硬造）
+                if (binding.marmotInfoCard.visibility == View.VISIBLE) {
+                    updateCardEpg(currentVod)
+                }
+                // 进页快照外的云端频道缺口兜底（与 ensureLoaded 同协程串行，无写竞态）
+                ensureEpgForProvinces()
             }
         }
     }
 
     /**
-     * 应用后台拉到的新版云端精选源（2026-12-01）。
+     * 云端合并源为空时的纯本地兜底分组（现网白名单行为，2026-12-11 央视合并前一直是
+     * 主路径）：「央视」组（tv.cctv.com/live/ 原生直拉）+ 少儿组 CCTV-14 +「央视频超清」
+     * 组（yangshipin pid，旧数据名「央视源2」显示统一）+「卫视」组（yangshipin）；
+     * 其余本地组（少儿省级台/教育/各省地方台等）不过白名单不放开。云端缓存恢复后
+     * 下次启动自动回到 3 组合并结构。
+     */
+    private fun buildLocalFallbackProvinces(allLives: List<Live>) {
+        // 央视组的 pid 集合（判重复用：央视频超清组里同 pid = 同频道）
+        val cctvGroupPids = allLives
+            .firstOrNull { it.name == "央视" }?.vods.orEmpty()
+            .mapNotNull { Regex("pid=(\\d+)").find(it.url)?.groupValues?.get(1) }
+            .toSet()
+        // 取消独立「少儿」分组（issue#173）：少儿组只剩 CCTV-14 少儿属央视体系，并入央视组
+        val shaoerCctvVods = allLives
+            .filter { it.name == "少儿" || it.tag == "shaoer" }
+            .flatMap { it.vods }
+            .filter { extractCctvChannelId(it.url) != null }
+        var cctvIndex = provinces.size
+        for (live in allLives) {
+            if (live.name == "少儿" || live.tag == "shaoer") continue
+            val cctvVods = when (live.name) {
+                "央视" -> {
+                    val base = live.vods.filter { extractCctvChannelId(it.url) != null }
+                    val existingUrls = base.mapTo(HashSet()) { it.url }
+                    base + shaoerCctvVods.filter { it.url !in existingUrls }
+                }
+                "卫视" -> live.vods.filter { it.url.contains("yangshipin.cn") }
+                "央视频超清", "央视源2" -> live.vods.filter { vod ->
+                    val pid = Regex("pid=(\\d+)").find(vod.url)?.groupValues?.get(1)
+                    pid != null && pid !in cctvGroupPids
+                }
+                else -> live.vods.filter { extractCctvChannelId(it.url) != null }
+            }
+            if (cctvVods.isEmpty()) continue
+            // 构造只含白名单频道的分组副本（重新编 tagIndex/detailIndex）；
+            // 「央视源2」是旧数据名，显示统一为「央视频超清」
+            val displayName = if (live.name == "央视源2") "央视频超清" else live.name
+            val sortedVods = cctvVods.toMutableList()
+            // 所有分组统一排序（2026-12-01）：卫视按行政区划，央视等按频道号自然序。
+            ChannelSorter.sort(sortedVods, displayName)
+            sortedVods.forEachIndexed { j, vod ->
+                vod.tagIndex = cctvIndex
+                vod.detailIndex = j
+                vod.key = "${cctvIndex}_$j"
+            }
+            provinces.add(Live(tag = live.tag, name = displayName, index = cctvIndex,
+                vods = sortedVods))
+            cctvIndex++
+        }
+        AppLog.i(TAG, "initData: 云端合并源为空，纯本地兜底 ${provinces.size} 组")
+    }
+
+    /**
+     * 应用后台拉到的新版云端精选源（2026-12-01；2026-12-11 起入参先过央视合并）。
      *
      * 原实现只写缓存「下次进入生效」，用户不重启 app 就永远停在旧清单——
      * 旧清单里的 CCTV13 是河北纪实流冒充的 TVU 测试卡，用户反复反馈看不了。
      * 现在拉到新版立即替换列表；正在播的云端频道若换了源，直接切到新源。
      *
-     * 步骤：删旧云端分组 → 按 HEVC 能力追加新分组并重建导航索引 → 回填收藏 →
-     * 浮层若开着就重建两排列表（不抢左排焦点）。
+     * 步骤：新鲜清单先与本地官方链路合并（[CloudChannelMerger.merge]，与 initData
+     * 同一实现，officialUrl/纯官方单线才不会在热更后丢失）→ 删旧云端分组 → 按 HEVC
+     * 能力追加新分组并重建导航索引 → 回填收藏 → 浮层若开着就重建两排列表（不抢左排焦点）。
      */
-    private fun applyCloudUpdate(fresh: List<Live>) {
+    private fun applyCloudUpdate(rawFresh: List<Live>) {
+        val fresh = CloudChannelMerger.merge(rawFresh, MarmotLiveData.getLives())
+        if (fresh.isEmpty()) {
+            AppLog.i(TAG, "云端源更新: 合并后为空，忽略本次热更")
+            return
+        }
         val firstCloud = provinces.indexOfFirst { it.tag.startsWith("cloud_") }
         // 分组要整体重建，先把正在播的云端频道按「频道名」记下来（URL 会变，名字稳定）
         val playingCloudName = currentVod
@@ -647,7 +699,12 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         if (firstCloud >= 0) provinces.subList(firstCloud, provinces.size).clear()
         var nextIndex = provinces.size
         for (live in fresh) {
-            val vods = if (deviceSupportsHevc) live.vods else live.vods.filter { it.codec != "HEVC" }
+            // HEVC 过滤与 initData 同语义（hd HEVC 但 net 可播 → 保留且默认 net，全 HEVC 才隐藏）
+            val vods = if (deviceSupportsHevc) {
+                live.vods
+            } else {
+                live.vods.mapNotNull { LineSelector.filterHevc(it, deviceSupportsHevc) }
+            }
             if (vods.isEmpty()) {
                 AppLog.i(TAG, "云端源更新: ${live.name} 无当前设备可解的源，跳过")
                 continue
@@ -681,6 +738,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             }
         }
 
+        // 云端热更合并进来的频道不在 EPG 进页快照过滤集内（缺口整个会话补不上），
+        // 对缺口频道做一次增量补解析（无缺口/无缓存静默；成功且信息卡可见会补刷）
+        ensureEpgForProvinces()
+
         // 频道浮层开着：重建两排列表；焦点在右排才恢复焦点，避免打断左排浏览
         if (!isChannelMenuShowing) return
         val groups = displayGroups
@@ -692,7 +753,11 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         groupAdapter.submitList(groups) {
             val live = groups.getOrNull(currentProvinceIndex) ?: return@submitList
             channelAdapter.currentPlayingUrl = currentVod?.url
-            channelAdapter.submitList(live.vods) {
+            // 提交快照副本而非 live.vods 引用：favoriteLive.vods 会被 rebuildFavoriteLive
+            // 原地 clear+addAll，直接引用会让 AsyncListDiffer 的 diff 基线被原地篡改
+            // （diff 判定无变化不 notify，RecyclerView 与数据集位移错位 → IndexOutOfBounds，
+            // 见 toggleFavorite 处根因注释）
+            channelAdapter.submitList(live.vods.toList()) {
                 if (!focusInChannels) return@submitList
                 binding.channelList.post {
                     val vod = currentVod ?: return@post
@@ -720,6 +785,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             stallWatchChannelUrl = vod.url
             stallRecoveryCount = 0
             nativeErrorCount = 0
+            // 新切台周期：链尾回落 hd 的资格重置（每周期只自动回 hd 一次，防降级循环）
+            hdFallbackUsedForChannel = false
             // 假档校验状态随频道重置（换台才重置；同频道降档重播不重置，防降档循环）
             qualityVerifiedForChannel = false
             qualityFallbackDone = false
@@ -728,40 +795,48 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             cctvQualityProvider.restoreUserChoiceOnChannelSwitch()
             AppLog.i(TAG, "playCurrent: 换台恢复画质档 ${cctvQualityProvider.current.label}")
         }
+        // 线路分发（2026-12-11 三线路）：按 vod.line 取实际播放目标（hd=url 档 / net=net 档
+        // 字段 / official=官方链接走页面链路分支），net 缺失回退 hd 时把实际档回写 vod.line，
+        // 保证起播失败的降级链从实际失败档起算（见 LineSelector）。
+        val target = LineSelector.playTargetFor(vod)
+        vod.line = target.line
         // CCTV 直播频道（tv.cctv.com/live/）：优先原生直拉流（vdn 解析 + H5e 原生解密 +
         // ExoPlayer 播放，issue#106 阶段二——WebView 内 JS 解密跟不上是盒子卡顿/先声后画的根因）；
         // 央视频频道（yangshipin.cn/tv/home?pid=，超清/卫视组）：CMG 三步签名链 + 有状态
         // wasm 解密原生直拉（同开关「直播极速模式」，失败回退整页 WebView 劫持）；
         // 原生关闭或失败时回退 WebView 自构 HTML（createLivePlayer，画质可切，对标 v1.5.8）；
         // 其它频道：维持原 Marmot 方式（加载完整页面 + tv.user.js 劫持）。
-        val channelId = extractCctvChannelId(vod.url)
+        // official 线（tv.cctv.com/yangshipin 链接）由下面的 channelId/pid 判定天然路由到
+        // 页面链路分支，不进直链播放（LineSelector.playTargetFor 契约）。
+        val channelId = extractCctvChannelId(target.url)
         if (channelId != null && nativeLiveEnabled) {
             AppLog.i(TAG, "playCurrent: CCTV 原生直拉 channelId=$channelId quality=${cctvQualityProvider.current.label}")
             startNativeLive(channelId, cctvQualityProvider.current)
         } else {
-            val cmgPid = com.mytvb.feature.cctv.cmg.CmgChannelCatalog.pidFromUrl(vod.url)
+            val cmgPid = com.mytvb.feature.cctv.cmg.CmgChannelCatalog.pidFromUrl(target.url)
             val cmgCnlid = cmgPid?.let { com.mytvb.feature.cctv.cmg.CmgChannelCatalog.cnlidOf(it) }
             if (cmgPid != null && cmgCnlid != null && nativeLiveEnabled) {
                 AppLog.i(TAG, "playCurrent: 央视频原生直拉 pid=$cmgPid cnlid=$cmgCnlid name=${vod.name}")
                 startCmgNativeLive(cmgPid, cmgCnlid)
             } else if (channelId != null) {
                 playCctvViaWebView(channelId)
-            } else if (vod.url.contains(".m3u8", ignoreCase = true) || vod.flv) {
+            } else if (target.url.contains(".m3u8", ignoreCase = true) || target.flv) {
                 // 云端精选源（HLS/FLV 直链）：原生 ExoPlayer 直拉，不走央视 vdn 解密链
-                AppLog.i(TAG, "playCurrent: 云端直链 ${if (vod.flv) "FLV" else "HLS"} url=${vod.url.take(80)}")
-                startDirectHlsLive(vod.url, vod.ua, vod.flv)
+                AppLog.i(TAG, "playCurrent: 云端直链 line=${target.line} " +
+                    "${if (target.flv) "FLV" else "HLS"} url=${target.url.take(80)}")
+                startDirectHlsLive(target.url, target.ua, target.flv)
             } else {
-                AppLog.i(TAG, "playCurrent: Marmot 模式 url=${vod.url}")
+                AppLog.i(TAG, "playCurrent: Marmot 模式 url=${target.url}")
                 // 非 CCTV 整页劫持：先显示全黑遮罩，并确保遮罩真正绘制上屏后再加载官网网页，
                 // 避免 WebView 首帧快于遮罩布局导致官网网页闪现
                 stopNativeLivePlayer()
                 showVideoCover {
-                    webEngine?.loadUrl(vod.url)
+                    webEngine?.loadUrl(target.url)
                 }
             }
         }
         showLiveName(vod.name)
-        // 播放UI若还显示着（刷新按钮触发），同步刷新控制栏标题
+        // 播放UI若还显示着，同步刷新控制栏标题
         if (isControllerShowing) updateControllerTitle()
         // 记录上次观看频道
         CctvPlayerPrefs.setLastChannelUrl(this, vod.url)
@@ -822,6 +897,24 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     /** 当前是否云端直链形态（凤凰 FLV/HLS 直链）：hideVideoCover 据此选直链停滞监测，
      *  防止 CCTV 的 nativeStall 监测在直链频道上误触发、与 directStall 互抢恢复计数。 */
     private var directHlsActive = false
+
+    /** 直链本线路是否已出过首帧：起播失败（error/超时且未出首帧）与播放中失败的分流判据，
+     *  起播失败走线路降级（fallbackToNextLine），播放中失败走现有限次重播。 */
+    private var directHlsFirstFrame = false
+
+    /** 直链起播超时（无首帧→线路降级），节奏与 CCTV 原生 NATIVE_STARTUP_TIMEOUT_MS 同款 12s。 */
+    private val directHlsStartupTimeoutRunnable = Runnable {
+        if (directHlsFirstFrame) return@Runnable
+        AppLog.w(TAG, "云端直链起播超时（无首帧），尝试线路降级 line=${currentVod?.line}")
+        if (!fallbackToNextLine("直链起播超时")) {
+            // 链尾（三线全败）：遮罩保留不掀（掀盖会起停滞监测→重播同链路→循环），
+            // 停监测后提示手动处理，不再自动循环
+            mainHandler.removeCallbacks(hideVideoCoverRunnable)
+            stopDirectHlsStallWatch()
+            hideLiveNameCardNow()
+            AppToast.show(this, R.string.marmot_stall_give_up)
+        }
+    }
 
     /** 原生连续错误计数（1 次重试、2 次回退 WebView；切台/手动刷新清零）。 */
     private var nativeErrorCount = 0
@@ -885,7 +978,6 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
      */
     private fun startDirectHlsLive(url: String, ua: String = "", flv: Boolean = false) {
         showVideoCover(pollWeb = false) {
-            updateVideoCoverText(getString(R.string.cctv_stage_connecting))
             stopNativeLivePlayer()
             binding.webviewWrapper.visibility = View.GONE
             binding.nativePlayerView.visibility = View.VISIBLE
@@ -924,7 +1016,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             )
             player.playWhenReady = true
             player.prepare()
-            updateVideoCoverText(getString(R.string.cctv_stage_buffering))
+            // 本线路起播判定计时：首帧出即撤；12s 无首帧视为本线路起播失败→沿链降级
+            directHlsFirstFrame = false
+            mainHandler.removeCallbacks(directHlsStartupTimeoutRunnable)
+            mainHandler.postDelayed(directHlsStartupTimeoutRunnable, NATIVE_STARTUP_TIMEOUT_MS)
             AppLog.i(TAG, "云端直链起播 ${if (flv) "FLV" else "HLS"} url=${url.take(80)} ua=${ua.ifEmpty { "默认" }}")
         }
     }
@@ -940,6 +1035,12 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 else -> "$playbackState"
             }
             AppLog.i(TAG, "directHls state=$name")
+            // 信息卡状态联动（仅卡片可见时生效）：BUFFERING 转「缓冲中」，READY 转「直播播放中」启 3s 计时
+            when (playbackState) {
+                androidx.media3.common.Player.STATE_BUFFERING -> enterCardBuffering()
+                androidx.media3.common.Player.STATE_READY -> enterCardPlaying()
+                else -> {}
+            }
             if (playbackState == androidx.media3.common.Player.STATE_ENDED) {
                 // 直播流被服务器断开（签名入口的 txTime 过期/推流中断）时 ExoPlayer 走
                 // ENDED 而非报错，BUFFERING 停滞监测抓不到——按停滞恢复同款限次重播
@@ -949,6 +1050,11 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         }
 
         override fun onRenderedFirstFrame() {
+            // 本线路起播成功：撤起播超时、立起播成功标记（之后的 error/断流归播放中失败，
+            // 走现有限次重播而非线路降级）
+            directHlsFirstFrame = true
+            mainHandler.removeCallbacks(directHlsStartupTimeoutRunnable)
+            enterCardPlaying()
             if (binding.videoCover.visibility == View.VISIBLE) {
                 AppLog.i(TAG, "云端直链首帧，掀盖")
                 hideVideoCover()
@@ -959,9 +1065,21 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
             // HEVC 源在无 HEVC 解码器的设备上会走到这里（MediaCodec 找不到解码器）
             AppLog.e(TAG, "云端直链播放错误: ${error.errorCodeName} ${error.message}")
+            // 播放错误立即隐藏信息卡（降级重播由 playCurrent→showLiveName 按缓冲态重新拉起）
+            hideLiveNameCardNow()
+            // 起播阶段失败（未出首帧）：不再原地限次重播（同链路重播大概率同样失败），
+            // 直接沿 hd→net→official 降级；链尾走下方现有放弃提示，不循环
+            if (!directHlsFirstFrame) {
+                hideVideoCover()
+                if (!fallbackToNextLine("起播失败 ${error.errorCodeName}")) {
+                    stopDirectHlsStallWatch()
+                    AppToast.show(this@MarmotLiveActivity, "该源无法播放: ${error.errorCodeName}")
+                }
+                return
+            }
             hideVideoCover()
-            // 慢速源起播撞读超时（issue#193 凤凰香港「打不开」形态）：与 BUFFERING 停滞
-            // 共用限次重播；计满后提示放弃，不再弹「无法播放」后卡死
+            // 播放中失败：与 BUFFERING 停滞共用限次重播（issue#193 凤凰香港限速形态）；
+            // 计满后提示放弃，不再弹「无法播放」后卡死
             if (stallRecoveryCount < STALL_MAX_AUTO_RECOVERY) {
                 recoverDirectHlsStall()
             } else {
@@ -969,6 +1087,41 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 AppToast.show(this@MarmotLiveActivity, "该源无法播放: ${error.errorCodeName}")
             }
         }
+    }
+
+    /**
+     * 直链起播失败沿线路链降级（hd→net→official，[LineSelector.nextLineAfter] 从当前
+     * 实际失败档继续往下）：切 [Vod.line] 并重播当前频道，toast 提示已切到的线路；
+     * 返回 false=当前已是链尾（三线全败且 hd 回落兜底也用掉/不可用），
+     * 调用方走现有放弃提示、不再循环。
+     */
+    private fun fallbackToNextLine(reason: String): Boolean {
+        val vod = currentVod ?: return false
+        val next = LineSelector.nextLineAfter(vod, deviceSupportsHevc, vod.line)
+        if (next == null) {
+            // 链尾兜底回落：net/official 全败时切回 hd 重播一次（源瞬时故障，hd 直链大概率
+            // 已恢复）。shouldFallBackToHd 约束链尾+非 hd 失败+hd 可播，配合本切台周期
+            // 只回一次的标记（换台/手选线清）防止 net↔hd 降级死循环
+            if (LineSelector.shouldFallBackToHd(vod, deviceSupportsHevc, vod.line, hdFallbackUsedForChannel)) {
+                hdFallbackUsedForChannel = true
+                AppLog.w(TAG, "线路降级: 链尾回落 hd ${vod.name} ${vod.line} -> hd（$reason）")
+                vod.line = LineSelector.LINE_HD
+                AppToast.show(this, R.string.marmot_line_switched_hd)
+                playCurrent()
+                return true
+            }
+            AppLog.w(TAG, "线路降级: 无更多线路（$reason）line=${vod.line}")
+            return false
+        }
+        AppLog.w(TAG, "线路降级: ${vod.name} ${vod.line} -> $next（$reason）")
+        vod.line = next
+        AppToast.show(
+            this,
+            if (next == LineSelector.LINE_NET) R.string.marmot_line_switched_net
+            else R.string.marmot_line_switched_official
+        )
+        playCurrent()
+        return true
     }
 
     /**
@@ -988,7 +1141,6 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         // 延迟释放后须显式取消，防两轮解析并发以后完成者播错频道
         nativeLiveJob?.cancel()
         showVideoCover(pollWeb = false) {
-            updateVideoCoverText(getString(R.string.cctv_stage_resolving))
             nativeLiveJob = CoroutineScope(Dispatchers.Main).launch {
                 val stream = try {
                     com.mytvb.feature.cctv.h5e.CctvVdnResolver.resolveLive(channelId, quality.bRange)
@@ -1002,7 +1154,6 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     return@launch
                 }
                 if (isFinishing || isDestroyed) return@launch
-                updateVideoCoverText(getString(R.string.cctv_stage_connecting))
                 // 解析成功：此刻才释放旧播放器并切换视图形态（原生视图顶替 WebView，遮罩之下用户无感）
                 stopNativeLivePlayer()
                 binding.webviewWrapper.visibility = View.GONE
@@ -1079,7 +1230,6 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 player.playWhenReady = true
                 player.prepare()
                 mainHandler.postDelayed(nativeStartupTimeoutRunnable, NATIVE_STARTUP_TIMEOUT_MS)
-                updateVideoCoverText(getString(R.string.cctv_stage_buffering))
                 AppLog.i(TAG, "原生直拉已起播请求 url=${stream.hlsUrl.take(80)}")
             }
         }
@@ -1100,7 +1250,6 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         // 同 CCTV 原生路径：旧播放器延迟到三步签名链解析成功后释放（issue#106 换台提速）
         nativeLiveJob?.cancel()
         showVideoCover(pollWeb = false) {
-            updateVideoCoverText(getString(R.string.cctv_stage_resolving))
             nativeLiveJob = CoroutineScope(Dispatchers.Main).launch {
                 val stream = try {
                     com.mytvb.feature.cctv.cmg.CmgLiveStreamResolver.resolveLive(
@@ -1115,7 +1264,6 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     return@launch
                 }
                 if (isFinishing || isDestroyed) return@launch
-                updateVideoCoverText(getString(R.string.cctv_stage_connecting))
                 // 解析成功：此刻才释放旧播放器并切换视图形态
                 stopNativeLivePlayer()
                 binding.webviewWrapper.visibility = View.GONE
@@ -1166,7 +1314,6 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 player.playWhenReady = true
                 player.prepare()
                 mainHandler.postDelayed(nativeStartupTimeoutRunnable, NATIVE_STARTUP_TIMEOUT_MS)
-                updateVideoCoverText(getString(R.string.cctv_stage_buffering))
                 AppLog.i(TAG, "央视频原生直拉已起播请求 url=${stream.hlsUrl.take(90)} tag=${stream.playerTag}")
             }
         }
@@ -1243,6 +1390,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     "par=${videoSize.pixelWidthHeightRatio}"
             )
             verifyQualityIsReal(videoSize.height)
+            // 信息卡显示中则刷新画质小字：换台瞬间读到的是旧流尺寸，真实解码尺寸到位后覆盖
+            if (binding.marmotInfoCard.visibility == View.VISIBLE) updateCardTechInfo()
         }
     }
 
@@ -1258,10 +1407,17 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 else -> "$playbackState"
             }
             AppLog.i(TAG, "nativePlayer state=$name")
+            // 信息卡状态联动（仅卡片可见时生效）：BUFFERING 转「缓冲中」，READY 转「直播播放中」启 3s 计时
+            when (playbackState) {
+                androidx.media3.common.Player.STATE_BUFFERING -> enterCardBuffering()
+                androidx.media3.common.Player.STATE_READY -> enterCardPlaying()
+                else -> {}
+            }
         }
 
         override fun onRenderedFirstFrame() {
             mainHandler.removeCallbacks(nativeStartupTimeoutRunnable)
+            enterCardPlaying()
             if (binding.videoCover.visibility == View.VISIBLE) {
                 AppLog.i(TAG, "原生直拉首帧，掀盖")
                 hideVideoCover()
@@ -1271,6 +1427,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
             AppLog.e(TAG, "原生直拉播放错误 count=$nativeErrorCount: ${error.errorCodeName}")
+            // 播放错误立即隐藏信息卡（重试/回退 WebView 成功起播后由 playCurrent 重新拉起）
+            hideLiveNameCardNow()
             nativeErrorCount++
             if (nativeErrorCount <= 1) {
                 if (!restartNativeForCurrentChannel()) {
@@ -1302,6 +1460,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         if (stallRecoveryCount > STALL_MAX_AUTO_RECOVERY) {
             AppLog.w(TAG, "nativeStall: 卡顿超自动重载上限 name=$name，停止监测等手动处理")
             stopNativeStallWatch()
+            hideLiveNameCardNow()
             AppToast.show(this@MarmotLiveActivity, R.string.marmot_stall_give_up)
             return
         }
@@ -1334,6 +1493,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         if (stallRecoveryCount > STALL_MAX_AUTO_RECOVERY) {
             AppLog.w(TAG, "directStall: 停滞超自动恢复上限 name=$name，停止监测等手动处理")
             stopDirectHlsStallWatch()
+            hideLiveNameCardNow()
             AppToast.show(this, R.string.marmot_stall_give_up)
             return
         }
@@ -1391,8 +1551,9 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         nativeLiveJob = null
         mainHandler.removeCallbacks(nativeStartupTimeoutRunnable)
         stopNativeStallWatch()
-        // 云端直链的停滞监测随播放器一起停（切台/退出/回 WebView 都经过这里）
+        // 云端直链的停滞监测与起播超时随播放器一起停（切台/退出/回 WebView 都经过这里）
         stopDirectHlsStallWatch()
+        mainHandler.removeCallbacks(directHlsStartupTimeoutRunnable)
         directHlsActive = false
         com.mytvb.feature.cctv.h5e.CctvH5eDecryptor.cancelPendingDecrypts()
         // 切台/退出：清掉上一轮的预取交接缓存（旧频道分片与已解密数据），
@@ -1517,9 +1678,368 @@ $scriptTags
         """.trimIndent()
     }
 
-    /** 切台时用通用 Toast 短暂显示频道名。 */
+    /** 信息卡状态行三态。 */
+    private enum class CardPhase {
+        /** 加载中：切台/重播入口起、播放器尚未进入 BUFFERING（含解析/取址阶段）。 */
+        LOADING,
+        /** 缓冲中：ExoPlayer STATE_BUFFERING。 */
+        BUFFERING,
+        /** 直播播放中：STATE_READY / 首帧 / WebView 掀盖。 */
+        PLAYING
+    }
+
+    /** 信息卡当前状态行阶段（状态回调去重用），[showLiveName] 换台重置为 [CardPhase.LOADING]。 */
+    private var cardPhase = CardPhase.LOADING
+
+    /** 状态行行尾缓冲转圈（代码按比例创建插入 [BufferSpinnerView]，XML 不占位）。 */
+    private var cardSpinner: BufferSpinnerView? = null
+
+    /**
+     * 切台信息卡自动隐藏任务：仅「直播播放中」态挂 [LIVE_NAME_CARD_VISIBLE_MS] 计时；
+     * 加载中/缓冲中态不自动隐藏（2026-12 用户裁决：一直显示直到能播或出错）。
+     */
+    private val hideLiveNameRunnable = Runnable {
+        binding.marmotInfoCard.visibility = View.GONE
+    }
+
+    /**
+     * 切台提示信息卡（替代原 AppToast 纯文本）：填频道名/EPG/画质小字并按 marmot_root
+     * 实测宽比例定尺寸后显示。切台先按「加载中」态展示（**不启动自动隐藏计时**，防
+     * 起播慢时卡片空转消失），BUFFERING 后由 [enterCardBuffering] 切「缓冲中」，转
+     * READY/首帧/掀盖后由 [enterCardPlaying] 切「直播播放中」并启动
+     * [LIVE_NAME_CARD_VISIBLE_MS] 自动隐藏；播放错误/放弃恢复路径由 [hideLiveNameCardNow]
+     * 收卡。EPG/画质查不到的行对应 View 隐藏，不占位。
+     */
     private fun showLiveName(name: String) {
-        AppToast.show(this, name)
+        val vod = currentVod
+        binding.cardChannelName.text = name
+        updateCardEpg(vod)
+        updateCardTechInfo()
+        applyCardMetrics()
+        binding.marmotInfoCard.visibility = View.VISIBLE
+        // 新一轮切台：强制回「加载中」态（重置去重标记并清掉可能残留的隐藏计时）
+        enterCardLoading()
+    }
+
+    /**
+     * 状态行文本：状态词 + 「 · 线路 n/n」（zh「直播播放中 · 线路 1/1」/ en
+     * 「Now playing live · Line 1/1」形，拼接词序按各语言 strings 习惯）。
+     */
+    private fun cardStatusText(phase: CardPhase): String =
+        getString(
+            when (phase) {
+                CardPhase.LOADING -> R.string.marmot_card_loading
+                CardPhase.BUFFERING -> R.string.marmot_card_buffering
+                CardPhase.PLAYING -> R.string.marmot_card_playing
+            }
+        ) + " · " + cardLineText()
+
+    /**
+     * 「线路 n/n」数据源：[LineSelector.playableLines] 返回该频道**实际拥有且设备可播**
+     * 的线路链（hd/net/official，云端源解析挂载的真实多线数据），当前位次取 [Vod.line]
+     * 在链中的下标。链空（纯页面链路频道/异常态）如实显示 1/1，不硬造多线路。
+     */
+    private fun cardLineText(): String {
+        val vod = currentVod
+        val lines = if (vod != null) LineSelector.playableLines(vod, deviceSupportsHevc) else emptyList()
+        val idx = vod?.let { lines.indexOf(it.line) } ?: -1
+        return getString(R.string.marmot_card_line_fmt, idx + 1, max(lines.size, 1))
+    }
+
+    /**
+     * 信息卡切「加载中 · 线路 n/n」态（解析/取址阶段，播放器尚未进 BUFFERING）：
+     * 行尾转圈亮起、取消可能残留的「直播播放中」隐藏计时。加载中态**不自动隐藏**，
+     * 一直显示直到 BUFFERING / 能播 / 出错收卡；换台重入经 [showLiveName] 强制回本态。
+     */
+    private fun enterCardLoading() {
+        if (binding.marmotInfoCard.visibility != View.VISIBLE) return
+        cardPhase = CardPhase.LOADING
+        binding.cardStatus.text = cardStatusText(CardPhase.LOADING)
+        cardSpinner?.visibility = View.VISIBLE
+        mainHandler.removeCallbacks(hideLiveNameRunnable)
+    }
+
+    /**
+     * 信息卡切「缓冲中 · 线路 n/n」态：行尾转圈亮起、取消可能残留的隐藏计时。
+     * 缓冲中态**不自动隐藏**（原 12s 兜底已撤，用户裁决：一直显示直到能播或出错）。
+     * 仅卡片可见时生效（后台偶发 BUFFERING 不重新弹卡）；已在缓冲态时重复回调直接忽略。
+     */
+    private fun enterCardBuffering() {
+        if (binding.marmotInfoCard.visibility != View.VISIBLE) return
+        if (cardPhase == CardPhase.BUFFERING) return
+        cardPhase = CardPhase.BUFFERING
+        binding.cardStatus.text = cardStatusText(CardPhase.BUFFERING)
+        cardSpinner?.visibility = View.VISIBLE
+        mainHandler.removeCallbacks(hideLiveNameRunnable)
+    }
+
+    /**
+     * 信息卡切「直播播放中 · 线路 n/n」态：转圈收起并启动 [LIVE_NAME_CARD_VISIBLE_MS]
+     * 3s 计时。仅卡片可见时生效；READY/首帧/掀盖会连发，已是播放态时后续回调直接忽略
+     * （不反复顺延 3s 窗口）。
+     */
+    private fun enterCardPlaying() {
+        if (binding.marmotInfoCard.visibility != View.VISIBLE) return
+        if (cardPhase == CardPhase.PLAYING) return
+        cardPhase = CardPhase.PLAYING
+        binding.cardStatus.text = cardStatusText(CardPhase.PLAYING)
+        cardSpinner?.visibility = View.GONE
+        mainHandler.removeCallbacks(hideLiveNameRunnable)
+        mainHandler.postDelayed(hideLiveNameRunnable, LIVE_NAME_CARD_VISIBLE_MS)
+    }
+
+    /** 播放错误/放弃自动恢复时立即隐藏信息卡（后续重播成功由 [showLiveName] 重新拉起）。 */
+    private fun hideLiveNameCardNow() {
+        mainHandler.removeCallbacks(hideLiveNameRunnable)
+        binding.marmotInfoCard.visibility = View.GONE
+    }
+
+    /**
+     * 信息卡尺寸机制：按 marmot_root **实测宽度**等比换算后以
+     * [TypedValue.COMPLEX_UNIT_PX] 直接设置，与 pxN 池/UiScale 密度链完全解耦。
+     *
+     * 背景：pxN 池已 dip 化且 UiScale 把 density 钉成「档位倍率 × 用户系数」
+     * （横屏 1280×720 命中 1280×672 档倍率 0.667），px660 实渲染仅 ~440px，
+     * 与对标目标（665px@1280 实测）整体偏小约 1.6 倍，且档位/用户缩放一变结果
+     * 不可控——故不再赌 px 档位。基准取 1280 宽横屏实测值（1280 屏 k=1.0 时
+     * 逐项等于目标）：卡宽 52%、内边距上 28 左右 32、频道名 36px 白粗、技术字 22px、
+     * 状态/EPG 24px、分隔线 2px 上下距 20、转圈直径 24px（≈字高）、圆角 16px；
+     * 竖屏（720 宽）按同比例缩小。幂等，每次显示前执行；root 未布局时延后重试。
+     */
+    private fun applyCardMetrics() {
+        val root = binding.marmotRoot
+        if (root.width <= 0) {
+            // 首次进入尚未布局：等布局完成再算（幂等，多跑无害）。只按 attached 判定：
+            // 页面销毁后 post 链自然断掉，不会对已回收视图空转
+            if (root.isAttachedToWindow) root.post { applyCardMetrics() }
+            return
+        }
+        val k = root.width / 1280f
+        fun px(design: Int): Int = max(1, (design * k).roundToInt())
+        val card = binding.marmotInfoCard
+        (card.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            lp.width = (root.width * 0.52f).roundToInt().coerceAtLeast(1)
+            lp.bottomMargin = px(20)
+            card.layoutParams = lp
+        }
+        card.setPadding(px(32), px(28), px(32), px(28))
+        // 圆角随比例（mutate 防共享缓存 drawable 被改）
+        (card.background?.mutate() as? GradientDrawable)?.cornerRadius = px(16).toFloat()
+
+        binding.cardChannelName.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(36).toFloat())
+        binding.cardTechInfo.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(22).toFloat())
+        (binding.cardTechInfo.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            lp.marginStart = px(18)
+            binding.cardTechInfo.layoutParams = lp
+        }
+        (binding.cardDivider.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            lp.height = px(2)
+            lp.topMargin = px(20)
+            lp.bottomMargin = px(20)
+            binding.cardDivider.layoutParams = lp
+        }
+        binding.cardStatus.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(24).toFloat())
+        binding.cardEpgNow.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(24).toFloat())
+        binding.cardEpgNext.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(24).toFloat())
+        (binding.cardEpgNow.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            lp.topMargin = px(12)
+            binding.cardEpgNow.layoutParams = lp
+        }
+        (binding.cardEpgNext.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            lp.topMargin = px(12)
+            binding.cardEpgNext.layoutParams = lp
+        }
+        ensureCardSpinner(px(24), px(10))
+    }
+
+    /** 确保状态行行尾的缓冲转圈已创建并按比例定尺寸（挂在 card_status_row 末尾）。 */
+    private fun ensureCardSpinner(sizePx: Int, gapPx: Int) {
+        val spinner = cardSpinner ?: BufferSpinnerView(this).also {
+            cardSpinner = it
+            binding.cardStatusRow.addView(it)
+        }
+        spinner.layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply {
+            marginStart = gapPx
+        }
+        spinner.visibility = if (cardPhase != CardPhase.PLAYING) View.VISIBLE else View.GONE
+    }
+
+    /**
+     * 信息卡状态行行尾的小转圈（自绘弧线旋转，灰白）。
+     *
+     * 不用系统 ProgressBar：电视 ROM 常设「动画时长缩放=0」，属性/补间动画会被冻结
+     * （progress_bar 处已有先例换 [com.mytvb.core.ui.view.BiliLoadingView]）。
+     * 自绘用 postOnAnimation + 墙钟驱动不受影响；隐藏/离屏即停调度，零后台开销。
+     */
+    private class BufferSpinnerView(context: Context) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            color = COLOR
+        }
+        private val arcRect = RectF()
+
+        private val frameTick = object : Runnable {
+            override fun run() {
+                if (!isShown) return
+                invalidate()
+                postOnAnimation(this)
+            }
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            paint.strokeWidth = max(1f, minOf(w, h) * 0.14f)
+            val inset = paint.strokeWidth / 2f + 1f
+            arcRect.set(inset, inset, w - inset, h - inset)
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            startLoop()
+        }
+
+        override fun onDetachedFromWindow() {
+            stopLoop()
+            super.onDetachedFromWindow()
+        }
+
+        override fun onVisibilityChanged(changedView: View, visibility: Int) {
+            super.onVisibilityChanged(changedView, visibility)
+            syncLoop()
+        }
+
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(visibility)
+            syncLoop()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            if (arcRect.isEmpty) return
+            // 墙钟驱动：~333°/s（一圈 1.08s），帧率波动只影响平滑度不影响速度
+            val angle = (android.os.SystemClock.elapsedRealtime() % CYCLE_MS) * (360f / CYCLE_MS)
+            canvas.drawArc(arcRect, angle, SWEEP_DEGREES, false, paint)
+        }
+
+        private fun shouldAnimate(): Boolean = isAttachedToWindow && isShown
+
+        private fun syncLoop() {
+            if (shouldAnimate()) startLoop() else stopLoop()
+        }
+
+        private fun startLoop() {
+            removeCallbacks(frameTick)
+            postOnAnimation(frameTick)
+        }
+
+        private fun stopLoop() {
+            removeCallbacks(frameTick)
+        }
+
+        companion object {
+            private val COLOR = 0x99FFFFFF.toInt()
+            private const val CYCLE_MS = 1080L
+            private const val SWEEP_DEGREES = 290f
+        }
+    }
+
+    /**
+     * 信息卡 EPG 两行「HH:mm-HH:mm 标题」（当前/下一期，时间格式同 [updateControllerEpg]）；
+     * 频道无匹配或单条缺数据时对应行隐藏，不占位。
+     */
+    private fun updateCardEpg(vod: Vod?) {
+        val nowNext = vod?.let { EpgSource.getNowNext(it.name) }
+        val now = nowNext?.current
+        if (now != null) {
+            binding.cardEpgNow.text =
+                epgClock(now.startEpoch) + "-" + epgClock(now.endEpoch) + " " + now.title
+            binding.cardEpgNow.visibility = View.VISIBLE
+        } else {
+            binding.cardEpgNow.visibility = View.GONE
+        }
+        val next = nowNext?.next
+        if (next != null) {
+            binding.cardEpgNext.text =
+                epgClock(next.startEpoch) + "-" + epgClock(next.endEpoch) + " " + next.title
+            binding.cardEpgNext.visibility = View.VISIBLE
+        } else {
+            binding.cardEpgNext.visibility = View.GONE
+        }
+    }
+
+    /**
+     * 信息卡技术小字「1920×1080 · H264」：原生播放器运行时取解码尺寸 + sampleMimeType
+     * 编码（video/avc→H264、video/hevc→H265，兜底云端标注 vod.codec）；
+     * WebView 路径（nativePlayer 为空且无云端标注）整段隐藏，不占位。
+     */
+    private fun updateCardTechInfo() {
+        val text = buildString {
+            nativePlayer?.videoSize?.takeIf { it.width > 0 && it.height > 0 }?.let { vs ->
+                append(vs.width).append("×").append(vs.height)
+            }
+            val codec = when (nativePlayer?.videoFormat?.sampleMimeType) {
+                androidx.media3.common.MimeTypes.VIDEO_H265 -> "H265"
+                androidx.media3.common.MimeTypes.VIDEO_H264 -> "H264"
+                else -> currentVod?.codec?.takeIf { it.isNotBlank() }
+            }
+            if (codec != null) {
+                if (isNotEmpty()) append(" · ")
+                append(codec)
+            }
+        }
+        val view = binding.cardTechInfo
+        if (text.isEmpty()) {
+            view.visibility = View.GONE
+        } else {
+            view.text = text
+            view.visibility = View.VISIBLE
+        }
+    }
+
+    /**
+     * EPG 键缺口增量补解析（云端频道节目单兜底）。
+     *
+     * 根因：[EpgSource.ensureLoaded] 只按**进页时**的频道名快照过滤 e.xml
+     * （initData 里 provinces 先于云端刷新任务定格），后台云端源热更合并进来的频道
+     * （首装会话首拉 / 刷新晚于快照）不在过滤集内，EPG 内存表永远不含其归一键；
+     * 且内存表进程级存活、24h 缓存窗口内 ensureLoaded 直接复用不重解析——
+     * 缺口频道整个会话都查不到节目单，切台信息卡 EPG 两行始终隐藏。
+     *
+     * 修法：对当前频道列表中缺口（normKey 不在内存表）的频道，用磁盘缓存
+     * （cloud_epg.xml，与 EpgSource 缓存同名）做一次增量解析并合并进内存表。
+     * [EpgSource.parse]/[EpgSource.loadedTable] 为同模块 internal（单测入口）。
+     * 无缺口 / 无缓存 / 解析失败一律静默返回——频道确实无节目数据就保持隐藏，
+     * 不硬造；合并成功且信息卡在 4s 窗口内可见时补刷一次。
+     * 已知边界：与 ensureLoaded 首次解析并发时，后完成的一方会整体覆盖内存表，
+     * 本函数的增量可能被冲掉（罕见；下次冷启动快照已含云端频道，自然修复）。
+     */
+    private fun ensureEpgForProvinces() {
+        val missing = provinces.asSequence()
+            .flatMap { it.vods.asSequence() }
+            .map { it.name }
+            .filter { EpgSource.normEpgKey(it) !in EpgSource.loadedTable.keys }
+            .toSet()
+        if (missing.isEmpty()) return
+        CoroutineScope(Dispatchers.Main).launch {
+            val parsed = withContext(Dispatchers.IO) {
+                runCatching {
+                    val cache = File(filesDir, "cloud_epg.xml")
+                    if (!cache.isFile || cache.length() == 0L) {
+                        return@runCatching emptyMap<String, List<Programme>>()
+                    }
+                    EpgSource.parse(cache.readText(), missing)
+                }.onFailure {
+                    AppLog.w(TAG, "EPG 缺口补解析异常: ${it.javaClass.simpleName}: ${it.message}")
+                }.getOrDefault(emptyMap<String, List<Programme>>())
+            }
+            if (parsed.isEmpty()) return@launch
+            EpgSource.loadedTable = EpgSource.loadedTable + parsed
+            AppLog.i(TAG, "EPG 缺口补解析: +${parsed.size} 频道（云端合并兜底）")
+            if (binding.marmotInfoCard.visibility == View.VISIBLE) {
+                updateCardEpg(currentVod)
+            }
+        }
     }
 
     // ==================== 全黑遮罩（非 CCTV 整页劫持加载期间盖住官网网页） ====================
@@ -1547,9 +2067,8 @@ $scriptTags
         if (binding.videoCover.visibility != View.VISIBLE) {
             binding.videoCover.visibility = View.VISIBLE
         }
-        // 显示加载进度转圈与状态文字提示（位于遮罩之上）
+        // 显示加载进度转圈（位于遮罩之上）；加载过程文字已按需求移除，仅留小电视图标/转圈
         binding.progressBar.visibility = View.VISIBLE
-        updateVideoCoverText(getString(R.string.activity_initializing))
         // 定时兜底：防止某些源视频迟迟不出导致遮罩一直黑屏
         mainHandler.postDelayed(hideVideoCoverRunnable, videoCoverTimeoutMs)
         // 遮罩绘制上屏后再执行 afterShown（loadUrl），确保网页全程在遮罩背后渲染
@@ -1570,23 +2089,16 @@ $scriptTags
         if (binding.videoCover.visibility != View.GONE) {
             binding.videoCover.visibility = View.GONE
         }
-        // 遮罩移除时隐藏加载进度与状态文字
+        // 遮罩移除时隐藏加载进度转圈
         binding.progressBar.visibility = View.GONE
-        binding.videoCoverText.visibility = View.GONE
+        // 信息卡状态联动：WebView 路径无 ExoPlayer 回调，掀盖即视为播放中
+        // （60s 兜底超时掀盖也走这里，交由停滞监测继续兜底恢复）
+        enterCardPlaying()
         // 掀盖后进入播放停滞监测（60s 兜底掀盖也启动：画面虽未确认但交由监测兜底恢复）；
         // 云端直链走 directStall，CCTV 原生直拉走 ExoPlayer BUFFERING 监测，WebView 路径走 JS 时间轴轮询
         if (directHlsActive) startDirectHlsStallWatch()
         else if (isNativeLiveActive()) startNativeStallWatch()
         else startStallWatch()
-    }
-
-    /** 更新遮罩层上的加载状态文字（仅遮罩显示期间生效）。 */
-    private fun updateVideoCoverText(text: String) {
-        if (binding.videoCover.visibility != View.VISIBLE) return
-        if (binding.videoCoverText.visibility != View.VISIBLE) {
-            binding.videoCoverText.visibility = View.VISIBLE
-        }
-        binding.videoCoverText.text = text
     }
 
     private val hideVideoCoverRunnable = Runnable { hideVideoCover() }
@@ -1603,6 +2115,8 @@ $scriptTags
     private var stallRecoveryCount = 0
     /** 停滞监测锁定的频道 URL（用于换台时重置恢复计数）。 */
     private var stallWatchChannelUrl = ""
+    /** 本切台周期是否已用过「链尾回落 hd」兜底（换台/手选线路时重置，每周期只回一次防循环）。 */
+    private var hdFallbackUsedForChannel = false
 
     /**
      * 掀盖后启动停滞监测：低频轮询 `<video>`，时间轴连续 [STALL_RECOVER_THRESHOLD_MS]
@@ -1665,6 +2179,7 @@ $scriptTags
         if (stallRecoveryCount > STALL_MAX_AUTO_RECOVERY) {
             AppLog.w(TAG, "stallWatch: 卡顿超自动重载上限 name=$name，停止监测等手动处理")
             stopStallWatch()
+            hideLiveNameCardNow()
             AppToast.show(this@MarmotLiveActivity, R.string.marmot_stall_give_up)
             return
         }
@@ -1718,13 +2233,11 @@ $scriptTags
                     time < 0 -> {
                         videoCoverPlayingCount = 0
                         videoCoverLastTime = 0.0
-                        updateVideoCoverText(getString(R.string.activity_loading_web))
                     }
                     // 已创建 <video> 但尚未真正播放（currentTime 未前进）
                     time == 0.0 || time <= videoCoverLastTime -> {
                         videoCoverPlayingCount = 0
                         videoCoverLastTime = time
-                        updateVideoCoverText(getString(R.string.activity_loading_video))
                     }
                     // 时间轴在增长，确认真正在播放；连续多次才移除遮罩，避免骨架/静止 video 误判
                     else -> {
@@ -1779,7 +2292,8 @@ $scriptTags
             AppToast.show(this, R.string.marmot_favorite_empty)
         }
         channelAdapter.currentPlayingUrl = currentVod?.url
-        channelAdapter.submitList(live.vods)
+        // 快照副本：不能把 favoriteLive.vods 引用交给 ListAdapter（会被原地重建，见 toggleFavorite 根因注释）
+        channelAdapter.submitList(live.vods.toList())
     }
 
     /** 初始化频道列表控件（双排：groupList + channelList）。 */
@@ -1803,7 +2317,11 @@ $scriptTags
     private val displayGroups: List<Live>
         get() = ArrayList<Live>(provinces.size + 1).apply { add(favoriteLive); addAll(provinces) }
 
-    /** 重建「我的收藏」聚合（favoriteLive.vods 是单例 MutableList，clear+addAll 保持引用稳定）。 */
+    /**
+     * 重建「我的收藏」聚合（favoriteLive.vods 是单例 MutableList，clear+addAll 保持引用稳定）。
+     * 注意：原地重建意味着绝不能把 favoriteLive.vods 的引用直接交给 ListAdapter
+     * （右排提交点一律走 .toList() 快照，见 toggleFavorite 处根因注释）。
+     */
     private fun rebuildFavoriteLive() {
         favoriteLive.vods.clear()
         favoriteLive.vods.addAll(provinces.flatMap { it.vods }.filter { it.favorite })
@@ -1850,7 +2368,13 @@ $scriptTags
         AppLog.i(TAG, "toggleFavorite: ${vod.name} -> ${vod.favorite}（共 ${favoriteUrls.size} 个收藏）")
         // 当前项只刷爱心（payload 部分刷新，full rebind 的 change 动画会丢焦点）
         channelAdapter.notifyItemChanged(pos, com.mytvb.ui.adapter.ChannelAdapter.PAYLOAD_FAVORITE)
-        // 正在浏览「我的收藏」分组：收藏变化要实时增删列表项（同引用 submitList 会被跳过，传副本）
+        // 正在浏览「我的收藏」分组：收藏变化要实时增删列表项。必须传快照副本：
+        // 根因（MuMu 实机 IndexOutOfBounds, tmpDetached）——浮层右排若直接引用
+        // favoriteLive.vods，rebuildFavoriteLive() 的 clear+addAll 会原地篡改
+        // AsyncListDiffer 已提交的列表（RecyclerView 毫不知情），随后 submitList 的
+        // diff 基线读到的是篡改后的新内容 → 判定无变化、一个 notify 都不发，
+        // 而 RecyclerView 还持着旧位置的 VH，下帧 layout 校验 position 失败即崩。
+        // 副本使 diff 基线（旧快照）与新列表正确比出 remove，notify 与数据位移一致。
         if (isChannelMenuShowing && currentProvinceIndex == 0) {
             channelAdapter.submitList(favoriteLive.vods.toList()) {
                 val rv = binding.channelList
@@ -1892,7 +2416,8 @@ $scriptTags
         if (currentProvinceIndex < displayGroups.size) {
             val live = displayGroups[currentProvinceIndex]
             channelAdapter.currentPlayingUrl = cur?.url
-            channelAdapter.submitList(live.vods) {
+            // 快照副本：不能把 favoriteLive.vods 引用交给 ListAdapter（会被原地重建，见 toggleFavorite 根因注释）
+            channelAdapter.submitList(live.vods.toList()) {
                 binding.channelList.post {
                     if (live.vods.isEmpty()) return@post
                     val idx = when {
@@ -1913,6 +2438,44 @@ $scriptTags
     private fun hideChannelMenu() {
         isChannelMenuShowing = false
         binding.menuContainer.visibility = View.GONE
+    }
+
+    // ==================== 线路切换弹窗（与画质菜单同款 ChoiceDialog） ====================
+
+    /** 线路档 → 显示名（高清 / 网络 / 央视官方）。 */
+    private fun lineLabel(line: String): String = when (line) {
+        LineSelector.LINE_NET -> getString(R.string.marmot_line_net)
+        LineSelector.LINE_OFFICIAL -> getString(R.string.marmot_line_official)
+        else -> getString(R.string.marmot_line_hd)
+    }
+
+    /**
+     * 线路切换菜单：行 = 该频道实际拥有且当前设备可播的线路（[LineSelector.playableLines]，
+     * 缺哪档不显示哪行），当前线路高亮；选择后切 [Vod.line] 并重播当前频道。
+     * 手选线路只改内存态 [Vod.line]（@Transient 不持久化），会话内有效。
+     */
+    private fun showLineMenu() {
+        val vod = currentVod ?: return
+        val lines = LineSelector.playableLines(vod, deviceSupportsHevc)
+        if (lines.size <= 1) {
+            AppToast.show(this, R.string.marmot_line_single)
+            return
+        }
+        AppLog.i(TAG, "showLineMenu: ${vod.name} 可选线路=$lines 当前=${vod.line}")
+        ChoiceDialog.show(
+            context = this,
+            title = getString(R.string.live_line),
+            options = lines.map { lineLabel(it) },
+            selectedIndex = lines.indexOf(vod.line).coerceAtLeast(0)
+        ) { index ->
+            val line = lines.getOrNull(index) ?: return@show
+            if (line != vod.line) {
+                // 手动选线 = 用户新意图：重置链尾回落资格（本周期仍可兜底回 hd 一次）
+                hdFallbackUsedForChannel = false
+                vod.line = line
+                playCurrent()
+            }
+        }
     }
 
     // ==================== 画质选择弹窗（与 CCTV 影视同款 ChoiceDialog） ====================
@@ -2013,13 +2576,13 @@ $scriptTags
             hideController()
             showChannelMenu()
         }
+        binding.buttonLine.setOnClickListener {
+            hideController()
+            showLineMenu()
+        }
         binding.buttonQuality.setOnClickListener {
             hideController()
             showQualityMenu()
-        }
-        binding.buttonRefresh.setOnClickListener {
-            hideController()
-            playCurrent()
         }
         // 焦点进入按钮后取消自动隐藏，避免操作中途控制栏消失
         val cancelAutoHide = View.OnFocusChangeListener { _, hasFocus ->
@@ -2027,8 +2590,8 @@ $scriptTags
         }
         binding.buttonBack.onFocusChangeListener = cancelAutoHide
         binding.buttonChannel.onFocusChangeListener = cancelAutoHide
+        binding.buttonLine.onFocusChangeListener = cancelAutoHide
         binding.buttonQuality.onFocusChangeListener = cancelAutoHide
-        binding.buttonRefresh.onFocusChangeListener = cancelAutoHide
     }
 
     private fun showController() {
@@ -2063,7 +2626,7 @@ $scriptTags
         if (isControllerShowing) hideController() else showController()
     }
 
-    /** 控制栏标题 = 分组名 · 频道名（切台/刷新后若控制栏仍显示则同步刷新）。 */
+    /** 控制栏标题 = 分组名 · 频道名（切台/重载后若控制栏仍显示则同步刷新）。 */
     private fun updateControllerTitle() {
         val vod = currentVod
         val groupName = provinces.getOrNull(vod?.tagIndex ?: -1)?.name
@@ -2135,9 +2698,10 @@ $scriptTags
         )
     }
 
-    /** 焦点是否在底部控制栏按钮（频道/画质/刷新）上。 */
+    /** 焦点是否在底部控制栏按钮（频道/线路/画质）上。 */
     private fun isBottomControllerButtonFocused(): Boolean =
-        binding.buttonChannel.isFocused || binding.buttonQuality.isFocused || binding.buttonRefresh.isFocused
+        binding.buttonChannel.isFocused || binding.buttonLine.isFocused ||
+            binding.buttonQuality.isFocused
 
     /** 触摸是否落在播放UI可交互元素（左上返回按钮、底部控制栏）范围内，命中则正常分发。 */
     private fun isTouchInPlayerUi(ev: MotionEvent): Boolean {
@@ -2421,12 +2985,12 @@ $scriptTags
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    // 左右按直觉移动、不循环；最左（频道）/最右（刷新）边界原地不动。
+                    // 左右按直觉移动、不循环；最左（频道）/最右（画质）边界原地不动。
                     // 返回按钮在左上角：LEFT 不动，RIGHT 进入按钮行
                     if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                         when {
-                            binding.buttonQuality.isFocused -> binding.buttonChannel.requestFocus()
-                            binding.buttonRefresh.isFocused -> binding.buttonQuality.requestFocus()
+                            binding.buttonQuality.isFocused -> binding.buttonLine.requestFocus()
+                            binding.buttonLine.isFocused -> binding.buttonChannel.requestFocus()
                             binding.buttonChannel.isFocused -> Unit
                             binding.buttonBack.isFocused -> Unit
                             else -> binding.buttonChannel.requestFocus()
@@ -2434,9 +2998,9 @@ $scriptTags
                     } else {
                         when {
                             binding.buttonBack.isFocused -> binding.buttonChannel.requestFocus()
-                            binding.buttonChannel.isFocused -> binding.buttonQuality.requestFocus()
-                            binding.buttonQuality.isFocused -> binding.buttonRefresh.requestFocus()
-                            binding.buttonRefresh.isFocused -> Unit
+                            binding.buttonChannel.isFocused -> binding.buttonLine.requestFocus()
+                            binding.buttonLine.isFocused -> binding.buttonQuality.requestFocus()
+                            binding.buttonQuality.isFocused -> Unit
                             else -> binding.buttonChannel.requestFocus()
                         }
                     }
@@ -2447,8 +3011,8 @@ $scriptTags
                     when {
                         binding.buttonBack.isFocused -> binding.buttonBack.performClick()
                         binding.buttonChannel.isFocused -> binding.buttonChannel.performClick()
+                        binding.buttonLine.isFocused -> binding.buttonLine.performClick()
                         binding.buttonQuality.isFocused -> binding.buttonQuality.performClick()
-                        binding.buttonRefresh.isFocused -> binding.buttonRefresh.performClick()
                         else -> {
                             val ok = binding.buttonChannel.requestFocus()
                             AppLog.i(TAG, "controller OK 聚焦频道按钮: requestFocus=$ok focused=${binding.buttonChannel.isFocused} rootFocused=${binding.marmotRoot.isFocused}")
@@ -2548,6 +3112,7 @@ $scriptTags
         mainHandler.removeCallbacks(switchChannelRunnable)
         mainHandler.removeCallbacks(teenModeTicker)
         mainHandler.removeCallbacks(hideControllerRunnable)
+        mainHandler.removeCallbacks(hideLiveNameRunnable)
         com.mytvb.feature.cctv.h5e.CctvLivePrefetcher.cancel()
         PlaybackService.stop(this)
         PlaybackSessionCoordinator.detach(nativePlayer)

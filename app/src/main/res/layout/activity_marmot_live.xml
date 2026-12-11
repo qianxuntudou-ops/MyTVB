@@ -72,23 +72,6 @@
         android:layout_marginTop="@dimen/px60"
         android:visibility="gone" />
 
-    <!-- 加载状态文字（遮罩层上的加载进度提示） -->
-    <TextView
-        android:id="@+id/video_cover_text"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:layout_marginTop="@dimen/px200"
-        android:background="@drawable/transparent_black_bg"
-        android:paddingStart="@dimen/px30"
-        android:paddingTop="@dimen/px15"
-        android:paddingEnd="@dimen/px30"
-        android:paddingBottom="@dimen/px15"
-        android:textColor="@android:color/white"
-        android:textSize="@dimen/px32"
-        android:textStyle="bold"
-        android:visibility="gone" />
-
     <!-- 播放UI：顶栏（左上返回按钮 + 右上时钟），与普通视频播放器一致随呼出显隐；
          容器全宽透明不消费空白触摸（命中判定按内部具体控件） -->
     <FrameLayout
@@ -132,7 +115,7 @@
             android:textStyle="bold" />
     </FrameLayout>
 
-    <!-- 播放UI：底部控制栏（分组/频道名 + 频道/画质/刷新 图标文字按钮）。
+    <!-- 播放UI：底部控制栏（分组/频道名 + 频道/线路/画质 图标文字按钮）。
          背景用直播页专用渐变：上半段"透明→深黑"羽化，下半段恒定深底；
          paddingTop 让内容整体落在恒定深底段（= 渐变中位），避免标题/按钮
          与新闻白色大字幕融在一起。改 paddingTop 时需同步核对渐变中位比例 -->
@@ -194,7 +177,7 @@
 
             <!-- EPG 节目单行：「正在播 节目名 HH:mm-HH:mm ｜ 下一期 节目名 HH:mm」
                  （fanmingming e.xml，见 EpgSource）。默认 gone，有匹配数据才显示；
-                 样式对齐下方 text_channel_hint；纯展示禁抢焦点（铁律） -->
+                 纯展示禁抢焦点（铁律）。字号 px29 = 用户实测反馈放大（原 px22×1.3） -->
             <TextView
                 android:id="@+id/text_channel_epg"
                 android:layout_width="match_parent"
@@ -210,21 +193,8 @@
                 android:shadowDy="1.3"
                 android:shadowRadius="1.6"
                 android:textColor="#B3FFFFFF"
-                android:textSize="@dimen/px22"
+                android:textSize="@dimen/px29"
                 android:visibility="gone" />
-
-            <TextView
-                android:id="@+id/text_channel_hint"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/px5"
-                android:shadowColor="@color/black"
-                android:shadowDx="1.5"
-                android:shadowDy="1.3"
-                android:shadowRadius="1.6"
-                android:text="@string/marmot_player_hint"
-                android:textColor="#B3FFFFFF"
-                android:textSize="@dimen/px22" />
         </LinearLayout>
 
         <androidx.appcompat.widget.LinearLayoutCompat
@@ -252,11 +222,39 @@
                 android:textSize="@dimen/px22" />
         </androidx.appcompat.widget.LinearLayoutCompat>
 
+        <!-- 线路按钮（2026-12-11 三线路整合）：与频道/画质并列，样式对齐；
+             点击弹线路菜单（高清/网络/央视官方），D-pad 可聚焦、触摸不吸焦（focusableInTouchMode
+             缺省 false，与相邻按钮一致） -->
+        <androidx.appcompat.widget.LinearLayoutCompat
+            android:id="@+id/button_line"
+            android:layout_width="@dimen/px130"
+            android:layout_height="@dimen/px113"
+            android:layout_marginEnd="@dimen/px20"
+            android:background="@drawable/cell_background"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <androidx.appcompat.widget.AppCompatImageView
+                android:layout_width="@dimen/px48"
+                android:layout_height="@dimen/px48"
+                android:src="@drawable/ic_line_switch" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/px6"
+                android:text="@string/live_line"
+                android:textColor="@android:color/white"
+                android:textSize="@dimen/px22" />
+        </androidx.appcompat.widget.LinearLayoutCompat>
+
+        <!-- 画质按钮（按钮行末位，无 marginEnd 与控制栏右 padding 对齐） -->
         <androidx.appcompat.widget.LinearLayoutCompat
             android:id="@+id/button_quality"
             android:layout_width="@dimen/px130"
             android:layout_height="@dimen/px113"
-            android:layout_marginEnd="@dimen/px20"
             android:background="@drawable/cell_background"
             android:clickable="true"
             android:focusable="true"
@@ -277,30 +275,113 @@
                 android:textSize="@dimen/px22" />
         </androidx.appcompat.widget.LinearLayoutCompat>
 
-        <androidx.appcompat.widget.LinearLayoutCompat
-            android:id="@+id/button_refresh"
-            android:layout_width="@dimen/px130"
-            android:layout_height="@dimen/px113"
-            android:background="@drawable/cell_background"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:orientation="vertical">
+    </LinearLayout>
 
-            <androidx.appcompat.widget.AppCompatImageView
-                android:layout_width="@dimen/px48"
-                android:layout_height="@dimen/px48"
-                android:src="@drawable/ic_refresh" />
+    <!-- 切台信息卡：换台时短暂弹出（频道名 + 技术小字 + 状态 + EPG 两行，替代原 Toast 纯文本），
+         三态「加载中/缓冲中」不自动隐藏、转「直播播放中」后 3s 自动隐藏（见 MarmotLiveActivity）；
+         纯展示禁抢焦点
+         不拦截触摸（本项目铁律）。贴底水平居中。尺寸不走 pxN 池（UiScale 密度链会与目标像素
+         脱钩，1280 屏实测渲染偏小约 1.6 倍），由 MarmotLiveActivity.applyCardMetrics 按
+         marmot_root 实测宽度比例设置（卡宽 52%，基准 1280×720 横屏实测：卡宽 665px/
+         名字 36px/技术字 22px/状态与 EPG 24px/内边距 28×32）；下方 pxN 值仅为首帧布局
+         兜底默认，显示前必被代码覆盖 -->
+    <LinearLayout
+        android:id="@+id/marmot_info_card"
+        android:layout_width="@dimen/px660"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="@dimen/px20"
+        android:background="@drawable/bg_marmot_info_card"
+        android:clickable="false"
+        android:focusable="false"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/px32"
+        android:paddingTop="@dimen/px28"
+        android:paddingEnd="@dimen/px32"
+        android:paddingBottom="@dimen/px28"
+        android:visibility="gone">
 
-            <androidx.appcompat.widget.AppCompatTextView
+        <!-- 头行：频道名（白粗大字，左）+ 技术小字「1920×1080 · H264」（灰，右），
+             gravity=bottom 底部对齐呈 spaceBetween 观感；技术字拿不到时隐藏，名字占满整行 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="bottom"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/card_channel_name"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@android:color/white"
+                android:textSize="@dimen/px40"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/card_tech_info"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/px6"
-                android:text="@string/refresh"
-                android:textColor="@android:color/white"
-                android:textSize="@dimen/px22" />
-        </androidx.appcompat.widget.LinearLayoutCompat>
+                android:layout_marginStart="@dimen/px18"
+                android:maxLines="1"
+                android:textColor="#99FFFFFF"
+                android:textSize="@dimen/px22"
+                android:visibility="gone" />
+        </LinearLayout>
 
+        <!-- px2 细分隔线，横贯卡片内容宽 -->
+        <View
+            android:id="@+id/card_divider"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/px2"
+            android:layout_marginTop="@dimen/px20"
+            android:layout_marginBottom="@dimen/px20"
+            android:background="#33FFFFFF" />
+
+        <!-- 状态行：「加载中/缓冲中/直播播放中 · 线路 n/n」。加载中/缓冲中态行尾带小转圈，
+             由代码按比例创建插入（BufferSpinnerView 自绘，TV ROM 动画缩放=0 环境下系统
+             ProgressBar 不转），XML 不占位 -->
+        <LinearLayout
+            android:id="@+id/card_status_row"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/card_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/marmot_card_playing"
+                android:textColor="#99FFFFFF"
+                android:textSize="@dimen/px24" />
+        </LinearLayout>
+
+        <!-- EPG 当前/下一期两行（「HH:mm-HH:mm 标题」，比状态行亮一档；无数据各自行隐藏，
+             EPG 后台就绪时由 initData 加载回调对可见卡片补刷一次） -->
+        <TextView
+            android:id="@+id/card_epg_now"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/px12"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#E6FFFFFF"
+            android:textSize="@dimen/px24"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/card_epg_next"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/px12"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#E6FFFFFF"
+            android:textSize="@dimen/px24"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- 频道列表浮层（对标参考 menu_dual_column：左分组140dp + 右频道300dp + 空白关闭区） -->

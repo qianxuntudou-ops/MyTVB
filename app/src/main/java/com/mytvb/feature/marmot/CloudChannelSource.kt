@@ -21,8 +21,12 @@ import java.net.URL
  * - **磁盘缓存**：拉成功即写 filesDir，下次启动先读缓存秒出列表，后台再刷新——
  *   与 MarmotCloudUpdate 的「下次生效」模式一致，不阻塞首播。
  * - **分组**：按上游 group-title 分组（2026-12-01 起只有 央视/卫视/凤凰，
- *   筛选脚本已去掉地方台与其他），显示名加 [prefix]（如「网络源」），
- *   tag 加 "cloud_" 前缀避免与本地分组冲突。
+ *   筛选脚本已去掉地方台与其他），tag 加 "cloud_" 前缀避免与本地分组冲突。
+ *   2026-12-11 起显示名不再带「网络源·」前缀（央视合并后列表只有这 3 组，无歧义）。
+ * - **多线路**（2026-12-11）：上游可对同频道给两条 EXTINF，`x-line="hd"`（云端 1080
+ *   直链，默认）/`x-line="net"`（云端公网域名源），按归一名（[ChannelSorter.normKey]）
+ *   合并为一个 Vod：url=hd 条、netUrl=net 条（[Vod.line] 标当前线路）。无 x-line 或
+ *   旧格式缓存（每频道一条）照旧单线路，不炸。
  */
 object CloudChannelSource {
     private const val TAG = "CloudChannelSource"
@@ -60,11 +64,11 @@ object CloudChannelSource {
     private fun generatedAt(text: String): String? =
         Regex("生成: (\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2})").find(text)?.groupValues?.get(1)
 
-    /** 读取磁盘缓存（有则返回分组，无/损坏返回空）。[prefix] 为分组显示名前缀。 */
-    fun loadCached(context: Context, prefix: String = ""): List<Live> {
+    /** 读取磁盘缓存（有则返回分组，无/损坏返回空）。 */
+    fun loadCached(context: Context): List<Live> {
         val f = cacheFile(context)
         if (!f.isFile || f.length() == 0L) return emptyList()
-        return runCatching { parse(f.readText(), prefix) }
+        return runCatching { parse(f.readText()) }
             .onFailure { AppLog.w(TAG, "缓存解析失败: ${it.message}") }
             .getOrDefault(emptyList())
     }
@@ -73,7 +77,7 @@ object CloudChannelSource {
      * 拉取云端源（带镜像轮换），成功则更新缓存并返回分组；全部失败返回空。
      * 必须在 IO 线程调用。
      */
-    fun fetchAndCache(context: Context, prefix: String): List<Live> {
+    fun fetchAndCache(context: Context): List<Live> {
         // 现有缓存的生成时间：镜像/CDN 常缓存旧版，旧版不覆盖新缓存（宁可用旧缓存等下次）
         val cachedGen = runCatching {
             if (cacheFile(context).isFile) generatedAt(cacheFile(context).readText()) else null
@@ -90,7 +94,7 @@ object CloudChannelSource {
                 AppLog.w(TAG, "镜像返回旧版($gen <= $cachedGen)，跳过: ${url.take(50)}")
                 continue
             }
-            val lives = parse(body, prefix)
+            val lives = parse(body)
             if (lives.isEmpty()) continue
             runCatching { cacheFile(context).writeText(body) }
                 .onFailure { AppLog.w(TAG, "缓存写入失败: ${it.message}") }
@@ -116,9 +120,9 @@ object CloudChannelSource {
 
     /**
      * 解析 channels.m3u8 → Live 分组。
-     * 格式：`#EXTINF:-1 tvg-name="CCTV1[1080][H264]" group-title="央视",CCTV1`
+     * 格式：`#EXTINF:-1 tvg-name="CCTV1[1080][H264]" x-line="hd" group-title="央视",CCTV1`
      */
-    fun parse(text: String, prefix: String = ""): List<Live> {
+    fun parse(text: String): List<Live> {
         val groups = LinkedHashMap<String, MutableList<Vod>>()
         var pending: Pair<String, Vod>? = null // (groupTitle, vod 半成品)
         for (line in text.lineSequence()) {
@@ -137,6 +141,8 @@ object CloudChannelSource {
                 val ua = Regex("http-user-agent=\"([^\"]*)\"").find(attrs)?.groupValues?.get(1).orEmpty()
                 // 台标 URL（tvg-logo，如 fanmingming 图床；空/空白=无，回落本地映射）
                 val logo = Regex("tvg-logo=\"([^\"]*)\"").find(attrs)?.groupValues?.get(1)?.trim().takeIf { !it.isNullOrEmpty() }
+                // 线路档位（hd=云端 1080 直链默认 / net=云端公网域名源；缺省照旧单线路 hd）
+                val xLine = Regex("x-line=\"([^\"]*)\"").find(attrs)?.groupValues?.get(1)?.lowercase().orEmpty()
                 // 去掉 [1080][H264] 等标注，保留纯频道名
                 val clean = name.replace(Regex("\\[[^\\]]*\\]"), "").trim()
                 pending = Pair(
@@ -146,24 +152,61 @@ object CloudChannelSource {
                         it.ua = ua
                         it.flv = flv
                         it.logo = logo
+                        if (xLine == "net") it.line = "net"
                     }
                 )
             } else if (s.isNotEmpty() && !s.startsWith("#") && pending != null) {
                 val (grp, vod) = pending!!
-                vod.url = s
+                if (vod.line == "net") vod.netUrl = s else vod.url = s
                 groups.getOrPut(grp) { ArrayList() }.add(vod)
                 pending = null
             }
         }
         return groups.map { (grp, vods) ->
+            // 同频道 hd+net 两条合并为一个 Vod（按归一名）；旧格式单条原样保留
+            val merged = mergeLines(vods)
             // 排序规则统一走 ChannelSorter（卫视按行政区划，央视等按自然序），
             // 与本地分组保持一致
-            ChannelSorter.sort(vods, grp)
+            ChannelSorter.sort(merged, grp)
             Live(
                 tag = "cloud_" + grp,
-                name = if (prefix.isNotEmpty()) "$prefix·$grp" else grp,
-                vods = vods
+                name = grp,
+                vods = merged
             )
         }
+    }
+
+    /**
+     * 同频道多线路合并：组内按归一名（[ChannelSorter.normKey]）归并 hd/net 两条为一个 Vod
+     * ——主条取 hd（url=hd 直链），net 条的 URL/元数据挂到 netUrl/netCodec/netUa/netFlv。
+     * 纯 net 条（无 hd 主条，异常清单）net 源提为主链；重复 hd 条取首条。单条/无
+     * x-line 的旧格式缓存自然不受影响。Vod 为 parse 每次新建对象，就地修正无外部副作用。
+     */
+    internal fun mergeLines(vods: List<Vod>): MutableList<Vod> {
+        val byNorm = LinkedHashMap<String, MutableList<Vod>>()
+        for (v in vods) byNorm.getOrPut(ChannelSorter.normKey(v.name)) { ArrayList() }.add(v)
+        val out = ArrayList<Vod>(vods.size)
+        for ((_, same) in byNorm) {
+            val hd = same.firstOrNull { it.line != "net" && it.url.isNotEmpty() } ?: same[0]
+            if (hd.line == "net") {
+                // 组内全是 net 条的异常清单：net 源提为主链，避免 url 空频道
+                hd.url = hd.netUrl.orEmpty()
+                hd.netUrl = null
+                hd.line = "hd"
+            }
+            if (same.size == 1) {
+                out += hd
+                continue
+            }
+            val net = same.firstOrNull { it.line == "net" && !it.netUrl.isNullOrEmpty() }
+            if (net != null) {
+                hd.netUrl = net.netUrl
+                hd.netCodec = net.codec
+                hd.netUa = net.ua
+                hd.netFlv = net.flv
+            }
+            out += hd
+        }
+        return out
     }
 }
