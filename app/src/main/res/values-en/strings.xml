@@ -59,7 +59,7 @@
     <string name="setting_group_dm_area">Screen Area</string>
     <string name="setting_group_dm_filter">Filtering</string>
     <string name="setting_group_tv_live">Live TV</string>
-    <string name="setting_group_tv_vod">CCTV VOD</string>
+    <string name="setting_group_tv_vod">VOD</string>
     <string name="hongguo">Hongguo short dramas</string>
     <string name="setting_group_hongguo">Hongguo Short Dramas</string>
     <string name="setting_group_radio">Radio</string>
@@ -331,9 +331,9 @@
     <string name="home_tabs_summary">%1$d of %2$d shown</string>
     <string name="edge_tab_switch">Switch tabs at card edge</string>
     <string name="focus_auto_switch">Auto-switch on focus</string>
-    <string name="focus_auto_switch_desc">When enabled, resting focus on a sidebar button, page tab or left menu switches to it automatically without pressing OK; CCTV Live, Avatar and Settings still require OK</string>
+    <string name="focus_auto_switch_desc">When enabled, resting focus on a sidebar button, page tab or left menu switches to it automatically without pressing OK; TV Live, Avatar and Settings still require OK</string>
     <string name="exit_double_confirm">Press back twice to exit</string>
-    <string name="cctv_live">CCTV Live</string>
+    <string name="cctv_live">TV Live</string>
     <string name="cctv_native_live">Live turbo mode</string>
     <string name="cctv_native_vod">VOD turbo mode</string>
     <string name="cctv_quality_auto">Auto</string>
@@ -369,7 +369,7 @@
     <string name="marmot_channel_menu_hint">OK to play · Long-press OK to favorite/unfavorite</string>
     <string name="marmot_stall_auto_recover">Stream stalled, auto refreshing…</string>
     <string name="marmot_stall_give_up">Stream keeps stalling, please refresh or switch channel</string>
-    <string name="cctv_vod">CCTV VOD</string>
+    <string name="cctv_vod">VOD</string>
     <string name="cctv_vod_subtitle">CCTV library · Dramas / Animation / Docs / Specials</string>
     <string name="cctv_vod_filter_genre">Genre</string>
     <string name="cctv_vod_filter_letter">Initial</string>

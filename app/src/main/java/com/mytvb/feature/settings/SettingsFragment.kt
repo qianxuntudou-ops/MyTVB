@@ -286,7 +286,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         // 顺序动态解析，在本页签被隐藏时回退第一个可见页签）；「动态」「红果」「CCTV直播」
         // 是主 tab 特例（MainActivity resolveDefaultMainTabIndex 按标签解析），issue#162
         // 反馈后加回/新增（v2.1.35 曾误删动态）；红果/CCTV直播入口开关关闭时启动回退推荐页
-        private val HOME_START_PAGE_OPTIONS = arrayOf("推荐", "热门", "历史", "稍后观看", "番剧", "影视", "收藏", "动态", "CCTV直播", "红果")
+        private val HOME_START_PAGE_OPTIONS = arrayOf("推荐", "热门", "历史", "稍后观看", "番剧", "影视", "收藏", "动态", "电视直播", "红果")
 
         // 旧整型键 defaultStartPage 的索引语义（v2.1.35 前的五项数组），迁移时先还原成标签
         private val LEGACY_START_PAGE_LABELS = arrayOf("推荐", "热门", "番剧", "影视", "动态")

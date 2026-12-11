@@ -456,7 +456,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         return when (appSettings.getCachedString("default_start_page")) {
             "动态" -> 2
             "红果" -> if (binding.myTabView.isHongguoButtonVisible()) HONGGUO_TAB_INDEX else HOME_TAB_INDEX
-            "CCTV直播" -> if (binding.myTabView.isCctvLiveButtonVisible()) CCTV_TAB_INDEX else HOME_TAB_INDEX
+            in listOf("电视直播", "CCTV直播") -> if (binding.myTabView.isCctvLiveButtonVisible()) CCTV_TAB_INDEX else HOME_TAB_INDEX
             else -> HOME_TAB_INDEX
         }
     }

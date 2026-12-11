@@ -61,7 +61,7 @@ class RadioFragment : Fragment(), MainTabFocusTarget, OnBackPressedHandler {
     private val binding get() = _binding!!
     private val mainNavigationViewModel: MainNavigationViewModel by activityViewModels()
 
-    private var currentTab: Int = TAB_NATIONAL
+    private var currentTab: Int = TAB_FAVORITE
     private var provinces: List<RadioProvince> = emptyList()
     private var selectedProvince: RadioProvince? = null
     private var rememberedProvinceCode: String? = null
