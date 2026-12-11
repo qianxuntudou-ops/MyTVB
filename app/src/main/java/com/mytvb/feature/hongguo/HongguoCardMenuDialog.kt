@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatDialog
 import com.mytvb.R
 import com.mytvb.core.ui.base.AppToast
 import com.mytvb.core.ui.base.DialogWindowFit
+import com.mytvb.core.ui.focus.dispatchNavKeyWithSound
 import com.mytvb.databinding.DialogHongguoCardMenuBinding
 import com.mytvb.feature.hongguo.net.HongguoClient
 import kotlinx.coroutines.CancellationException
@@ -277,5 +278,10 @@ class HongguoCardMenuDialog(
         (window?.decorView as? ViewGroup)?.let { AppToast.detachHost(it) }
         scope.cancel()
         super.dismiss()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // 方向键移动焦点成功时播导航音（公共分发器，super 返回值原样透传）
+        return window.dispatchNavKeyWithSound(event) { super.dispatchKeyEvent(event) }
     }
 }

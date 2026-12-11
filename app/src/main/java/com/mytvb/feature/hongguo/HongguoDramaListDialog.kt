@@ -4,6 +4,7 @@ import android.view.LayoutInflater
 
 import android.content.Context
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.View
 import android.view.Window
 import androidx.appcompat.app.AppCompatDialog
@@ -12,6 +13,7 @@ import com.mytvb.R
 import com.mytvb.core.ui.base.adaptiveSpanCount
 import com.mytvb.core.ui.decoration.GridSpacingItemDecoration
 import com.mytvb.core.ui.layout.WrapContentGridLayoutManager
+import com.mytvb.core.ui.focus.dispatchNavKeyWithSound
 import com.mytvb.databinding.DialogHongguoDramaListBinding
 import com.mytvb.feature.hongguo.net.HongguoClient
 
@@ -79,6 +81,11 @@ class HongguoDramaListDialog(
                     ?.itemView?.requestFocus()
             }
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // 方向键移动焦点成功时播导航音（公共分发器，super 返回值原样透传）
+        return window.dispatchNavKeyWithSound(event) { super.dispatchKeyEvent(event) }
     }
 
 }

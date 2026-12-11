@@ -16,6 +16,7 @@ import com.mytvb.core.ui.base.AppToast
 import com.mytvb.core.ui.base.DialogWindowFit
 import com.mytvb.core.ui.decoration.GridSpacingItemDecoration
 import com.mytvb.core.ui.focus.FocusAutoSwitch
+import com.mytvb.core.ui.focus.dispatchNavKeyWithSound
 import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.databinding.DialogHongguoDetailBinding
 import com.mytvb.feature.hongguo.net.HongguoCoverUrl
@@ -181,7 +182,8 @@ class HongguoDetailDialog(
         ) {
             return true
         }
-        return super.dispatchKeyEvent(event)
+        // 方向键默认焦点导航移动成功时播导航音（公共分发器）
+        return window.dispatchNavKeyWithSound(event) { super.dispatchKeyEvent(event) }
     }
 
     private fun isDirectionKey(keyCode: Int): Boolean = when (keyCode) {

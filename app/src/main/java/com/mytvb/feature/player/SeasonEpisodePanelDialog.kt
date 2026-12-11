@@ -23,6 +23,7 @@ import com.mytvb.core.ui.base.DialogWindowFit
 import com.mytvb.core.ui.base.ScaledTextView
 import com.mytvb.core.ui.base.isPortraitScreen
 import com.mytvb.core.ui.focus.FocusAutoSwitch
+import com.mytvb.core.ui.focus.dispatchNavKeyWithSound
 import com.mytvb.core.ui.video.resolveThemedTextColor
 import com.mytvb.feature.player.VideoPlayerViewModel.PlayableEpisode
 
@@ -53,6 +54,11 @@ class SeasonEpisodeDialog(
                 }
             }
         )
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // 方向键移动焦点成功时播导航音（页签/列表显式落焦与系统落焦都在 super 内发生）
+        return window.dispatchNavKeyWithSound(event) { super.dispatchKeyEvent(event) }
     }
 }
 

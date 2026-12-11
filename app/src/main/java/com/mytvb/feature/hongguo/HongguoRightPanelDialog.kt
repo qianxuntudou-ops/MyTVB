@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.mytvb.R
 import com.mytvb.core.ui.base.DialogWindowFit
 import com.mytvb.core.ui.base.isPortraitScreen
+import com.mytvb.core.ui.focus.dispatchNavKeyWithSound
 import com.mytvb.databinding.CellHongguoPanelItemBinding
 import com.mytvb.databinding.DialogHongguoRightPanelBinding
 
@@ -209,7 +210,8 @@ class HongguoRightPanelDialog private constructor(
             binding.root.post { scrollToSelectedItem() }
             return true
         }
-        return super.dispatchKeyEvent(event)
+        // 方向键默认焦点导航移动成功时播导航音（公共分发器）
+        return window.dispatchNavKeyWithSound(event) { super.dispatchKeyEvent(event) }
     }
 
     private inner class PanelAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {

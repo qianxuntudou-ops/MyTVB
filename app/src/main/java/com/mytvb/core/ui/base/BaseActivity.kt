@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -14,6 +15,7 @@ import com.mytvb.MyBLBLApplication
 import com.mytvb.R
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.common.settings.AppSettingsDataStore
+import com.mytvb.core.ui.focus.dispatchNavKeyWithSound
 import androidx.viewbinding.ViewBinding
 import org.koin.android.ext.android.inject
 
@@ -167,6 +169,11 @@ abstract class BaseActivity<VB : ViewBinding> : AppCompatActivity() {
     open fun initData() {}
     open fun initObserver() {}
     protected open fun deferInitialFullscreenMode(): Boolean = false
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // 方向键移动焦点成功时播放导航音,逻辑在公共分发器 FocusNavSound.dispatchNavKeyWithSound
+        return window.dispatchNavKeyWithSound(event) { super.dispatchKeyEvent(event) }
+    }
 
     open fun applyTheme() {
         val themeIndex = appSettings.getCachedInt("theme", 1)

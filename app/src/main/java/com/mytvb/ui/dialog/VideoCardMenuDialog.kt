@@ -17,6 +17,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.mytvb.R
 import com.mytvb.core.common.content.ContentFilter
 import com.mytvb.core.ui.decoration.LinearSpacingItemDecoration
+import com.mytvb.core.ui.focus.dispatchNavKeyWithSound
 import com.mytvb.databinding.DialogVideoCardMenuBinding
 import com.mytvb.event.AppEventHub
 import com.mytvb.model.favorite.FavoriteFolderModel
@@ -757,6 +758,11 @@ class VideoCardMenuDialog(
     override fun dismiss() {
         scope.cancel()
         super.dismiss()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // 方向键移动焦点成功时播导航音（公共分发器，super 返回值原样透传）
+        return window.dispatchNavKeyWithSound(event) { super.dispatchKeyEvent(event) }
     }
 
 }

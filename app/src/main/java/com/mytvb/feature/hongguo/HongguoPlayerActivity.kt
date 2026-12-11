@@ -28,6 +28,8 @@ import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.common.settings.AppSettingsDataStore
 import com.mytvb.core.common.settings.ExitDoubleConfirm
 import com.mytvb.core.ui.base.AppToast
+import com.mytvb.core.ui.focus.dispatchNavKeyWithSound
+import com.mytvb.core.ui.focus.playFocusNavSound
 import com.mytvb.core.ui.base.UiOrientation
 import com.mytvb.core.ui.base.UiScale
 import com.mytvb.databinding.ActivityHongguoPlayerBinding
@@ -928,7 +930,8 @@ class HongguoPlayerActivity : AppCompatActivity() {
             }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> return routeSeekKey(event)
         }
-        return super.dispatchKeyEvent(event)
+        // 未被路由接管的按键走框架默认分发:方向键移动焦点成功时播导航音(公共分发器)
+        return window.dispatchNavKeyWithSound(event) { super.dispatchKeyEvent(event) }
     }
 
     // ==================== 自定义快捷键（issue#116）：红果支持子集 ====================
@@ -990,11 +993,13 @@ class HongguoPlayerActivity : AppCompatActivity() {
                     hideControls()
                 } else {
                     binding.buttonPlay.requestFocus()
+                    binding.buttonPlay.playFocusNavSound(keyCode)
                 }
                 return true
             }
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
                 binding.timeBar.requestFocus()
+                binding.timeBar.playFocusNavSound(keyCode)
                 return true
             }
             return false // DOWN：焦点在按钮上走默认导航

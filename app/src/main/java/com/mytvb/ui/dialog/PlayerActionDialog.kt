@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import com.mytvb.core.ui.base.DialogWindowFit
+import com.mytvb.core.ui.focus.dispatchNavKeyWithSound
 
 class PlayerActionDialog(
     context: Context,
@@ -573,6 +574,11 @@ class PlayerActionDialog(
     }
 
 
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // 方向键移动焦点成功时播导航音（公共分发器，super 返回值原样透传）
+        return window.dispatchNavKeyWithSound(event) { super.dispatchKeyEvent(event) }
+    }
 
     private companion object {
         const val KEY_GIVE_COIN_NUMBER_SETTINGS = "give_coin_number"

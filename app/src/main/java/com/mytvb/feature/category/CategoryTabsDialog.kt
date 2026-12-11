@@ -16,6 +16,7 @@ import com.mytvb.core.ui.base.AppToast
 import com.mytvb.core.ui.base.DialogWindowFit
 import com.mytvb.core.ui.decoration.LinearSpacingItemDecoration
 import com.mytvb.databinding.CellSettingChoiceBinding
+import com.mytvb.core.ui.focus.dispatchNavKeyWithSound
 import com.mytvb.databinding.DialogCategoryTabsBinding
 import com.mytvb.model.CategoryModel
 
@@ -39,7 +40,12 @@ object CategoryTabsDialog {
             all.filter { stored.contains(it.id.toString()) }.map { it.id }.toMutableSet()
         }
 
-        val dialog = AppCompatDialog(context, R.style.DialogTheme)
+        // 匿名子类：方向键移动焦点（列表显式落焦/末行落按钮区）成功时播导航音（公共分发器）
+        val dialog = object : AppCompatDialog(context, R.style.DialogTheme) {
+            override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+                return window.dispatchNavKeyWithSound(event) { super.dispatchKeyEvent(event) }
+            }
+        }
         dialog.setCanceledOnTouchOutside(false)
         val binding = DialogCategoryTabsBinding.inflate(LayoutInflater.from(context), null, false)
         DialogWindowFit.overlay(
