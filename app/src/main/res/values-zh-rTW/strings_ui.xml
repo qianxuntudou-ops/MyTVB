@@ -73,13 +73,6 @@
     <string name="activity_no_cctv_channels">無 CCTV 頻道資料</string>
     <string name="activity_no_channels">無頻道資料</string>
     <string name="activity_no_quality_options">目前頻道暫無畫質選項</string>
-    <string name="activity_remote_switch_channel_tip">上下鍵切台，左鍵/選單鍵開啟頻道列表</string>
-    <string name="activity_initializing">正在初始化…</string>
-    <string name="cctv_stage_resolving">正在解析頻道…</string>
-    <string name="cctv_stage_connecting">正在連接視頻…</string>
-    <string name="cctv_stage_buffering">正在緩衝…</string>
-    <string name="activity_loading_web">正在載入網頁…</string>
-    <string name="activity_loading_video">正在載入影片…</string>
     <string name="activity_verifying_request">正在請求驗證…</string>
     <string name="activity_verify_waiting">請完成驗證…</string>
     <string name="activity_verify_page_crashed">驗證頁面異常，請返回後重試</string>
