@@ -41,8 +41,11 @@ import com.mytvb.feature.player.session.PlaybackService
 import com.mytvb.feature.player.session.PlaybackSessionCoordinator
 import com.mytvb.feature.player.session.PlaybackSessionInfo
 import com.mytvb.feature.cctv.CctvLiveQualityHook
+import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.feature.marmot.ChannelSorter
+import com.mytvb.feature.marmot.CctvChannelLogo
 import com.mytvb.feature.marmot.CloudChannelSource
+import com.mytvb.feature.marmot.EpgSource
 import com.mytvb.feature.marmot.MarmotCloudUpdate
 import com.mytvb.feature.marmot.MarmotJsBridge
 import com.mytvb.feature.marmot.MarmotLiveData
@@ -53,6 +56,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 
 /**
@@ -134,6 +141,9 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
     /** 当前播放频道。 */
     private var currentVod: Vod? = null
+    /** 控制栏台标占位/失败图（透明，失败就当没有台标，同 ChannelAdapter）。 */
+    private val controllerLogoPlaceholder =
+        android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
     /** 全部分组（频道列表数据）。 */
     private val provinces = ArrayList<Live>()
     /** 收藏频道 URL 集合（持久化，Vod.favorite 的落盘形态，issue#165）。 */
@@ -598,6 +608,20 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 } else {
                     applyCloudUpdate(fresh)
                 }
+            }
+            // 4. 后台拉取/解析 EPG 节目单（fanmingming e.xml，24h 磁盘缓存内不重复下载，
+            //    进程内解析过则直接复用内存表；全部失败静默回落旧数据，不影响播放主干）。
+            //    拉取完成若控制栏正开着，刷新当前频道行补出「正在播/下一期」
+            launch {
+                val channelNames = provinces.flatMap { it.vods }.mapTo(HashSet()) { it.name }
+                val epgReady = withContext(Dispatchers.IO) {
+                    runCatching { EpgSource.ensureLoaded(this@MarmotLiveActivity, channelNames) }
+                        .onFailure {
+                            AppLog.w(TAG, "initData: EPG 加载异常 ${it.javaClass.simpleName}: ${it.message}")
+                        }
+                        .getOrDefault(false)
+                }
+                if (epgReady && isControllerShowing) updateControllerTitle()
             }
         }
     }
@@ -2048,6 +2072,67 @@ $scriptTags
             groupName != null -> "$groupName · ${vod.name}"
             else -> vod.name
         }
+        updateControllerLogo(vod)
+        updateControllerEpg(vod)
+    }
+
+    /** EPG 时段显示（HH:mm），固定北京时间——EPG 源是 +0800 国内频道表，不随设备时区漂移。 */
+    private val epgTimeFormat: SimpleDateFormat by lazy {
+        SimpleDateFormat("HH:mm", Locale.CHINA).apply {
+            timeZone = TimeZone.getTimeZone("GMT+08:00")
+        }
+    }
+
+    /** epoch 秒 → HH:mm（主线程专用，SimpleDateFormat 非线程安全）。 */
+    private fun epgClock(epochSec: Long): String = epgTimeFormat.format(Date(epochSec * 1000))
+
+    /**
+     * 控制栏 EPG 行：「正在播 节目名 HH:mm-HH:mm ｜ 下一期 节目名 HH:mm」。
+     * 未加载/无数据/频道名匹配失败一律 gone，不显示占位（纯展示，不抢焦点）。
+     */
+    private fun updateControllerEpg(vod: Vod?) {
+        val view = binding.textChannelEpg
+        val nowNext = vod?.let { EpgSource.getNowNext(it.name) }
+        if (nowNext == null) {
+            view.visibility = View.GONE
+            return
+        }
+        val text = buildString {
+            nowNext.current?.let { c ->
+                append("正在播 ").append(c.title).append(" ")
+                    .append(epgClock(c.startEpoch)).append("-").append(epgClock(c.endEpoch))
+            }
+            nowNext.next?.let { n ->
+                if (isNotEmpty()) append(" ｜ ")
+                append("下一期 ").append(n.title).append(" ").append(epgClock(n.startEpoch))
+            }
+        }
+        if (text.isEmpty()) {
+            view.visibility = View.GONE
+            return
+        }
+        view.text = text
+        view.visibility = View.VISIBLE
+    }
+
+    /**
+     * 控制栏台标：vod.logo（云端标注）优先，否则回落本地 CctvChannelLogo 映射；
+     * 无台标隐藏。防闪烁不需要自行比对 tag——loadStationLogo 内部按 URL tag + inFlight
+     * 去重（同 URL 在飞直接 return，已完成走内存缓存同步回填），同一频道重复呼出不会重载。
+     */
+    private fun updateControllerLogo(vod: Vod?) {
+        val view = binding.channelLogoBar
+        val url = vod?.logo?.takeIf { it.isNotBlank() }
+            ?: vod?.let { CctvChannelLogo.logoUrlFor(it.name) }
+        if (url == null) {
+            view.visibility = View.GONE
+            return
+        }
+        view.visibility = View.VISIBLE
+        ImageLoader.loadStationLogo(
+            view, url, controllerLogoPlaceholder, controllerLogoPlaceholder,
+            trimTransparent = true, decodeMaxSide = 320
+        )
     }
 
     /** 焦点是否在底部控制栏按钮（频道/画质/刷新）上。 */

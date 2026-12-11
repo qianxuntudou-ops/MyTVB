@@ -48,5 +48,7 @@ object MarmotModels {
         @Transient var ua: String = ""
         /** 是否 FLV 流（ProgressiveMediaSource 播放；否则按 HLS m3u8）。 */
         @Transient var flv: Boolean = false
+        /** 云端源标注的台标 URL（EXTINF tvg-logo，空=回落本地 CctvChannelLogo 映射）。 */
+        @Transient var logo: String? = null
     }
 }

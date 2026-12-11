@@ -135,6 +135,8 @@ object CloudChannelSource {
                 val flv = name.contains("[FLV]", ignoreCase = true)
                 // 上游声明的 UA（凤凰官方 FLV 需 iPhone）
                 val ua = Regex("http-user-agent=\"([^\"]*)\"").find(attrs)?.groupValues?.get(1).orEmpty()
+                // 台标 URL（tvg-logo，如 fanmingming 图床；空/空白=无，回落本地映射）
+                val logo = Regex("tvg-logo=\"([^\"]*)\"").find(attrs)?.groupValues?.get(1)?.trim().takeIf { !it.isNullOrEmpty() }
                 // 去掉 [1080][H264] 等标注，保留纯频道名
                 val clean = name.replace(Regex("\\[[^\\]]*\\]"), "").trim()
                 pending = Pair(
@@ -143,6 +145,7 @@ object CloudChannelSource {
                         it.codec = codec
                         it.ua = ua
                         it.flv = flv
+                        it.logo = logo
                     }
                 )
             } else if (s.isNotEmpty() && !s.startsWith("#") && pending != null) {

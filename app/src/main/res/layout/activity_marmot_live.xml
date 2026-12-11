@@ -156,19 +156,62 @@
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/text_channel_title"
+            <!-- 标题行：台标（channel_logo_bar）+ 频道名。台标尺寸对齐列表项
+                 item_marmot_channel 的 channel_logo（90x45px），默认 gone；
+                 禁抢焦点（focusable=false，本项目铁律） -->
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/channel_logo_bar"
+                    android:layout_width="@dimen/px90"
+                    android:layout_height="@dimen/px45"
+                    android:layout_marginEnd="@dimen/px12"
+                    android:clickable="false"
+                    android:contentDescription="@null"
+                    android:focusable="false"
+                    android:scaleType="fitCenter"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/text_channel_title"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:shadowColor="@color/black"
+                    android:shadowDx="1.5"
+                    android:shadowDy="1.3"
+                    android:shadowRadius="1.6"
+                    android:singleLine="true"
+                    android:textColor="@android:color/white"
+                    android:textSize="@dimen/px36"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- EPG 节目单行：「正在播 节目名 HH:mm-HH:mm ｜ 下一期 节目名 HH:mm」
+                 （fanmingming e.xml，见 EpgSource）。默认 gone，有匹配数据才显示；
+                 样式对齐下方 text_channel_hint；纯展示禁抢焦点（铁律） -->
+            <TextView
+                android:id="@+id/text_channel_epg"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/px5"
+                android:clickable="false"
                 android:ellipsize="end"
+                android:focusable="false"
+                android:focusableInTouchMode="false"
+                android:maxLines="1"
                 android:shadowColor="@color/black"
                 android:shadowDx="1.5"
                 android:shadowDy="1.3"
                 android:shadowRadius="1.6"
-                android:singleLine="true"
-                android:textColor="@android:color/white"
-                android:textSize="@dimen/px36"
-                android:textStyle="bold" />
+                android:textColor="#B3FFFFFF"
+                android:textSize="@dimen/px22"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/text_channel_hint"
