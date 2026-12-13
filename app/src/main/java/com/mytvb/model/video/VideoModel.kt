@@ -169,12 +169,12 @@ data class VideoModel(
     val isSteinsGate: Boolean = false,
 
     /**
-     * 联合投稿（合作视频）标记（issue#157）。字段位置随接口而异，两路取或：
-     * - 顶层：搜索（is_union_video）、UP 空间投稿（is_union_video）、关注动态
-     *   （desktop feed/video，is_cooperation）；
-     * - rights.is_cooperation：稍后观看（x/v2/history/toview）放在 rights 子对象里。
-     * 首页推荐、热门、排行、相关推荐、历史、收藏、单 UP 动态流都没有该字段，恒
-     * false 不显示角标——不做逐卡请求 view 换 staff 的兜底。
+     * 联合投稿(合作视频)标记(issue#157)。字段位置随接口而异,两路取或:
+     * - 顶层：搜索、UP 空间投稿（is_union_video，兼容 is_cooperation）；
+     * - rights.is_cooperation：热门（popular）、排行、相关推荐、稍后观看放在 rights 子对象里
+     *   （issue#198 实测，网页端与登录态均下发）。
+     * 首页推荐流（V8 / app feed）、历史、收藏都没有该字段，恒 false 不显示角标——不做逐卡
+     * 请求 view 换 staff 的兜底。
      */
     @SerializedName(value = "is_union_video", alternate = ["is_cooperation"])
     @JsonAdapter(FlexibleBooleanAdapter::class)
@@ -184,11 +184,16 @@ data class VideoModel(
     val privilegeType: Int = 0,
 
     @SerializedName("elec_arc_badge")
-    val elecArcBadge: String = ""
+    val elecArcBadge: String = "",
+
+    /** 充电专属档位:charging_pay.level 为充电档位代码,> 0 即充电专属视频 */
+    @SerializedName("charging_pay")
+    val chargingPay: ChargingPay? = null
 ) {
     private val _cachedIsChargingExclusive: Boolean by lazy {
         isUpowerExclusive || privilegeType > 0 || isChargingArc
                 || elecArcType == 1 || elecArcBadge == "充电专属"
+                || (chargingPay?.level ?: 0) > 0
     }
     val isChargingExclusive: Boolean get() = _cachedIsChargingExclusive
 
@@ -314,6 +319,7 @@ data class VideoModel(
             val bangumiObj = obj.optJSONObject("bangumi")
             val dimensionObj = obj.optJSONObject("dimension")
             val rightsObj = obj.optJSONObject("rights")
+            val chargingPayObj = obj.optJSONObject("charging_pay")
             return VideoModel(
                 aid = obj.optLong("aid", obj.optLong("id", 0)),
                 bvid = obj.optString("bvid", ""),
@@ -365,7 +371,9 @@ data class VideoModel(
                 isChargingArc = obj.opt("is_charging_arc")?.let { parseFlexibleBool(it) } ?: false,
                 isSteinsGate = obj.opt("is_steins_gate")?.let { parseFlexibleBool(it) } ?: false,
                 privilegeType = obj.optInt("privilege_type", 0),
-                elecArcBadge = obj.optString("elec_arc_badge", "")
+                elecArcBadge = obj.optString("elec_arc_badge", ""),
+                chargingPay = chargingPayObj?.takeIf { it.has("level") && !it.isNull("level") }
+                    ?.let { ChargingPay(level = it.optInt("level", 0)) }
             )
         }
 
@@ -478,6 +486,12 @@ data class Stat(
         }
     }
 }
+
+/** 充电专属档位信息:热门类流接口(popular / ranking / related)用它标记充电专属视频,不发 is_upower_exclusive(issue#198) */
+data class ChargingPay(
+    @SerializedName("level")
+    val level: Int? = null
+)
 
 data class VideoRights(
     @SerializedName("elec")

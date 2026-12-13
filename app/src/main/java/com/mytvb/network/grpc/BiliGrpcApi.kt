@@ -7,6 +7,7 @@ import bilibili.app.show.v1.PopularResultReq
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.model.video.Owner
 import com.mytvb.model.video.Stat
+import com.mytvb.model.video.VideoRights
 import com.mytvb.model.video.VideoModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -60,6 +61,9 @@ object BiliGrpcApi {
             ?: return null
         // rightDesc2 实测形态："61.3万播放 · 17小时前" / "62.8万播放 · 昨天 13:43" / "145.5万播放 · 10月11日"
         val viewAndTime = v5.rightDesc2.split(" · ")
+        // 联合投稿卡 rightDesc1 形如「康哟喂 等联合创作」（issue#198 探针实证），
+        // 命中则还原纯 UP 名并点亮合作角标，否则走原有 ifBlank 链
+        val unionUpName = stripUnionCreationSuffix(v5.rightDesc1)
         return VideoModel(
             aid = aid,
             bvid = "",
@@ -70,7 +74,7 @@ object BiliGrpcApi {
             cid = base.playerArgs.cid.takeIf { it > 0L } ?: 0L,
             owner = Owner(
                 mid = base.args.upId.takeIf { it > 0L } ?: v5.up.id,
-                name = v5.rightDesc1.ifBlank { base.args.upName.ifBlank { v5.up.name } },
+                name = unionUpName ?: v5.rightDesc1.ifBlank { base.args.upName.ifBlank { v5.up.name } },
                 face = v5.up.avatar.cover
             ),
             stat = Stat(
@@ -83,7 +87,8 @@ object BiliGrpcApi {
             rcmdReason = v5.rcmdReasonStyle.text,
             typeName = base.args.tname.ifBlank { base.args.rname },
             typeId = (base.args.tid.takeIf { it > 0L } ?: base.args.rid.toLong()).toInt(),
-            goto = "av"
+            goto = "av",
+            rights = unionUpName?.let { VideoRights(isCooperation = 1) }
         )
     }
 
@@ -180,3 +185,10 @@ object BiliGrpcApi {
     private val fullDateRegex = Regex("^(\\d{4})-(\\d{1,2})-(\\d{1,2})")
     private val clockRegex = Regex("^(\\d{1,2}):(\\d{2})$")
 }
+
+/**
+ * gRPC 热门卡对联合投稿把 UP 名拼成「某某 等联合创作」（issue#198 探针实证）。
+ * 命中返回去掉后缀的 UP 名,否则返回 null 交回原逻辑（按后缀保守匹配,文案变体不受影响）。
+ */
+internal fun stripUnionCreationSuffix(desc: String): String? =
+    if (desc.endsWith("等联合创作")) desc.removeSuffix("等联合创作").trim().ifEmpty { null } else null
