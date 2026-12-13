@@ -257,8 +257,9 @@ class CctvVodFragment : BaseFragment<FragmentCctvVodBinding>(),
                 true
             },
             onNavigateUp = { focusFilterRow() },
-            // 只有两个 tab，左右越界一律消费，避免焦点被几何搜索送去别处
-            onEdgeLeft = { true },
+            // 首端 LEFT 回侧栏当前页按钮（影视入口），与 HongguoRankPage 同款；
+            // 末端 RIGHT 仍消费，避免焦点被几何搜索送去别处
+            onEdgeLeft = { mainActivity?.focusSidebarCurrentTab() == true },
             onEdgeRight = { true },
             autoSwitchOnFocus = true
         )
@@ -299,7 +300,7 @@ class CctvVodFragment : BaseFragment<FragmentCctvVodBinding>(),
         CctvVodCategories.ALL.forEachIndexed { index, category ->
             val chip = createChip(category.title) { switchCategory(index) }
             chip.setOnKeyListener { _, keyCode, event ->
-                handleChipKey(keyCode, event, categoryRow = true)
+                handleChipKey(keyCode, event, categoryRow = true, firstInRow = index == 0)
             }
             categoryChips.add(chip)
             binding.layoutCategories.addView(chip)
@@ -321,12 +322,12 @@ class CctvVodFragment : BaseFragment<FragmentCctvVodBinding>(),
             FilterSpec(R.string.cctv_vod_filter_letter, CctvVodFilters.LETTERS,
                 { filterLetter }, { filterLetter = it })
         )
-        specs.forEach { spec ->
+        specs.forEachIndexed { index, spec ->
             val chip = createChip(getString(spec.labelRes)) {
                 showFilterDialog(spec.labelRes, spec.options, spec.current(), spec.apply)
             }
             chip.setOnKeyListener { _, keyCode, event ->
-                handleChipKey(keyCode, event, categoryRow = false)
+                handleChipKey(keyCode, event, categoryRow = false, firstInRow = index == 0)
             }
             filterChips.add(chip)
             binding.layoutFilters.addView(chip)
@@ -382,9 +383,18 @@ class CctvVodFragment : BaseFragment<FragmentCctvVodBinding>(),
         else value.data
     }
 
-    private fun handleChipKey(keyCode: Int, event: KeyEvent, categoryRow: Boolean): Boolean {
+    private fun handleChipKey(
+        keyCode: Int,
+        event: KeyEvent,
+        categoryRow: Boolean,
+        firstInRow: Boolean
+    ): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN) return false
         return when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT ->
+                // 行首 LEFT 回侧栏当前页按钮（影视入口）：放行系统几何搜索会落到垂直更近的
+                // 首页/分区按钮而不是影视；非行首放行，保持行内左移一格
+                if (firstInRow) mainActivity?.focusSidebarCurrentTab() == true else false
             KeyEvent.KEYCODE_DPAD_DOWN ->
                 if (categoryRow) focusFilterRow() else focusSourceTabs()
             KeyEvent.KEYCODE_DPAD_UP ->
