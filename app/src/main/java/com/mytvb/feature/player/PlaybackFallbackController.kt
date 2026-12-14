@@ -129,6 +129,10 @@ internal class PlaybackFallbackController(
         private const val MAX_NETWORK_RESCUE_PER_VIDEO = 4
         // 首帧超时救援熔断：同一次观看意图内最多换线/刷新这么多次（切视频由 reset() 复位）
         private const val MAX_FIRST_FRAME_RESCUES_PER_VIDEO = 2
+        // 起播零帧第二层救援配额（issue#196）：原地重建配额尽后整条第二层（换编码→降档）
+        // 每视频最多放行这么多次。换编码重建后 mediaItem 变化会重置第一层重建配额，若第二层
+        // 不设独立上限，换编码后仍零帧就会"重建×2→换编码"无限循环。
+        private const val MAX_ZERO_FRAME_RESCUES_PER_VIDEO = 1
     }
 
     /**
@@ -175,6 +179,8 @@ internal class PlaybackFallbackController(
     private val qualityStepdownAttemptedIds = linkedSetOf<Int>()
     /** 本视频已触发的网络性卡顿救援次数。 */
     private var networkRescueCount: Int = 0
+    /** 本视频已触发的起播零帧第二层救援次数（每视频整条链最多 1 次）。 */
+    private var zeroFrameRescueCount: Int = 0
     /** 首帧超时救援熔断：连续多次换线都没换来首帧时停手，不再火上浇油。 */
     private val firstFrameRescueBreaker = RescueCircuitBreaker(MAX_FIRST_FRAME_RESCUES_PER_VIDEO)
 
@@ -371,11 +377,34 @@ internal class PlaybackFallbackController(
             )
     }
 
+    /**
+     * 起播零帧第二层救援入口（issue#196）：READY 后视频零出帧、音频照常，第一层原地重建
+     * 解码器（VideoFrameStallDetector 每视频 2 次）用尽仍未出首帧时由宿主到达这里。
+     * 此时换编码 → 降画质重建是仅剩的自动手段；整条第二层每视频最多放行
+     * [MAX_ZERO_FRAME_RESCUES_PER_VIDEO] 次（独立配额，不占 [MAX_FALLBACK_ATTEMPTS] 与
+     * 首帧救援熔断），用尽后返回 false 由宿主维持原有提示兜底。
+     * 看门狗换线链（handleFirstFrameTimeout）与本入口并行独立、互不吞并。
+     */
+    fun handleZeroFrameAfterRebuild(positionMs: Long): Boolean {
+        lastPlaybackPositionMs = positionMs.coerceAtLeast(0L)
+        if (zeroFrameRescueCount >= MAX_ZERO_FRAME_RESCUES_PER_VIDEO) {
+            AppLog.w(
+                TAG,
+                "zero_frame rescue exhausted count=$zeroFrameRescueCount, keep hint-only"
+            )
+            return false
+        }
+        zeroFrameRescueCount += 1
+        return trySwitchCodec(lastPlaybackPositionMs, reason = "zero_frame_codec_switch") ||
+            tryLowerQualityRebuild()
+    }
+
     /** 切集/重置入口：清空所有 fallback 状态（含降档去重记忆与首帧救援熔断）。 */
     fun reset() {
         resetAttemptState()
         qualityStepdownAttemptedIds.clear()
         networkRescueCount = 0
+        zeroFrameRescueCount = 0
         firstFrameRescueBreaker.reset()
     }
 

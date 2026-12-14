@@ -120,4 +120,107 @@ class VideoFrameStallDetectorTest {
         val trigger = detector.onTick(12000L, renderedFrames = 1, item, intervalMs)
         assertEquals(1, trigger!!.attempt)
     }
+
+    // ===== 起播零帧宽限（issue#196）：READY 已到而首帧未出的慢热豁免 =====
+
+    /** 帧数恒为 0（起播零帧）连喂 count 拍。 */
+    private fun feedZeroFrames(
+        detector: VideoFrameStallDetector,
+        startPositionMs: Long,
+        count: Int,
+        mediaItem: Any? = item
+    ): List<VideoFrameStallDetector.Trigger> {
+        val triggers = mutableListOf<VideoFrameStallDetector.Trigger>()
+        var positionMs = startPositionMs
+        repeat(count) {
+            detector.onTick(positionMs, renderedFrames = 0, mediaItem = mediaItem, tickIntervalMs = intervalMs)
+                ?.let(triggers::add)
+            positionMs += intervalMs
+        }
+        return triggers
+    }
+
+    @Test
+    fun startupGraceDelaysZeroFrameTriggerToTenSeconds() {
+        val detector = VideoFrameStallDetector()
+        detector.armStartupZeroFrameGrace()
+        // 宽限 2 拍（含基线拍）+ 停摆 3 拍 = 第 5 拍（约 10s）才触发；峰米 4K AV1 首帧
+        // 2.2s（第 2 拍内出帧）落在宽限内，绝不误触
+        val triggers = feedZeroFrames(detector, startPositionMs = 0L, count = 5)
+        assertEquals(1, triggers.size)
+        assertEquals(1, triggers.single().attempt)
+        assertEquals(8000L, triggers.single().positionMs)
+        assertEquals(6000L, triggers.single().stalledMs)
+    }
+
+    @Test
+    fun zeroFrameStartupFollowsRebuildQuotaAfterGrace() {
+        val detector = VideoFrameStallDetector()
+        detector.armStartupZeroFrameGrace()
+        // 持续零帧：宽限 2 拍豁免后每 3 拍触发一次 → 重建 1（第5拍）、重建 2（第8拍）、
+        // 放弃提示（第11拍），之后不再回调——与常规模式同一条配额链
+        val triggers = feedZeroFrames(detector, startPositionMs = 0L, count = 12)
+        assertEquals(listOf(1, 2, 0), triggers.map { it.attempt })
+        assertEquals(listOf(8000L, 14000L, 20000L), triggers.map { it.positionMs })
+    }
+
+    @Test
+    fun firstFrameRenderedDuringGraceRestoresNormalPacing() {
+        val detector = VideoFrameStallDetector()
+        detector.armStartupZeroFrameGrace()
+        // 第 1 拍（t=2s）仍在宽限内零帧；首帧 2.2s 渲染：宿主撤宽限，第 2 拍帧数变化
+        assertNull(detector.onTick(0L, renderedFrames = 0, item, intervalMs))
+        detector.onFirstFrameRendered()
+        assertNull(detector.onTick(2000L, renderedFrames = 100, item, intervalMs))
+        // 撤宽限后回到常规口径：再 3 拍停摆即触发，无额外宽限延迟
+        val triggers = feedStalled(detector, startPositionMs = 4000L, count = 3)
+        assertEquals(1, triggers.size)
+        assertEquals(1, triggers.single().attempt)
+        assertEquals(6000L, triggers.single().stalledMs)
+    }
+
+    @Test
+    fun disarmBeforeFirstTickKeepsNormalPacing() {
+        val detector = VideoFrameStallDetector()
+        detector.armStartupZeroFrameGrace()
+        detector.onFirstFrameRendered()
+        // 等价于从未 arm：基线 + 3 拍停摆，第 4 拍触发
+        val triggers = feedStalled(detector, startPositionMs = 0L, count = 4)
+        assertEquals(listOf(1), triggers.map { it.attempt })
+        assertEquals(6000L, triggers.single().stalledMs)
+    }
+
+    @Test
+    fun mediaItemChangeKeepsGraceForNewVideoStartup() {
+        val detector = VideoFrameStallDetector()
+        detector.armStartupZeroFrameGrace()
+        // 旧视频第 1 拍零帧（宽限 2→1）后切集：换 mediaItem 清 tick 状态但保留宽限，
+        // 新视频起播慢热仍在豁免期内（宿主在新 READY 会重新 arm 置满，此处验证不清零）
+        assertNull(detector.onTick(0L, renderedFrames = 0, item, intervalMs))
+        val other = Any()
+        val triggers = feedZeroFrames(detector, startPositionMs = 2000L, count = 5, mediaItem = other)
+        assertEquals(1, triggers.size)
+        assertEquals(1, triggers.single().attempt)
+    }
+
+    @Test
+    fun rearmResetsGraceTicksForNextVideo() {
+        val detector = VideoFrameStallDetector()
+        detector.armStartupZeroFrameGrace()
+        assertNull(detector.onTick(0L, renderedFrames = 0, item, intervalMs)) // 宽限 2→1
+        detector.armStartupZeroFrameGrace() // 新视频 READY：重新置满
+        // 重新拿满 2 拍宽限 + 3 拍停摆 = 第 5 拍（自重新 arm 起）触发
+        val triggers = feedZeroFrames(detector, startPositionMs = 2000L, count = 5)
+        assertEquals(1, triggers.size)
+        assertEquals(1, triggers.single().attempt)
+    }
+
+    @Test
+    fun graceTicksDoNotConsumeRebuildQuota() {
+        val detector = VideoFrameStallDetector()
+        detector.armStartupZeroFrameGrace()
+        // 宽限拍只豁免不停摆计数，首个 trigger 仍是 attempt=1（配额从 0 起算）
+        val triggers = feedZeroFrames(detector, startPositionMs = 0L, count = 8)
+        assertEquals(listOf(1, 2), triggers.map { it.attempt })
+    }
 }

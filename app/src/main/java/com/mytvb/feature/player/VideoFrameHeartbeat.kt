@@ -25,6 +25,11 @@ import com.mytvb.core.common.log.AppLog
  * seek 都救不回，只有重建解码器。这里用 [VideoFrameStallDetector] 判定停摆并回调宿主原地重建
  * 视频解码器（编码不变，每个视频最多两次），用尽后只提示、不自动换流。
  *
+ * 2026-12-14 起覆盖「起播零帧」盲区（issue#196，用户拍板）：start 不再只等首帧渲染事件，
+ * 宿主在 STATE_READY 即可提前启动（幂等，正常路径零扰动）；READY 时首帧未出则调
+ * [armStartupZeroFrameGrace] 进入宽限模式，宽限内零帧不判停摆，宽限后零帧照常触发
+ * 停摆自愈；首帧渲染时宿主调 [onFirstFrameRendered] 撤宽限回到常规模式。
+ *
  * 定时轮询 [ExoPlayer.getVideoDecoderCounters] 而不是依赖事件回调：解码器完全不出帧时
  * 不会再有任何帧事件，靠回调拿不到"没动"这个事实。
  */
@@ -49,7 +54,11 @@ internal class VideoFrameHeartbeat(
         }
     }
 
-    /** 首帧渲染后启动；重复调用幂等（同一播放会话内换源重建不会重置基线）。 */
+    /**
+     * 启动心跳；重复调用幂等（同一播放会话内换源重建不会重置基线）。
+     * 正常路径由首帧渲染事件触发；起播零帧救援（issue#196）下宿主在 STATE_READY 提前调用，
+     * 否则 READY 后视频零出帧时心跳永不启动、停摆检测无从谈起。
+     */
     fun start(provider: () -> ExoPlayer?) {
         playerProvider = provider
         if (started) return
@@ -58,6 +67,19 @@ internal class VideoFrameHeartbeat(
         lastDropped = -1
         handler.removeCallbacks(tick)
         handler.postDelayed(tick, intervalMs)
+    }
+
+    /**
+     * READY 已到而首帧未出：进入起播零帧宽限（前几拍零帧不计停摆）。
+     * 重复调用安全（换视频重新起播时重新置满名额）。
+     */
+    fun armStartupZeroFrameGrace() {
+        stallDetector.armStartupZeroFrameGrace()
+    }
+
+    /** 首帧已渲染：撤宽限，回到常规停摆判定。 */
+    fun onFirstFrameRendered() {
+        stallDetector.onFirstFrameRendered()
     }
 
     fun stop() {

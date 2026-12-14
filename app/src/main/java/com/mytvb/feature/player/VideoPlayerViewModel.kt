@@ -3521,6 +3521,16 @@ class VideoPlayerViewModel(
         fallbackController.handleNetworkStall(positionMs, stalledMs)
 
     /**
+     * 起播零帧第二层救援（issue#196）：原地重建配额尽且首帧仍未出时，
+     * 换编码 → 降画质重建（每视频整条链最多 1 次），失败返回 false 由宿主提示兜底。
+     */
+    fun handleZeroFrameAfterRebuild(positionMs: Long): Boolean =
+        fallbackController.handleZeroFrameAfterRebuild(positionMs)
+
+    /** 当前播放会话是否已渲染过首帧；起播零帧救援（issue#196）据此区分起播盲区与中途停摆。 */
+    val playbackHasReachedFirstFrame: Boolean get() = hasReachedFirstFrame
+
+    /**
      * 诊断：当前真正 open 过的流一览（v/a:host:码率），即救援链记账（FFT/BUFFERING/penalize）
      * 会波及的范围。无缝目录挂载时 cdnStates 含全部档位，这里只列实际承载过数据的。
      */

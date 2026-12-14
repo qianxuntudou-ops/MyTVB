@@ -784,6 +784,17 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
                     // 片尾提前弹的连播卡不受 rebuffer 重进 READY 影响（缓冲一下卡就没了）；
                     // 其余场景（切集/重播/取消后）hasPendingAction=false，清卡幂等。
                     if (!autoPlayController.hasPendingAction) hideNextPreview()
+                    // 起播零帧救援（issue#196）：READY 时首帧通常尚未渲染，提前把帧心跳跑起来
+                    // （幂等，正常路径零扰动）；首帧未出则进入宽限模式——宽限内零帧不计停摆，
+                    // 宽限后视频零出帧（音频照常、位置在涨）照常触发解码器重建/换编码救援链。
+                    if (::playerView.isInitialized && !viewModel.playbackHasReachedFirstFrame) {
+                        AppLog.i(
+                            "PlaybackPerf",
+                            "zero_frame_watch armed state=READY pos=${player?.currentPosition ?: 0L}ms"
+                        )
+                        videoFrameHeartbeat.start { player }
+                        videoFrameHeartbeat.armStartupZeroFrameGrace()
+                    }
                 }
                 Player.STATE_ENDED -> {
                     viewModel.setLoading(false)
@@ -1273,6 +1284,8 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         playerView.setRenderEventListener(object : MyPlayerView.RenderEventListener {
             override fun onRenderedFirstFrame() {
                 videoFrameHeartbeat.start { player }
+                // 首帧已渲染：撤起播零帧宽限，停摆检测回到常规口径（issue#196）
+                videoFrameHeartbeat.onFirstFrameRendered()
                 // 统计切后台回来后的黑屏时长（onStart 到首帧渲染）。
                 val recoverStart = surfaceRecoverStartMs
                 if (recoverStart > 0L) {
@@ -2817,13 +2830,44 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
      * 帧心跳判定视频解码器停摆后的处理（用户 2026-12-09 确认接入）：
      * 原地重建视频解码器（编码不变），同一视频最多两次；仍停摆则只提示，不自动换流。
      */
+    /**
+     * 帧心跳判定视频解码器停摆后的处理（用户 2026-12-09 确认接入）：
+     * 原地重建视频解码器（编码不变），同一视频最多两次；仍停摆则只提示，不自动换流。
+     * 起播零帧（issue#196）：重建配额用尽而首帧仍未出时升级到第二层——换编码 → 降画质
+     * 重建（每视频整条链最多 1 次），仍失败才落回提示兜底。
+     */
     private fun onVideoFrameStall(trigger: VideoFrameStallDetector.Trigger) {
+        val zeroFrameSinceStart = !viewModel.playbackHasReachedFirstFrame
+        if (zeroFrameSinceStart) {
+            AppLog.w(
+                "PlaybackPerf",
+                "zero_frame_detected pos=${trigger.positionMs}ms stalledMs=${trigger.stalledMs} " +
+                    "attempt=${trigger.attempt}"
+            )
+        }
         if (trigger.attempt <= 0) {
+            if (zeroFrameSinceStart && viewModel.handleZeroFrameAfterRebuild(trigger.positionMs)) {
+                AppLog.w(
+                    "PlaybackPerf",
+                    "zero_frame_codec_fallback pos=${trigger.positionMs}ms " +
+                        "stalledMs=${trigger.stalledMs} action=codec_switch_or_quality_stepdown"
+                )
+                viewModel.setLoading(true)
+                playerView.pauseDanmaku()
+                return
+            }
             AppLog.w(TAG, "frame_stall give_up pos=${trigger.positionMs}ms stalledMs=${trigger.stalledMs}")
             AppToast.show(this, getString(R.string.player_frame_stall_give_up))
             return
         }
         if (playerView.recoverVideoDecoderStall(reason = "frame_stall_${trigger.attempt}")) {
+            if (zeroFrameSinceStart) {
+                AppLog.w(
+                    "PlaybackPerf",
+                    "zero_frame_rebuild pos=${trigger.positionMs}ms stalledMs=${trigger.stalledMs} " +
+                        "attempt=${trigger.attempt}"
+                )
+            }
             AppLog.w(TAG, "frame_stall rebuild pos=${trigger.positionMs}ms stalledMs=${trigger.stalledMs} attempt=${trigger.attempt}")
             AppToast.show(this, getString(R.string.player_frame_stall_recovering))
         }
