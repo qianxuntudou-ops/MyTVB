@@ -1517,6 +1517,9 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
                 if (ApkUpdater.isRemoteNewer(releaseInfo.versionName)) {
                     updateCheckState.value = UpdateCheckState.UpdateAvailable(releaseInfo.versionName)
                     updateUpdateEntry()
+                    // 网络挂起恢复后 Fragment 可能已 detach（onDestroyView cancel 与恢复存在竞争）：
+                    // requireContext 抛 IllegalStateException 闪退，状态已记下不丢，只跳过弹窗
+                    if (!isAdded) return@launch
                     UpdateFlowDialog.showConfirmDialog(
                         context = requireContext(),
                         releaseInfo = releaseInfo,
@@ -1531,6 +1534,8 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
                 }
             } catch (e: Exception) {
                 AppLog.e("SettingsFragment", "check update failed", e)
+                // 同上：catch 块的 getString/requireContext 也会在 detach 后闪退，只留日志
+                if (!isAdded) return@launch
                 val msg = e.message ?: getString(R.string.unknown_error)
                 updateCheckState.value = UpdateCheckState.Error(msg)
                 updateUpdateEntry()
