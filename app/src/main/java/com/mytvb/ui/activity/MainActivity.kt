@@ -449,12 +449,13 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         AppLog.i(STARTUP_TAG, "MainActivity.initData end elapsed=${SystemClock.elapsedRealtime() - startMs}ms")
     }
 
-    // issue#162：默认首页支持动态(主 tab2)/红果(tab7)/CCTV直播(tab4)。后两者是开关入口
-    // （cctv_live_entry/hongguo_entry 默认关），按钮被隐藏时回退推荐页。initView 已在
+    // issue#162：默认首页支持动态(主 tab2)/广播(tab6)/红果(tab7)/CCTV直播(tab4)。后三者是开关入口
+    // （radio_entry/cctv_live_entry/hongguo_entry 默认关），按钮被隐藏时回退推荐页。initView 已在
     // initData 前完成入口可见性应用，此处可直接查询按钮状态。
     private fun resolveDefaultMainTabIndex(): Int {
         return when (appSettings.getCachedString("default_start_page")) {
             "动态" -> 2
+            "广播" -> if (binding.myTabView.isRadioButtonVisible()) RADIO_TAB_INDEX else HOME_TAB_INDEX
             "红果" -> if (binding.myTabView.isHongguoButtonVisible()) HONGGUO_TAB_INDEX else HOME_TAB_INDEX
             in listOf("电视直播", "CCTV直播") -> if (binding.myTabView.isCctvLiveButtonVisible()) CCTV_TAB_INDEX else HOME_TAB_INDEX
             else -> HOME_TAB_INDEX

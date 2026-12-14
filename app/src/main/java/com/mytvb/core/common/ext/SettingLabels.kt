@@ -56,8 +56,9 @@ private fun settingLabelRes(stored: String): Int = when (stored) {
     "番剧" -> R.string.animation
     "影视" -> R.string.film_and_television
     "收藏" -> R.string.collection
-    // 历史遗留值（旧版「动态」选项，已不是首页页签）
+    // 主 tab 特例选项（默认首页可选，已不是首页页签）：动态/广播等
     "动态" -> R.string.dynamic
+    "广播" -> R.string.setting_group_radio
     // 数据来源（首页推荐/热门）
     "APP端" -> R.string.setting_value_source_app
     "网页端" -> R.string.setting_value_source_web
