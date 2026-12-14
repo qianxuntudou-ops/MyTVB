@@ -369,6 +369,9 @@
     <string name="marmot_channel_menu_hint">OK to play · Long-press OK to favorite/unfavorite</string>
     <string name="marmot_stall_auto_recover">Stream stalled, auto refreshing…</string>
     <string name="marmot_stall_give_up">Stream keeps stalling, please refresh or switch channel</string>
+    <string name="marmot_stall_switch_line_title">Live stream stalled</string>
+    <string name="marmot_stall_switch_line_prompt">The current line keeps stalling. Switch to %1$s?</string>
+    <string name="marmot_stall_switch_line_confirm">Switch line</string>
     <string name="cctv_vod">VOD</string>
     <string name="cctv_vod_subtitle">CCTV library · Dramas / Animation / Docs / Specials</string>
     <string name="cctv_vod_filter_genre">Genre</string>

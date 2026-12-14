@@ -16,6 +16,7 @@ import android.os.Looper
 import android.util.Log
 import android.util.TypedValue
 import android.view.KeyEvent
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -27,6 +28,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AppCompatDialog
 import androidx.lifecycle.Lifecycle
 import com.google.gson.Gson
 import com.mytvb.feature.marmot.quality.CctvQualityProvider
@@ -38,7 +40,11 @@ import com.mytvb.core.common.ext.toast
 import com.mytvb.core.ui.base.AppToast
 import com.mytvb.core.ui.base.BaseActivity
 import com.mytvb.core.ui.base.ChoiceDialog
+import com.mytvb.core.ui.base.DialogWindowFit
+import com.mytvb.core.ui.base.ScaledTextView
+import com.mytvb.core.ui.base.UiScale
 import com.mytvb.core.ui.system.ViewUtils
+import com.mytvb.core.ui.video.resolveThemedTextColor
 import com.mytvb.databinding.ActivityMarmotLiveBinding
 import com.mytvb.feature.cctv.CctvLiveQuality
 import com.mytvb.feature.cctv.CctvPlayerPrefs
@@ -779,6 +785,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
     /** 播放当前频道，并记录 URL 以便下次恢复（对标参考 `HistoryDaoX.updateChannel`）。 */
     private fun playCurrent() {        val vod = currentVod ?: return
+        // 任何换台/重播入口先收掉卡顿换线确认弹窗（弹窗开着时用户换台=已自行处置）
+        dismissStallSwitchLineDialog()
         mainHandler.removeCallbacks(switchChannelRunnable)
         // 换频道（含首次进入）：停滞自动重载计数清零；同频道刷新/自动重载不清（防循环）
         if (vod.url != stallWatchChannelUrl) {
@@ -1068,7 +1076,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             // 播放错误立即隐藏信息卡（降级重播由 playCurrent→showLiveName 按缓冲态重新拉起）
             hideLiveNameCardNow()
             // 起播阶段失败（未出首帧）：不再原地限次重播（同链路重播大概率同样失败），
-            // 直接沿 hd→net→official 降级；链尾走下方现有放弃提示，不循环
+            // 直接沿 hd→official→net 降级；链尾走下方现有放弃提示，不循环
             if (!directHlsFirstFrame) {
                 hideVideoCover()
                 if (!fallbackToNextLine("起播失败 ${error.errorCodeName}")) {
@@ -1079,18 +1087,18 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             }
             hideVideoCover()
             // 播放中失败：与 BUFFERING 停滞共用限次重播（issue#193 凤凰香港限速形态）；
-            // 计满后提示放弃，不再弹「无法播放」后卡死
+            // 计满后不再原地放弃，弹确认弹窗提示手动换线（issue#199，用户确认才切）
             if (stallRecoveryCount < STALL_MAX_AUTO_RECOVERY) {
                 recoverDirectHlsStall()
             } else {
                 stopDirectHlsStallWatch()
-                AppToast.show(this@MarmotLiveActivity, "该源无法播放: ${error.errorCodeName}")
+                promptStallSwitchLine()
             }
         }
     }
 
     /**
-     * 直链起播失败沿线路链降级（hd→net→official，[LineSelector.nextLineAfter] 从当前
+     * 直链起播失败沿线路链降级（hd→official→net，[LineSelector.nextLineAfter] 从当前
      * 实际失败档继续往下）：切 [Vod.line] 并重播当前频道，toast 提示已切到的线路；
      * 返回 false=当前已是链尾（三线全败且 hd 回落兜底也用掉/不可用），
      * 调用方走现有放弃提示、不再循环。
@@ -1485,16 +1493,17 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         nativeBufferingSinceMs = 0L
     }
 
-    /** 云端直链停滞恢复：BUFFERING 停滞超阈值或播放错误时重播当前台（换台清零、超限放弃，
-     *  计数与 WebView/native 路径共用 stallRecoveryCount——同一时刻只有一条链路在播）。 */
+    /** 云端直链停滞恢复：BUFFERING 停滞超阈值或播放错误时重播当前台（换台清零、超限弹窗
+     *  提示手动换线，计数与 WebView/native 路径共用 stallRecoveryCount——同一时刻只有一条
+     *  链路在播）。 */
     private fun recoverDirectHlsStall() {
         val name = currentVod?.name ?: "?"
         stallRecoveryCount++
         if (stallRecoveryCount > STALL_MAX_AUTO_RECOVERY) {
-            AppLog.w(TAG, "directStall: 停滞超自动恢复上限 name=$name，停止监测等手动处理")
+            AppLog.w(TAG, "directStall: 停滞超自动恢复上限 name=$name，停止监测并提示换线")
             stopDirectHlsStallWatch()
             hideLiveNameCardNow()
-            AppToast.show(this, R.string.marmot_stall_give_up)
+            promptStallSwitchLine()
             return
         }
         AppLog.w(TAG, "directStall: 直链停滞 ${STALL_RECOVER_THRESHOLD_MS}ms 自动重播 name=$name count=$stallRecoveryCount")
@@ -1510,6 +1519,162 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private fun stopDirectHlsStallWatch() {
         mainHandler.removeCallbacks(directHlsStallRunnable)
         directBufferingSinceMs = 0L
+    }
+
+    // ==================== 卡顿超限换线确认弹窗（issue#199，不自动换线） ====================
+
+    /** 卡顿超限换线确认弹窗（在显示中持引用；换台 playCurrent / 退出 onDestroy 统一 dismiss）。 */
+    private var stallSwitchLineDialog: AppCompatDialog? = null
+
+    /**
+     * 卡顿重播超限时的换线目标：新链序下一条可播档（[LineSelector.nextLineAfter]）；
+     * 链尾（net）时与 [fallbackToNextLine] 兜底同款判定绕回 hd；无任何可切目标
+     * （单线频道/兜底资格已用尽）返回 null，调用方维持放弃提示。
+     */
+    private fun stallSwitchTargetLine(): String? {
+        val vod = currentVod ?: return null
+        LineSelector.nextLineAfter(vod, deviceSupportsHevc, vod.line)?.let { return it }
+        return if (LineSelector.shouldFallBackToHd(vod, deviceSupportsHevc, vod.line, hdFallbackUsedForChannel)) {
+            LineSelector.LINE_HD
+        } else null
+    }
+
+    /**
+     * 直链播放中卡顿自动重播超限（3 次后仍失败）：由放弃 toast 改为确认弹窗——
+     * 「当前线路卡顿，是否切换到<目标线路名>？」确认走 [fallbackToNextLine] 换线
+     * （链尾目标 hd 时走其内置的链尾回落兜底）；取消/BACK/点暗区只关弹窗，保持放弃态
+     * 不换线。不自动换：换不换线由用户拍板（issue#199）。
+     */
+    private fun promptStallSwitchLine() {
+        if (stallSwitchLineDialog?.isShowing == true) return
+        val target = stallSwitchTargetLine()
+        if (target == null) {
+            AppLog.w(TAG, "directStall: 无可切线路，维持放弃提示 line=${currentVod?.line}")
+            AppToast.show(this, R.string.marmot_stall_give_up)
+            return
+        }
+        AppLog.w(TAG, "directStall: 重播超限，提示手动换线 line=${currentVod?.line} -> $target")
+        stallSwitchLineDialog = buildStallSwitchLineDialog(lineLabel(target)).also { dialog ->
+            try {
+                dialog.show()
+            } catch (t: Throwable) {
+                // Activity 恰在销毁等极端场景 show 抛 BadToken：复位引用退回放弃态
+                AppLog.w(TAG, "stallSwitchLine dialog show failed: ${t.message}")
+                stallSwitchLineDialog = null
+                AppToast.show(this, R.string.marmot_stall_give_up)
+            }
+        }
+    }
+
+    /** 构建换线确认弹窗（双按钮确认弹窗，与更新确认弹窗同款纯代码结构 + 窗口适配）。 */
+    private fun buildStallSwitchLineDialog(targetLabel: String): AppCompatDialog {
+        UiScale.ensureApplied(resources)
+        val px40 = resources.getDimensionPixelSize(R.dimen.px40)
+        val px35 = resources.getDimensionPixelSize(R.dimen.px35)
+        val px20 = resources.getDimensionPixelSize(R.dimen.px20)
+        val px18 = resources.getDimensionPixelSize(R.dimen.px18)
+        val px16 = resources.getDimensionPixelSize(R.dimen.px16)
+        val px14 = resources.getDimensionPixelSize(R.dimen.px14)
+        val px10 = resources.getDimensionPixelSize(R.dimen.px10)
+        val textColor = resolveThemedTextColor(this, android.R.attr.textColorPrimary, 0xFFEEEEEE.toInt())
+        val dialog = AppCompatDialog(this, R.style.DialogTheme)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.setOnDismissListener { stallSwitchLineDialog = null }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.dialog_background)
+            isClickable = true
+            setOnClickListener { dialog.dismiss() }
+        }
+        root.addView(ScaledTextView(this).apply {
+            text = getString(R.string.marmot_stall_switch_line_title)
+            setTextColor(textColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.px36))
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.setMargins(px40, px35, px40, px20)
+            layoutParams = lp
+        })
+        root.addView(View(this).apply {
+            setBackgroundColor(0x1FFFFFFF)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                resources.getDimensionPixelSize(R.dimen.px2)
+            )
+            lp.setMargins(px18, 0, px18, 0)
+            layoutParams = lp
+        })
+        root.addView(ScaledTextView(this).apply {
+            text = getString(R.string.marmot_stall_switch_line_prompt, targetLabel)
+            setTextColor(textColor)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.px30))
+            setLineSpacing(resources.getDimension(R.dimen.px6), 1f)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.setMargins(px40, px20, px40, 0)
+            layoutParams = lp
+        })
+        val actionContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.setMargins(px18, px20, px18, px18)
+            layoutParams = lp
+        }
+        // 「取消」安全侧 + 「切换线路」主操作；确认走 fallbackToNextLine（含链尾回 hd 兜底）
+        listOf(
+            getString(R.string.cancel) to { dialog.dismiss() },
+            getString(R.string.marmot_stall_switch_line_confirm) to {
+                dialog.dismiss()
+                fallbackToNextLine("卡顿确认换线")
+            }
+        ).forEach { (text, action) ->
+            val button = ScaledTextView(this).apply {
+                this.text = text
+                setTextColor(textColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.px32))
+                setPadding(px16, px14, px16, px14)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { action() }
+                setBackgroundResource(R.drawable.bg_dialog_button)
+            }
+            actionContainer.addView(
+                button,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(px10, 0, px10, 0) }
+            )
+        }
+        root.addView(actionContainer)
+        DialogWindowFit.overlay(
+            dialog,
+            DialogWindowFit.wrapContentInScroll(this, root),
+            resources.getDimensionPixelSize(R.dimen.px800),
+            tag = "stallSwitchLine"
+        )
+        // TV 弹窗惯例显式落焦点（UpdateFlowDialog 同款 post 等首次布局）：
+        // 默认落「切换线路」主操作，OK 键一下即换；取消是退路
+        dialog.setOnShowListener {
+            root.post {
+                (actionContainer.getChildAt(1) as? View)?.requestFocus()
+            }
+        }
+        return dialog
+    }
+
+    /** 关闭换线确认弹窗（换台/退出直播页清理；幂等，未显示时为空操作）。 */
+    private fun dismissStallSwitchLineDialog() {
+        stallSwitchLineDialog?.dismiss()
     }
 
     /**
@@ -3113,6 +3278,7 @@ $scriptTags
         mainHandler.removeCallbacks(teenModeTicker)
         mainHandler.removeCallbacks(hideControllerRunnable)
         mainHandler.removeCallbacks(hideLiveNameRunnable)
+        dismissStallSwitchLineDialog()
         com.mytvb.feature.cctv.h5e.CctvLivePrefetcher.cancel()
         PlaybackService.stop(this)
         PlaybackSessionCoordinator.detach(nativePlayer)

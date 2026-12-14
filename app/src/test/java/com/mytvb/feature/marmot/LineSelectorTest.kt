@@ -8,11 +8,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * [LineSelector] 线路选择纯函数（2026-12-11 三线路整合第二步）。
+ * [LineSelector] 线路选择纯函数（2026-12-11 三线路整合第二步；2026-12-14 链序改
+ * hd→official→net，issue#199）。
  *
- * 覆盖：playTargetFor 三档取值与 net 空回退、playableLines 拥有即显示的链序、
- * HEVC 过滤新语义（net 可播则频道不隐藏且默认落 net，全 HEVC 才隐藏）、
- * 降级链 nextLineAfter（链尾 null、链外失败不回绕）。
+ * 覆盖：playTargetFor 三档取值与 net 空回退、playableLines 拥有即显示的链序
+ * （hd→official→net，无 official 档频道实际链序 hd→net）、
+ * HEVC 过滤新语义（official 可播默认落 official，official 无再落 net，全不可播才隐藏）、
+ * 降级链 nextLineAfter（链尾 null、链外失败不回绕）、链尾回落 hd 判定。
  */
 class LineSelectorTest {
 
@@ -78,7 +80,8 @@ class LineSelectorTest {
     @Test
     fun playableLines_fullChainOrder() {
         val v = vod(netUrl = "http://net/a.m3u8", officialUrl = "https://tv.cctv.com/live/cctv1/")
-        assertEquals(listOf("hd", "net", "official"), LineSelector.playableLines(v, true))
+        // 新链序（issue#199）：有高清走高清，没有走官方，最后走网络
+        assertEquals(listOf("hd", "official", "net"), LineSelector.playableLines(v, true))
     }
 
     @Test
@@ -90,10 +93,20 @@ class LineSelectorTest {
     }
 
     @Test
+    fun playableLines_noOfficial_hdThenNet() {
+        // 卫视/凤凰组无 official 档：实际链序仍是 hd→net，行为不变（issue#199）
+        val v = vod(netUrl = "http://net/a.m3u8")
+        assertEquals(listOf("hd", "net"), LineSelector.playableLines(v, true))
+    }
+
+    @Test
     fun playableLines_hevcHdExcludedWithoutHw() {
         val v = vod(codec = "HEVC", netUrl = "http://net/a.m3u8")
         assertEquals(listOf("net"), LineSelector.playableLines(v, false))
         assertEquals(listOf("hd", "net"), LineSelector.playableLines(v, true))
+        val v2 = vod(codec = "HEVC", netUrl = "http://net/a.m3u8", officialUrl = "https://tv.cctv.com/live/cctv1/")
+        // 无硬解且 hd=HEVC：hd 被滤，official 排在 net 前
+        assertEquals(listOf("official", "net"), LineSelector.playableLines(v2, false))
     }
 
     @Test
@@ -106,7 +119,31 @@ class LineSelectorTest {
     // ==================== filterHevc ====================
 
     @Test
-    fun filterHevc_hdHevcButNetPlayable_keepsAndDefaultsNet() {
+    fun filterHevc_hdHevcOfficialPlayable_defaultsOfficial() {
+        // 新落点（issue#199）：hd=HEVC 且无硬解，official 可播 → 默认落 official
+        val v = vod(codec = "HEVC", officialUrl = "https://tv.cctv.com/live/cctv1/")
+        val kept = LineSelector.filterHevc(v, false)
+        assertEquals(v, kept)
+        assertEquals("official", v.line)
+    }
+
+    @Test
+    fun filterHevc_hdHevc_officialPreferredOverNet() {
+        // official 与 net 均可播时落 official（新链序 official 在 net 前）
+        val v = vod(
+            codec = "HEVC",
+            netUrl = "http://net/a.m3u8",
+            netCodec = "H264",
+            officialUrl = "https://tv.cctv.com/live/cctv1/"
+        )
+        val kept = LineSelector.filterHevc(v, false)
+        assertEquals(v, kept)
+        assertEquals("official", v.line)
+    }
+
+    @Test
+    fun filterHevc_hdHevcNoOfficialButNetPlayable_keepsAndDefaultsNet() {
+        // 无 official 档（卫视/凤凰组）兜底不变：落 net
         val v = vod(codec = "HEVC", netUrl = "http://net/a.m3u8", netCodec = "H264")
         val kept = LineSelector.filterHevc(v, false)
         assertEquals(v, kept)
@@ -114,13 +151,23 @@ class LineSelectorTest {
     }
 
     @Test
-    fun filterHevc_hdHevcNetHevc_hides() {
+    fun filterHevc_hdHevcNetHevcNoOfficial_hides() {
         val v = vod(codec = "HEVC", netUrl = "http://net/a.m3u8", netCodec = "HEVC")
         assertNull(LineSelector.filterHevc(v, false))
+        // net 也 HEVC 但 official 可播：仍保留并落 official（official 无 HEVC 问题）
+        val v2 = vod(
+            codec = "HEVC",
+            netUrl = "http://net/a.m3u8",
+            netCodec = "HEVC",
+            officialUrl = "https://tv.cctv.com/live/cctv1/"
+        )
+        val kept = LineSelector.filterHevc(v2, false)
+        assertEquals(v2, kept)
+        assertEquals("official", v2.line)
     }
 
     @Test
-    fun filterHevc_hdHevcNoNet_hides() {
+    fun filterHevc_hdHevcNoNetNoOfficial_hides() {
         val v = vod(codec = "HEVC")
         assertNull(LineSelector.filterHevc(v, false))
     }
@@ -150,14 +197,15 @@ class LineSelectorTest {
     @Test
     fun nextLineAfter_degradeOrder() {
         val v = vod(netUrl = "http://net/a.m3u8", officialUrl = "https://tv.cctv.com/live/cctv1/")
-        assertEquals("net", LineSelector.nextLineAfter(v, true, "hd"))
-        assertEquals("official", LineSelector.nextLineAfter(v, true, "net"))
-        assertNull(LineSelector.nextLineAfter(v, true, "official"))
+        // 新链序（issue#199）：hd 失败先降 official，official 失败再降 net，net 为链尾
+        assertEquals("official", LineSelector.nextLineAfter(v, true, "hd"))
+        assertEquals("net", LineSelector.nextLineAfter(v, true, "official"))
+        assertNull(LineSelector.nextLineAfter(v, true, "net"))
     }
 
     @Test
     fun nextLineAfter_chainTailNull() {
-        // 卫视/凤凰组无 official：net 失败即链尾
+        // 卫视/凤凰组无 official：链序仍是 hd→net，net 失败即链尾
         val v = vod(netUrl = "http://net/a.m3u8")
         assertEquals("net", LineSelector.nextLineAfter(v, true, "hd"))
         assertNull(LineSelector.nextLineAfter(v, true, "net"))
@@ -174,16 +222,30 @@ class LineSelectorTest {
 
     @Test
     fun shouldFallBackToHd_chainTailHdPlayable_true() {
-        // 链尾（net 失败，无 official）且 hd 可播、本周期未回落过 → 允许切回 hd
+        // 链尾恒为 net（新链序 issue#199）：net 失败且 hd 可播、本周期未回落过 → 允许切回 hd
+        val v = vod(netUrl = "http://net/a.m3u8", officialUrl = "https://tv.cctv.com/live/cctv1/")
+        assertTrue(LineSelector.shouldFallBackToHd(v, true, "net", alreadyFellBack = false))
+    }
+
+    @Test
+    fun shouldFallBackToHd_noOfficialChannelNetTail_true() {
+        // 无 official 档频道（卫视/凤凰组）链尾同样是 net：回落语义不变
         val v = vod(netUrl = "http://net/a.m3u8")
         assertTrue(LineSelector.shouldFallBackToHd(v, true, "net", alreadyFellBack = false))
     }
 
     @Test
-    fun shouldFallBackToHd_officialTail_true() {
-        // official 失败到链尾同样允许回落（hd 目标存在且可播）
-        val v = vod(netUrl = "http://net/a.m3u8", officialUrl = "https://tv.cctv.com/live/cctv1/")
+    fun shouldFallBackToHd_officialTailWithoutNet_true() {
+        // official 失败且其后再无可播档（net 缺失，链=[hd,official]）→ 链尾允许回落
+        val v = vod(officialUrl = "https://tv.cctv.com/live/cctv1/")
         assertTrue(LineSelector.shouldFallBackToHd(v, true, "official", alreadyFellBack = false))
+    }
+
+    @Test
+    fun shouldFallBackToHd_officialBeforeTail_false() {
+        // 新链序 official 不再是链尾：official 失败后还有 net，正常降级不走兜底
+        val v = vod(netUrl = "http://net/a.m3u8", officialUrl = "https://tv.cctv.com/live/cctv1/")
+        assertFalse(LineSelector.shouldFallBackToHd(v, true, "official", alreadyFellBack = false))
     }
 
     @Test
@@ -202,7 +264,7 @@ class LineSelectorTest {
 
     @Test
     fun shouldFallBackToHd_chainNotExhausted_false() {
-        // 链未走完（net 失败还有 official）不走兜底，正常降级
+        // 链未走完（hd 失败还有 official/net）不走兜底，正常降级
         val v = vod(netUrl = "http://net/a.m3u8", officialUrl = "https://tv.cctv.com/live/cctv1/")
         assertFalse(LineSelector.shouldFallBackToHd(v, true, "hd", alreadyFellBack = false))
     }

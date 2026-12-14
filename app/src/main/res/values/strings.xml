@@ -470,6 +470,9 @@
     <string name="marmot_channel_menu_hint">确定键播放 · 长按确定键收藏/取消收藏</string>
     <string name="marmot_stall_auto_recover">直播卡顿，自动刷新中…</string>
     <string name="marmot_stall_give_up">直播多次卡顿，请手动刷新或切换频道</string>
+    <string name="marmot_stall_switch_line_title">直播卡顿</string>
+    <string name="marmot_stall_switch_line_prompt">当前线路卡顿，是否切换到%1$s？</string>
+    <string name="marmot_stall_switch_line_confirm">切换线路</string>
     <string name="minor_protection">青少年保护</string>
     <string name="teen_mode">青少年模式</string>
     <string name="watch_time_limit">观看时长上限</string>

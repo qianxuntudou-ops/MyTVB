@@ -369,6 +369,9 @@
     <string name="marmot_channel_menu_hint">確定鍵播放 · 長按確定鍵收藏/取消收藏</string>
     <string name="marmot_stall_auto_recover">直播卡頓，自動重新整理中…</string>
     <string name="marmot_stall_give_up">直播多次卡頓，請手動重新整理或切換頻道</string>
+    <string name="marmot_stall_switch_line_title">直播卡頓</string>
+    <string name="marmot_stall_switch_line_prompt">當前線路卡頓，是否切換到%1$s？</string>
+    <string name="marmot_stall_switch_line_confirm">切換線路</string>
     <string name="cctv_vod">影視</string>
     <string name="cctv_vod_subtitle">央視片庫 · 電視劇 / 動畫片 / 紀錄片 / 特別節目</string>
     <string name="cctv_vod_filter_genre">類型</string>
