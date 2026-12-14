@@ -2650,7 +2650,23 @@ class VideoPlayerViewModel(
             (targetBvid != null && episode.bvid == targetBvid) ||
                 (targetAid != null && episode.aid == targetAid)
         var selectedIndex = if (currentCid > 0L) {
-            episodeItems.indexOfFirst { it.cid == currentCid }.takeIf { it >= 0 } ?: 0
+            episodeItems.indexOfFirst { it.cid == currentCid }.takeIf { it >= 0 }
+                ?: run {
+                    // 列表接口可能返回失效 cid（稿件重投稿后 cid 漂移，playurl -404）：
+                    // 先用 detail 权威 cid 再匹配，再退「点击稿件在目录中唯一命中」的兜底。
+                    // 多P稿件同 bvid 多集时不兜底（见上方公益广告防回归注释），仍落 index 0。
+                    AppLog.w(
+                        TAG,
+                        "episode_select cid miss fallback: requestCid=$currentCid " +
+                            "detailCid=${detail.view?.cid} requestBvid=$targetBvid"
+                    )
+                    episodeItems.indexOfFirst { it.cid == (detail.view?.cid ?: 0L) }
+                        .takeIf { it >= 0 }
+                        ?: episodeItems.indices
+                            .filter { idx -> matchesClickedArchive(episodeItems[idx]) }
+                            .singleOrNull()
+                        ?: 0
+                }
         } else {
             episodeItems.indexOfFirst(::matchesClickedArchive).takeIf { it >= 0 } ?: 0
         }
