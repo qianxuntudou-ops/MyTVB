@@ -145,7 +145,8 @@ def build_proto(qhash, bmd5, sec, rnd, st):
     main = {1: MAGIC16, 2: 5, 3: rnd[0] & 0xFFFFFFFF, 4: '8662', 5: st['device_id'], 6: '646637794',
             7: st['version'], 8: 'v04.10.03-ml-android', 9: 67764992, 10: bytes(fl), 12: sec, 13: dg,
             14: qhash[:6], 15: {1: st['counter'], 2: 5, 3: 694367, 5: 281826712}, 16: st['nonce'],
-            17: sec & 0xFFFFFFFF, 20: 'none', 21: 312}
+            # field 21 Status：HGTV 真机值 369；2026-11-23 起模拟器族值 312 被拒（MyDouyin 同构实现实测记录）
+            17: sec & 0xFFFFFFFF, 20: 'none', 21: 369}
     started_sec = st['now_c'] // 1000 - 180
     # jadx 显示为「startedAtSeconds == 0 才写」，样本实证相反：非零时写 (int)(sec - startedAtSeconds)
     env = {1: (sec - started_sec) & 0xFFFFFFFF, 2: 247235599, 3: 247235596, 5: 7, 6: 'v04.10.03.04-bugfix', 7: 22088, 8: st['channel'],

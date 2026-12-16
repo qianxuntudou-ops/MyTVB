@@ -13,6 +13,13 @@ import java.security.SecureRandom
  * `.zcode/hgtv-sign/tools/`）。服务端 11-23 起收紧 medusa 校验，此前 PR#13（Go 版）的
  * 简化实现——摘要轮函数、protobuf 消息体、内层包布局、位映射均不等价——即被拒（空 body）。
  *
+ * 2026-12-16 起**有意偏离 HGTV 两个字段**（服务端软风控，依据 MyDouyin 同构实现实测记录）：
+ *  - field 10 flags：HGTV 0x8504 → 0（12-02 起 flags 含 0x01/0x40 位时 player/v1 回 200 空 body，
+ *    唯一放行值 = 8 字节全 0）；
+ *  - field 21 Status：HGTV 312 → 369（11-23 起模拟器族值被拒，369 为真机值）。
+ * 因此与 HGTV 真机金标准（golden.jsonl，flags=0x8504/Status=312）不再逐字节全等；
+ * 入库向量 medusa_vectors.json 已由参考实现（scripts/hgtv-sign/，参数同步）按新值重产。
+ *
  * 输入必须是实际发送的那一份：query 串（不含 '?'）、gzip 后的 body 字节、x-khronos 秒、
  * 当前毫秒。query 需先调谐到 selector==12（见 [selectorOf]，由 [HongguoPlaybackV5.sign] 完成）。
  *
@@ -66,8 +73,15 @@ internal object HongguoMedusa {
     private val MAGIC_WORDS = longArrayOf(5, 3394194221L, 1124955465L, 749647167L, 1456237858L)
     private const val LICENSE = "646637794"
     private const val APP_ID = "8662"
-    /** detectionTypes {2,8,10,15} 的位图。 */
-    private const val DETECT = 0x8504L
+    /**
+     * detectionTypes 位图（HGTV 原值 0x8504 = {2,8,10,15}）。
+     *
+     * 2026-12-16 改为 0：MyDouyin 同构实现实测记录——2026-12-02 起服务端软风控，medusa field 10
+     * flags 含 bit(0x01) 或 0x40 时 player/v1 必回 200 空 body，唯一放行值 = 8 字节全 0。
+     * 0x8504 的 le64 前两字节 04 85 含 0x01 位，正踩规则（表现为 HTTP 200 + len=0 持续限流）。
+     * 本常量同时驱动 field 10（[buildProto]）与加密层检测位图（[encryptE]），置 0 后两处均为全 0。
+     */
+    private const val DETECT = 0L
     /** 设备子消息 16..21 的六个 float（HGTV 写死的存储画像）。 */
     private val DEV_FLOATS = floatArrayOf(124.99121f, 121.888664f, 3.8510208f, 0.09474182f, 249.98242f, 243.77733f)
 
@@ -347,7 +361,8 @@ internal object HongguoMedusa {
             6 to LICENSE, 7 to p.versionName, 8 to "v04.10.03-ml-android", 9 to 67764992, 10 to le64(DETECT),
             12 to tsL, 13 to digest, 14 to queryHash.copyOf(6),
             15 to msg(1 to counter.toInt(), 2 to 5, 3 to 694367, 5 to 281826712),
-            16 to processNonce, 17 to ts, 20 to "none", 21 to 312
+            // field 21 Status：HGTV 真机值 369；2026-11-23 起模拟器族值 312 被拒（MyDouyin 同构实现实测记录）
+            16 to processNonce, 17 to ts, 20 to "none", 21 to 369
         )
         val env = msg(
             // jadx 显示为「startedAtSeconds == 0 才写」，48 组样本实证相反：非零时写 (int)(ts - startedAtSeconds)

@@ -18,6 +18,11 @@ import java.io.File
  *     给定解密得到的全部内部状态，protobuf 逐字节 + x-medusa 全字符串全等；
  *  3. **官方 App 真实签名**（本地 `official_dec.json`）：selector 落在 12 且抓包 URL 精确的请求，
  *     摘要必须与官方 SDK 的输出一致。
+ *
+ * 注意：2026-12-16 起实现有意偏离 HGTV 两字段（field 10 flags=0、field 21 Status=369，反服务端
+ * 软风控，见 HongguoMedusa.DETECT 注释）。入库向量（第 1 层）已由参考实现按新参数重产；第 2 层
+ * 的本地 HGTV 金标准样本为 HGTV 原值（0x8504/312），材料存在时本实现不再与之逐字节全等——
+ * 如需重跑金标准，需先同步 scripts/hgtv-sign/ 参考实现的参数口径再重生成材料。
  */
 class HongguoMedusaTest {
 
@@ -78,7 +83,8 @@ class HongguoMedusaTest {
             val digest = HongguoMedusa.digest12(queryHash, bodyMd5, c.sec)
             val check = ((queryHash[0].toLong() and 63L) shl 46) or 0x1800000100000000L or
                 ((digest[0].toLong() and 63L) shl 40) or (1L shl 32) or (c.rnd[2] and 0xFFFFFFFFL)
-            val flags = ByteArray(8) { i -> (0x8504L ushr (i * 8)).toByte() }
+            // 与实现 DETECT 常量保持同步（2026-12-16 起为 0，见 HongguoMedusa.DETECT 注释）
+            val flags = ByteArray(8) { i -> (0L ushr (i * 8)).toByte() }
             val st = HongguoMedusa.encryptStages(c.expectedProto, c.sec, c.rnd[1], check, flags)
             val sg = c.stages
             val layers = listOf(

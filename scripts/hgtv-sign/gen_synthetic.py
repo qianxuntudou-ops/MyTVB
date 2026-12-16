@@ -51,7 +51,8 @@ def stages(url, body, sec, rnd, proto):
     bmd5 = hashlib.md5(body).digest() if body else bytes(16)
     dg = R.digest12(qh, bmd5, sec)
     check = ((qh[0] & 63) << 46) | 0x1800000100000000 | ((dg[0] & 63) << 40) | (1 << 32) | (rnd[2] & 0xFFFFFFFF)
-    flags = struct.pack('<Q', 0x8504)
+    # 2026-12-16 与 Kotlin 侧 DETECT 同步：flags 置 0（12-02 起服务端软风控，唯一放行值 = 8 字节全 0）
+    flags = struct.pack('<Q', 0)
     h = sm3(M.SIGN_KEY + rnd_le + M.SIGN_KEY)
     x = M.xmxor_fwd(list(proto), h)
     mask = M.chk(rnd_le[2:4], 0, 7, 3, 11, 5)
@@ -113,7 +114,8 @@ def make(name, host_path, pairs, body_plain, sec, now, rnd, counter, tls_in, cre
               cached_token=cached(prof['deviceToken'], prof['deviceId']), device_type=prof['deviceType'],
               device_brand=prof['deviceBrand'], os_version=prof['osVersion'], resolution=physical(prof['resolution']),
               l3_started=l3, now_c=created, j6=created - 180663, counter=counter, rec8=511, tls=tls_in, arr=[0] * 9,
-              detect=0x8504)
+              # detect 位图与 Kotlin DETECT 常量同源同步；2026-12-16 起 0x8504 被 12-02 软风控规则拒绝，置 0
+              detect=0)
     url = 'https://%s?%s' % (host_path, q)
     out, st2, proto = R.sign(url, body, sec, now + off, rnd, st)
     sg = stages(url, body, sec, rnd, proto)
