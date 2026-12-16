@@ -539,7 +539,13 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
                 latestPlaybackDurationMs = durationMs.coerceAtLeast(0L)
                 renderBottomProgressBar()
             }
-            maybePrequeueAutoNext(positionMs, durationMs)
+            // 连播判定同源收口：归属校验不通过（换源窗口内 player 仍挂旧源）时，
+            // position/duration 属于上个视频，不送进提前连播判定——否则旧源片尾
+            // 进度可能在换源窗口内误触弹卡/出窗取消。复用 VM updatePlaybackPosition
+            // 的 progressAccepted 判据，与上方进度条门控一致，不在 Activity 重建校验。
+            if (progressAccepted) {
+                maybePrequeueAutoNext(positionMs, durationMs)
+            }
         },
         onPlaybackPositionChanged = { positionMs ->
             playerView.syncDanmakuPosition(positionMs)
