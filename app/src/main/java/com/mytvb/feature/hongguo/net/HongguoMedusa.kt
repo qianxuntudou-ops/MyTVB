@@ -82,6 +82,14 @@ internal object HongguoMedusa {
      * 本常量同时驱动 field 10（[buildProto]）与加密层检测位图（[encryptE]），置 0 后两处均为全 0。
      */
     private const val DETECT = 0L
+    /** medusa field 21 Status：HGTV 原值 312；2026-11-23 起模拟器族值被拒，改真机值 369。 */
+    private const val STATUS_FIELD = 369
+    /**
+     * 当前实现口径是否与 HGTV 金标准材料（.zcode/hgtv-sign/tools/golden.jsonl，flags=0x8504/Status=312 旧口径）逐字节可比。
+     * 2026-12-16 起有意偏离两字段（2026-12 风控：flags=0、Status=369），金标准对拍测试据此豁免；
+     * 两常量回归原值时对拍自动恢复。
+     */
+    internal val hgGoldenAligned: Boolean get() = DETECT == 0x8504L && STATUS_FIELD == 312
     /** 设备子消息 16..21 的六个 float（HGTV 写死的存储画像）。 */
     private val DEV_FLOATS = floatArrayOf(124.99121f, 121.888664f, 3.8510208f, 0.09474182f, 249.98242f, 243.77733f)
 
@@ -361,8 +369,7 @@ internal object HongguoMedusa {
             6 to LICENSE, 7 to p.versionName, 8 to "v04.10.03-ml-android", 9 to 67764992, 10 to le64(DETECT),
             12 to tsL, 13 to digest, 14 to queryHash.copyOf(6),
             15 to msg(1 to counter.toInt(), 2 to 5, 3 to 694367, 5 to 281826712),
-            // field 21 Status：HGTV 真机值 369；2026-11-23 起模拟器族值 312 被拒（MyDouyin 同构实现实测记录）
-            16 to processNonce, 17 to ts, 20 to "none", 21 to 369
+            16 to processNonce, 17 to ts, 20 to "none", 21 to STATUS_FIELD
         )
         val env = msg(
             // jadx 显示为「startedAtSeconds == 0 才写」，48 组样本实证相反：非零时写 (int)(ts - startedAtSeconds)

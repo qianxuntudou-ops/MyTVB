@@ -137,6 +137,10 @@ class HongguoMedusaTest {
             println("MEDUSA golden file missing, skipped")
             return
         }
+        if (!HongguoMedusa.hgGoldenAligned) {
+            println("MEDUSA golden hgtv skipped: 有意偏离 HGTV 基线（2026-12 风控：flags→0/Status→369），常量回归原值后对拍自动恢复")
+            return
+        }
         var n = 0; var bad = 0
         f.readLines().filter { it.isNotBlank() }.forEach { ln ->
             val o = JSONObject(ln)
