@@ -131,6 +131,8 @@ class MyBLBLApplication : Application() {
             // 仅主进程初始化 B 站播放进度本地缓存，:web 进程不读写该 SP
             // 播放进度本地缓存装载（文件小、毫秒级）：供续播插层与 UP 空间卡片进度使用
             com.mytvb.feature.player.progress.PlaybackProgressStore.init(this)
+            // 起播零帧模拟桩 adb 广播（仅 debug 构建 / 主进程注册，release no-op）
+            com.mytvb.feature.player.ZeroFrameSimStub.registerDebugReceiver(this)
         }
         // Toast 等使用 Application 级 Resources 的场景与 Activity 同倍率
         com.mytvb.core.ui.base.UiScale.apply(resources, "app")

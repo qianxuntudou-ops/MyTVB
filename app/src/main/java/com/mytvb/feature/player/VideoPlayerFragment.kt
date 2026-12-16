@@ -1988,6 +1988,8 @@ class VideoPlayerFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        // 起播零帧模拟桩兜底清理：退出播放页防污染后续会话（仅 debug 生效，幂等）
+        ZeroFrameSimStub.clear("player_page_exit")
         uiCoordinator.removeListener(coordinatorStateListener)
         playerView.removeCallbacks(resumePlaybackRunnable)
         stopProgressUpdates()

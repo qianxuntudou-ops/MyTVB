@@ -63,6 +63,7 @@ import com.mytvb.feature.player.danmaku.common.DanmakuSettingsSnapshot
 import com.mytvb.feature.player.danmaku.common.DanmakuController
 import com.mytvb.feature.player.danmaku.common.LiveDanmakuController
 import com.mytvb.feature.player.DanmakuFilterContext
+import com.mytvb.feature.player.ZeroFrameSimStub
 import com.mytvb.feature.player.sponsor.SponsorSegment
 import com.mytvb.feature.player.viewpoint.NormalizedViewPointSegment
 import com.mytvb.feature.player.viewpoint.ViewPointSegments
@@ -569,6 +570,9 @@ class MyPlayerView @JvmOverloads constructor(
         }
 
         override fun onRenderedFirstFrame() {
+            // 起播零帧模拟桩（仅 debug 生效）：吞当前会话首帧渲染信号——内部状态与
+            // renderEventListener 转发一并短路，宿主心跳宽限保持、hasReachedFirstFrame 不置位。
+            if (ZeroFrameSimStub.shouldSuppressFirstFrame(player?.currentMediaItem)) return
             onSeekDiagFirstFrame()
             dmMaskController.onPositionChanged()
             // 新源首帧已渲染，currentPosition 必然属于当前媒体，弹幕位置供数解冻。

@@ -97,14 +97,18 @@ internal class VideoFrameHeartbeat(
         val rendered = counters.renderedOutputBufferCount
         val dropped = counters.droppedBufferCount
         val positionMs = player.currentPosition
-        val renderedDelta = if (lastRendered >= 0) rendered - lastRendered else 0
+        // 起播零帧模拟桩（仅 debug 生效）：模拟解码器静默零输出时，心跳看到的渲染帧数
+        // 冻结为 0（解码器真实计数不动）；基线同样记生效值，放行后增量自然恢复。
+        val simulatingZeroFrame = ZeroFrameSimStub.shouldFreezeRenderedFrames(player.currentMediaItem)
+        val renderedForStall = if (simulatingZeroFrame) 0 else rendered
+        val renderedDelta = if (lastRendered >= 0) renderedForStall - lastRendered else 0
         val droppedDelta = if (lastDropped >= 0) dropped - lastDropped else 0
-        lastRendered = rendered
+        lastRendered = renderedForStall
         lastDropped = dropped
         // mime 常驻心跳：导出的现场日志自证当前编码格式（起播事件日志早被环形缓冲冲掉）
         AppLog.i(
             TAG,
-            "video_frames pos=${positionMs}ms rendered=${signed(renderedDelta)}($rendered) " +
+            "video_frames pos=${positionMs}ms rendered=${signed(renderedDelta)}($renderedForStall) " +
                 "dropped=${signed(droppedDelta)}($dropped) skipped=${counters.skippedOutputBufferCount} " +
                 "maxConsecutiveDropped=${counters.maxConsecutiveDroppedBufferCount} " +
                 "bufferedAheadMs=${(player.bufferedPosition - positionMs).coerceAtLeast(0L)} " +
@@ -121,7 +125,7 @@ internal class VideoFrameHeartbeat(
             stallDetector.reset()
         } else {
             stallDetector
-                .onTick(positionMs, counters.renderedOutputBufferCount, player.currentMediaItem, intervalMs)
+                .onTick(positionMs, renderedForStall, player.currentMediaItem, intervalMs)
                 ?.let { trigger -> onFrameStall?.invoke(trigger) }
         }
     }

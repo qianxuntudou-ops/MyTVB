@@ -2253,6 +2253,8 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
     }
 
     override fun onDestroy() {
+        // 起播零帧模拟桩兜底清理：退出播放页防污染后续会话（仅 debug 生效，幂等）
+        com.mytvb.feature.player.ZeroFrameSimStub.clear("player_page_exit")
         NvaCastController.get()?.detachBridge(castBridge)
         MainThreadJankMonitor.detach(jankMonitorToken)
         jankMonitorToken = null
