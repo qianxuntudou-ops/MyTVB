@@ -2,6 +2,7 @@ package com.mytvb.feature.hongguo
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
@@ -304,6 +305,32 @@ class HongguoPlayerActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         UiScale.apply(resources, "hongguo_player/config")
+        // 旋转后重申全屏按钮可见性/图标；控制栏在场时重排计时保持可见
+        applyFullscreenButtonVisibility()
+        if (controlsVisible) bumpControls()
+    }
+
+    /** 全屏按钮：仅竖屏偏好用户可见（横屏偏好恒 GONE），图标随物理横竖屏切换。 */
+    private fun applyFullscreenButtonVisibility() {
+        if (!UiOrientation.isPortraitMode()) {
+            binding.buttonFullscreen.visibility = View.GONE
+            return
+        }
+        binding.buttonFullscreen.visibility = View.VISIBLE
+        binding.buttonFullscreen.setImageResource(
+            if (UiOrientation.isPortraitScreen(resources)) R.drawable.ic_fullscreen_enter
+            else R.drawable.ic_fullscreen_exit
+        )
+    }
+
+    /** 竖屏↔横屏全屏切换：按当前物理形态请求反向旋转（无需状态位，onConfigurationChanged 收口 UI）。 */
+    private fun toggleFullscreenOrientation() {
+        bumpControls()
+        requestedOrientation = if (UiOrientation.isPortraitScreen(resources)) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -337,8 +364,16 @@ class HongguoPlayerActivity : AppCompatActivity() {
             bumpControls()
             showQualityDialog()
         }
+        // 全屏切换（B 站 PortraitPlayerHalfScreenController.toggleFullscreen 同款）
+        binding.buttonFullscreen.setOnClickListener { toggleFullscreenOrientation() }
+        applyFullscreenButtonVisibility()
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (UiOrientation.isPortraitMode() && !UiOrientation.isPortraitScreen(resources)) {
+                    // 竖屏偏好用户的临时横屏全屏态：BACK 先退回竖屏（不计入双击退出确认）
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    return
+                }
                 if (seekUiActive) {
                     // BACK 取消进行中的快进（B 站 handleBackCancelSeekKeys 同款）
                     cancelSeekSession()

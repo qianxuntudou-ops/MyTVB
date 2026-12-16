@@ -189,6 +189,20 @@
                 android:src="@drawable/ic_fast_forward"
                 android:visibility="gone" />
 
+            <!-- 全屏切换:竖屏偏好用户由代码控制显隐,横屏全屏态换 exit 图标(B 站 button_fullscreen 同款) -->
+            <com.mytvb.feature.player.view.PlayerControlButton
+                android:id="@+id/button_fullscreen"
+                android:layout_width="@dimen/px85"
+                android:layout_height="@dimen/px85"
+                android:layout_marginStart="@dimen/px6"
+                android:background="@drawable/cell_background"
+                android:clickable="true"
+                android:contentDescription="@string/player_fullscreen_toggle"
+                android:focusable="true"
+                android:nextFocusUp="@id/time_bar"
+                android:padding="@dimen/px22"
+                android:src="@drawable/ic_fullscreen_enter" />
+
             <View
                 android:layout_width="0dp"
                 android:layout_height="@dimen/px1"

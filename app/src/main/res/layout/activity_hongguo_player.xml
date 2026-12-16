@@ -183,6 +183,20 @@
                 android:layout_height="@dimen/px113"
                 android:src="@drawable/ic_fast_forward"
                 android:contentDescription="@string/fast_forward"/>
+            <!-- 全屏切换:仅竖屏偏好用户由代码显示,横屏份默认隐藏(竖屏偏好用户横屏全屏态时显示 exit 图标) -->
+            <com.mytvb.feature.player.view.PlayerControlButton
+                android:id="@+id/button_fullscreen"
+                android:visibility="gone"
+                android:background="@drawable/cell_background"
+                android:padding="@dimen/px32"
+                android:focusable="true"
+                android:clickable="true"
+                android:nextFocusUp="@id/time_bar"
+                android:layout_marginStart="@dimen/px10"
+                android:layout_width="@dimen/px113"
+                android:layout_height="@dimen/px113"
+                android:src="@drawable/ic_fullscreen_enter"
+                android:contentDescription="@string/player_fullscreen_toggle"/>
             <View
                 android:layout_width="0dp"
                 android:layout_weight="1"
