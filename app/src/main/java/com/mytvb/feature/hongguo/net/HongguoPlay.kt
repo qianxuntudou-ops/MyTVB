@@ -118,17 +118,23 @@ class HongguoPlay {
         return entry
     }
 
-    /** 收到空 body：记连续次数、按 [backoffMs] 进入冷却，并以 [EMPTY_BODY] 抛出。
+    /** 收到空 body：记连续次数、按 [backoffMs] 进入冷却，并以 [EMPTY_BODY] / 达到换号
+     *  阈值时 [IDENTITY_BLOCKED] 抛出。
      *  [countBackoff]=false 用于后台预取：预取失败不该把前台起播打进熔断
-     *  （2026-11-25 实测：起播成功后预取连打 3 个空响应，直接把下一次起播拦了 3 分钟）。 */
+     *  （2026-11-25 实测：起播成功后预取连打 3 个空响应，直接把下一次起播拦了 3 分钟），
+     *  也不计入身份拉黑计数（拉黑判定只看前台链路）。 */
     private fun onEmptyBody(path: String, countBackoff: Boolean = true): Nothing {
         if (!countBackoff) {
             AppLog.w(TAG, "play empty body (background) path=$path")
             throw PlayException("empty body path=$path", EMPTY_BODY)
         }
         val backoff = noteEmptyBody()
-        AppLog.w(TAG, "play empty body path=$path cooldown=${backoff / 1000}s")
-        throw PlayException("empty body path=$path", EMPTY_BODY)
+        val black = noteIdentityBlack()
+        AppLog.w(
+            TAG, "play empty body path=$path blacklist=$black/${HongguoIdentitySwapPolicy.TRIGGER_STREAK}" +
+                " cooldown=${backoff / 1000}s"
+        )
+        throw PlayException("empty body path=$path", emptyBodyExitCode(black))
     }
 
     /** 冷却期内的取址直接拒绝（不发请求），剩余分钟数写进 message 供界面提示。 */
@@ -429,10 +435,16 @@ class HongguoPlay {
         return runCatching {
             // gzip body 同字节签名发送（官方 7.4.5.32 实测同样是 zlib level 9 的 gzip：
             // X-SS-STUB == MD5(gzip(body))，2026-11-24 抓包核对）
-            val text = v5SignedPost(
-                "${HongguoNetProfiles.playHost()}$path",
-                q, gzipDeflate(modelBody(vids, PLAY_DEVICE_LEVEL, scene)), HongguoPlaybackV5.PLAYBACK_UA
-            )
+            // debug 桩（HongguoEmptyBodySimStub，仅 BuildConfig.DEBUG 生效）：替换响应为
+            // 空 body 驱动换号自愈链端到端验证；release 短路恒 false 零影响
+            val text = if (HongguoEmptyBodySimStub.shouldSimulateEmptyBody(path)) {
+                ""
+            } else {
+                v5SignedPost(
+                    "${HongguoNetProfiles.playHost()}$path",
+                    q, gzipDeflate(modelBody(vids, PLAY_DEVICE_LEVEL, scene)), HongguoPlaybackV5.PLAYBACK_UA
+                )
+            }
             respProbe = text.take(1200)
             if (text.isEmpty()) onEmptyBody(path, countBackoff)
             val payload = JSONObject(text)
@@ -535,6 +547,12 @@ class HongguoPlay {
          *  同样空），不触发上层重注册，只触发熔断。 */
         const val EMPTY_BODY = "EMPTY_BODY"
 
+        /** HTTP 200 空 body 连续 2 次（一次 cooldown 到期重试仍空）：身份级软风控（拉黑）
+         *  特征——2026-12-15 MuMu 实证覆盖安装旧身份恒空、卸载重装全新身份 PASS，签名修
+         *  复救不了已拉黑身份。上层据此触发「全新随机身份换号」自愈（不带旧 ID 继承）。
+         *  单次空 body 仍是 [EMPTY_BODY]（普通熔断）。 */
+        const val IDENTITY_BLOCKED = "IDENTITY_BLOCKED"
+
         /** 熔断冷却期内的异常 code（未发网络请求）。 */
         const val COOLDOWN = "COOLDOWN"
 
@@ -583,6 +601,11 @@ class HongguoPlay {
         @Volatile private var blockedUntil = 0L
         @Volatile private var emptyStreak = 0
 
+        /** 身份拉黑计数：仅前台「真·空 body」（HTTP 200 空 body）递增，与熔断退避计数
+         *  [emptyStreak]（限流业务码也计）分开维护——写死规格：限流码/4xx/网络错误/超时
+         *  不计入拉黑判定。达到阈值时 onEmptyBody 以 IDENTITY_BLOCKED 出口，上层换号。 */
+        @Volatile private var identityBlackStreak = 0
+
         /** 递增冷却：3 → 6 → 12 → 24 → 30 分钟封顶。 */
         internal fun backoffMs(streak: Int): Long =
             (COOLDOWN_BASE_MS shl (streak - 1).coerceIn(0, 4)).coerceAtMost(COOLDOWN_MAX_MS)
@@ -595,13 +618,31 @@ class HongguoPlay {
             return backoff
         }
 
+        /** 记一次真·空 body（前台路径）的拉黑计数，返回累计值。 */
+        internal fun noteIdentityBlack(): Int {
+            identityBlackStreak += 1
+            return identityBlackStreak
+        }
+
+        /** 拉黑计数当前值（换号链日志用）。 */
+        internal fun identityBlackCount(): Int = identityBlackStreak
+
+        /**
+         * 空 body 拉黑计数的出口 code：达到 [HongguoIdentitySwapPolicy.TRIGGER_STREAK]
+         * （连续 2 次，冷却到期重试仍空）= 身份拉黑特征，以 IDENTITY_BLOCKED 出口交上层
+         * 换号；否则普通 EMPTY_BODY 熔断。纯函数，可单测。
+         */
+        internal fun emptyBodyExitCode(blackStreak: Int): String =
+            if (HongguoIdentitySwapPolicy.shouldTriggerSwap(blackStreak)) IDENTITY_BLOCKED else EMPTY_BODY
+
         /** 冷却剩余毫秒；0 = 可发请求。 */
         internal fun cooldownRemainingMs(now: Long = System.currentTimeMillis()): Long =
             (blockedUntil - now).coerceAtLeast(0L)
 
-        /** 取址成功：连续空响应计数与冷却清零。 */
+        /** 取址成功：连续空响应计数、拉黑计数与冷却清零（换号自愈链也用它重置后再重试）。 */
         internal fun noteSuccess() {
             emptyStreak = 0
+            identityBlackStreak = 0
             blockedUntil = 0L
         }
 

@@ -133,6 +133,8 @@ class MyBLBLApplication : Application() {
             com.mytvb.feature.player.progress.PlaybackProgressStore.init(this)
             // 起播零帧模拟桩 adb 广播（仅 debug 构建 / 主进程注册，release no-op）
             com.mytvb.feature.player.ZeroFrameSimStub.registerDebugReceiver(this)
+            // 红果播放空 body 模拟桩 adb 广播（仅 debug 构建 / 主进程注册，release no-op）
+            com.mytvb.feature.hongguo.net.HongguoEmptyBodySimStub.registerDebugReceiver(this)
         }
         // Toast 等使用 Application 级 Resources 的场景与 Activity 同倍率
         com.mytvb.core.ui.base.UiScale.apply(resources, "app")

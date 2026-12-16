@@ -67,6 +67,14 @@ class HongguoSession(context: Context) : HongguoDeviceRegister.SessionView {
         get() = prefs.getString(K_DEVICE_TOKEN, "") ?: ""
         set(v) = prefs.edit().putString(K_DEVICE_TOKEN, v).apply()
 
+    /**
+     * 身份拉黑换号时间戳列表（毫秒，2026-12-15 空body自愈链）：持久化保证 24h/3 次
+     * 防打环窗口跨进程有效。解析交给 [HongguoIdentitySwapPolicy]（损坏输入回收子集）。
+     */
+    var identitySwapStamps: List<Long>
+        get() = HongguoIdentitySwapPolicy.fromJson(prefs.getString(K_IDENTITY_SWAP_STAMPS, null))
+        set(v) = prefs.edit().putString(K_IDENTITY_SWAP_STAMPS, HongguoIdentitySwapPolicy.toJson(v)).apply()
+
     val registered: Boolean
         get() = deviceId.isNotEmpty() && installId.isNotEmpty() &&
             deviceId != "0" && installId != "0"
@@ -158,6 +166,7 @@ class HongguoSession(context: Context) : HongguoDeviceRegister.SessionView {
         private const val K_ACCOUNT_SESSION_EXPIRED = "account_session_expired"
         private const val K_KLINK = "klink_egdi"
         private const val K_DEVICE_TOKEN = "device_token"
+        private const val K_IDENTITY_SWAP_STAMPS = "identity_swap_stamps"
     }
 }
 

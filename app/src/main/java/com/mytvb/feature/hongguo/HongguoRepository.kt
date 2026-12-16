@@ -9,6 +9,7 @@ import com.mytvb.feature.hongguo.net.HongguoNetProfiles
 import com.mytvb.feature.hongguo.net.HongguoVersionProfiles
 import com.mytvb.feature.hongguo.net.HongguoDeviceRegister
 import com.mytvb.feature.hongguo.net.HongguoHeadCache
+import com.mytvb.feature.hongguo.net.HongguoIdentitySwapPolicy
 import com.mytvb.feature.hongguo.net.HongguoPlay
 import com.mytvb.feature.hongguo.net.HongguoSearch
 import com.mytvb.feature.hongguo.net.HongguoSession
@@ -132,6 +133,60 @@ class HongguoRepository private constructor(context: Context) {
         if (now - lastReRegisterAt < RE_REGISTER_COOLDOWN_MS) return false
         lastReRegisterAt = now
         true
+    }
+
+    /**
+     * 空body拉黑换号链（2026-12-15 自愈，HongguoIdentitySwapPolicy 定阈值/上限）：
+     * **全新随机注册**（[HongguoDeviceRegister.registerFresh] carry=null——不带任何旧
+     * device_id/openudid/cdid 继承，继承等于把黑名单带过去；与 101000 的指纹继承链是
+     * 两个场景，勿混淆）→ 替换本地身份档案全套 → 重置熔断计数与冷却 → 立即重试一次。
+     *
+     * - 注册失败：注册内核不落盘（InMemorySession），旧档案未被触碰 = 天然回滚；熔断
+     *   冷却维持 onEmptyBody 已设置的节奏，下次冷却到期再试，不中断播放链。返回 null。
+     * - 重试失败（桩/真拉黑未解）：新档案保留（旧号已证实拉黑，回滚无意义），空 body
+     *   计数从零重计。返回 null。
+     * - 24h 窗口内已换 [HongguoIdentitySwapPolicy.MAX_SWAPS_PER_WINDOW] 次：不再换号，
+     *   抛 COOLDOWN 形态异常回普通指数退避熔断（防打环）。
+     *
+     * 互斥沿用 [identityLock]（与 101000 继承链、首装注册串行，防并发烧号）。
+     */
+    private fun swapIdentityAndRetry(vid: String, preferredPixels: Int): HongguoPlay.PlayUrl? {
+        val now = System.currentTimeMillis()
+        synchronized(identityLock) {
+            val stamps = HongguoIdentitySwapPolicy.prune(session.identitySwapStamps, now)
+            if (!HongguoIdentitySwapPolicy.canSwap(stamps, now)) {
+                val remaining = HongguoPlay.cooldownRemainingMs()
+                AppLog.w(
+                    "Hongguo", "identity swap skipped: 24h limit " +
+                        "${HongguoIdentitySwapPolicy.swapCount(stamps, now)}/3, fallback to cooldown backoff " +
+                        "(${(remaining + 59_999) / 60_000}min)"
+                )
+                throw HongguoPlay.PlayException(
+                    "红果服务端限流，约 ${(remaining + 59_999) / 60_000} 分钟后再试",
+                    HongguoPlay.COOLDOWN
+                )
+            }
+            val fresh = try {
+                HongguoDeviceRegister.registerFresh(null)
+            } catch (e: Exception) {
+                AppLog.w("Hongguo", "identity swap register failed, old identity kept (rolled back): ${e.message}")
+                return null
+            }
+            saveIdentity(fresh)
+            session.identitySwapStamps = stamps + now
+            HongguoPlay.noteSuccess()
+            AppLog.w(
+                "Hongguo", "identity swap ok did=${fresh.deviceId.take(6)}… " +
+                    "count=${HongguoIdentitySwapPolicy.swapCount(stamps, now) + 1}/${HongguoIdentitySwapPolicy.MAX_SWAPS_PER_WINDOW}" +
+                    " in 24h, retry once vid=$vid"
+            )
+            return try {
+                play.playUrl(vid, fresh, preferredPixels)
+            } catch (e: Exception) {
+                AppLog.w("Hongguo", "identity swap retry failed vid=$vid: ${e.message}")
+                null
+            }
+        }
     }
 
     // ---- 内容缓存（首屏 TTL；进程内存级，翻页不缓存） ----
@@ -638,6 +693,19 @@ class HongguoRepository private constructor(context: Context) {
                 } catch (e: Exception) {
                     AppLog.w("Hongguo", "playUrl retry-after-reregister failed vid=$vid: ${e.message}")
                     null
+                }
+            }
+            // 身份拉黑自愈（2026-12-15）：HTTP 200 空 body 连续 2 次（一次 cooldown 到期
+            // 重试仍空）= 旧身份被服务端拉黑（MuMu 实证：覆盖安装旧身份恒空、卸载重装
+            // 全新身份 PASS）。换全新随机身份（不带任何旧 ID 继承——继承等于把黑名单带
+            // 过去，与上面 101000 继承链是两个场景）→ 重置熔断 → 立即重试一次。
+            // 24h 内至多 3 次防打环，超限抛 COOLDOWN 形态回普通熔断。
+            if (result == null && (lastError as? HongguoPlay.PlayException)?.code == HongguoPlay.IDENTITY_BLOCKED) {
+                try {
+                    result = swapIdentityAndRetry(vid, preferredPixels)
+                } catch (e: HongguoPlay.PlayException) {
+                    // 24h 超限：COOLDOWN 形态透传（熔断冷却已由空 body 计数设置）
+                    lastError = e
                 }
             }
             result?.also {
