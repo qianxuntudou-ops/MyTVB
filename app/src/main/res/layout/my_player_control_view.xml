@@ -510,4 +510,24 @@
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintTop_toTopOf="@+id/view_bottom_controller"/>
     </androidx.constraintlayout.widget.ConstraintLayout>
+    <!-- 控制栏图标按钮的焦点功能提示：由 PlayerControlFocusTooltip 在按钮获焦时显示 -->
+    <TextView
+        android:id="@+id/text_focus_tooltip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:background="@drawable/bg_player_focus_tooltip"
+        android:paddingStart="@dimen/px18"
+        android:paddingEnd="@dimen/px18"
+        android:paddingTop="@dimen/px8"
+        android:paddingBottom="@dimen/px8"
+        android:textColor="@color/white"
+        android:textSize="@dimen/px28"
+        android:textStyle="bold"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:visibility="gone"
+        android:focusable="false"
+        android:clickable="false"
+        android:elevation="@dimen/px10"/>
 </merge>
