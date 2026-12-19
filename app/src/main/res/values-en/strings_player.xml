@@ -116,6 +116,7 @@
 
     <!-- 视频评论 / Video comments -->
     <string name="player_comment_title">Comments</string>
+    <string name="player_controls_collapse">Collapse</string>
     <string name="player_comment_title_with_count_format">Comments (%1$s)</string>
     <string name="player_comment_sort_hot">Hot</string>
     <string name="player_comment_sort_new">New</string>

@@ -80,6 +80,7 @@ import com.mytvb.feature.player.sponsor.SponsorBlockUseCase
 import com.mytvb.feature.player.sponsor.SponsorCategoryPrefs
 import com.mytvb.feature.player.sponsor.SponsorSegment
 import com.mytvb.feature.player.sponsor.SponsorSkipTargetPolicy
+import com.mytvb.feature.player.tcl.TclWatchHistory
 
 @UnstableApi
 class VideoPlayerViewModel(
@@ -117,6 +118,8 @@ class VideoPlayerViewModel(
         private const val FIRST_FRAME_MAX_WAIT_MS = 8_000L
         private const val ONLINE_WATCHING_REFRESH_MS = 60_000L
         private const val ONLINE_WATCHING_TICK_MS = 1_000L
+        /** TCL 桌面播放历史刷新节拍：心跳每 2s 一次，非 force 时 15s 才发一次广播。 */
+        private const val TCL_HISTORY_PUBLISH_INTERVAL_MS = 15_000L
 
         const val SAVED_AID = "saved_player_aid"
         const val SAVED_BVID = "saved_player_bvid"
@@ -741,6 +744,10 @@ class VideoPlayerViewModel(
     /** 当前播放的 cid，供 Activity 做按集去重的试看提示。 */
     val previewContextCid: Long get() = currentCid
     private var currentSettings: PlayerSettings = PlayerSettingsStore.load(appContext)
+
+    /** TCL 灵控桌面播放历史：上次发布的内容键与时间，用于心跳节流。 */
+    private var tclHistoryLastKey: String? = null
+    private var tclHistoryLastPublishAtMs: Long = 0L
 
     /** 自定义快捷键切换空降助手：即时更新内存设置让当前视频立即生效，落盘由调用方完成。 */
     fun updateSponsorBlockEnabled(enabled: Boolean) {
@@ -1963,6 +1970,53 @@ class VideoPlayerViewModel(
         // 上报，会用真实进度覆盖掉 STATE_ENDED 刚写入的 -1 哨兵，官方历史记录又变回「差一秒」。
         val ended = videoEnded || (force && isAtPlaybackEnd())
         heartbeatReporter.reportPlaybackHeartbeat(playType, force, ended)
+        publishTclWatchHistory(
+            force = force || playType == PlaybackHeartbeatReporter.PLAY_TYPE_START,
+        )
+    }
+
+    /**
+     * 把当前播放进度发布到 TCL 灵控桌面的「历史〡收藏」行。
+     * 只在本地发广播给 TCL 桌面，内容仅限公开视频元数据；非 TCL 设备无接收方，静默无副作用。
+     */
+    private fun publishTclWatchHistory(force: Boolean) {
+        val entry = buildTclWatchHistoryEntry() ?: return
+        val now = SystemClock.elapsedRealtime()
+        val key = entry.videoId + "|" + entry.episodeId
+        if (!force && key == tclHistoryLastKey &&
+            now - tclHistoryLastPublishAtMs < TCL_HISTORY_PUBLISH_INTERVAL_MS
+        ) {
+            return
+        }
+        TclWatchHistory.publish(appContext, entry)
+        tclHistoryLastKey = key
+        tclHistoryLastPublishAtMs = now
+    }
+
+    private fun buildTclWatchHistoryEntry(): TclWatchHistory.Entry? {
+        val view = _videoInfo.value?.view
+        val episodes = _episodes.value
+        val selected = episodes.getOrNull(_selectedEpisodeIndex.value)
+        val title = view?.title?.takeIf { it.isNotBlank() }
+            ?: selected?.archiveTitle?.takeIf { it.isNotBlank() }
+            ?: selected?.title?.takeIf { it.isNotBlank() }
+            ?: return null
+        return TclWatchHistory.buildEntry(
+            TclWatchHistory.Source(
+                title = title,
+                coverUrl = view?.pic?.takeIf { it.isNotBlank() }
+                    ?: selected?.cover.orEmpty(),
+                episodeTitle = selected?.title.orEmpty(),
+                bvid = currentBvid.orEmpty(),
+                aid = currentAid ?: 0L,
+                cid = currentCid,
+                seasonId = currentSeasonId ?: 0L,
+                epId = currentEpId ?: 0L,
+                episodeCount = episodes.size,
+                positionMs = _currentPosition.value,
+                durationMs = maxOf(_duration.value, currentPlayInfo?.timeLength ?: 0L),
+            )
+        )
     }
 
     /** 当前播放位置是否已到总时长尾声（与心跳钉满阈值一致）。 */
@@ -4238,7 +4292,6 @@ class VideoPlayerViewModel(
         super.onCleared()
     }
 }
-
 
 
 

@@ -133,6 +133,7 @@ class MyPlayerControlView @JvmOverloads constructor(
     private var nextButtonEnabled: Boolean = true
     private var simpleKeyPressEnabled: Boolean = false
     private lateinit var focusCoordinator: PlayerControlFocusCoordinator
+    private var focusTooltip: PlayerControlFocusTooltip? = null
     private var externalSeekPreviewActive: Boolean = false
     private val externalSeekPreviewFinishRunnable = Runnable {
         finishExternalSeekPreview()
@@ -285,6 +286,11 @@ class MyPlayerControlView @JvmOverloads constructor(
             viewChapterEntry,
             timeBar
         )
+        focusTooltip = PlayerControlFocusTooltip(
+            host = this,
+            tooltip = findViewById(R.id.text_focus_tooltip),
+            buttonScope = bottomBar
+        ).also { it.attach() }
         timeBar.setKeyCountIncrement(60)
         updateButtonEnabled(buttonPrevious, previousButtonEnabled)
         updateButtonEnabled(buttonNext, nextButtonEnabled)
@@ -456,10 +462,12 @@ class MyPlayerControlView @JvmOverloads constructor(
     }
 
     fun hide() {
+        focusTooltip?.hide()
         controlViewLayoutManager.hide()
     }
 
     fun hideImmediately() {
+        focusTooltip?.hide()
         controlViewLayoutManager.hideImmediately()
     }
 
@@ -510,6 +518,7 @@ class MyPlayerControlView @JvmOverloads constructor(
                 buttonPlay.contentDescription = resources.getString(R.string.play)
             }
         }
+        focusTooltip?.refresh()
     }
 
     private fun updateProgress() {
@@ -1222,6 +1231,7 @@ class MyPlayerControlView @JvmOverloads constructor(
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        focusTooltip?.hide()
         controlViewLayoutManager.onDetachedFromWindow()
         attachedToWindow = false
         handler.removeCallbacks(progressRunnable)
@@ -1240,10 +1250,12 @@ class MyPlayerControlView @JvmOverloads constructor(
     }
 
     fun notifyOnVisibilityChange() {
+        if (visibility != VISIBLE) focusTooltip?.hide()
         visibilityListeners.forEach { it.onVisibilityChange(visibility) }
     }
 
     internal fun notifyChromeState(effectiveVisibility: Int) {
+        if (effectiveVisibility != VISIBLE) focusTooltip?.hide()
         visibilityListeners.forEach { it.onVisibilityChange(effectiveVisibility) }
     }
 
@@ -1281,5 +1293,4 @@ class MyPlayerControlView @JvmOverloads constructor(
     }
 
 }
-
 

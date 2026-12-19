@@ -118,6 +118,7 @@
 
     <!-- 视频评论 / Video comments -->
     <string name="player_comment_title">评论</string>
+    <string name="player_controls_collapse">收起</string>
     <string name="player_comment_title_with_count_format">评论(%1$s)</string>
     <string name="player_comment_sort_hot">热门</string>
     <string name="player_comment_sort_new">最新</string>
