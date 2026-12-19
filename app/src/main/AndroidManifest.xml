@@ -70,6 +70,19 @@
             android:theme="@style/Theme.MyBLBL"
             tools:ignore="DiscouragedApi" />
 
+        <!-- TCL 灵控桌面「历史〡收藏」点击回调入口（srcApp=com.mytvb.external）：只转发公开视频标识，不携带凭据 -->
+        <activity
+            android:name=".feature.player.tcl.TclHistoryEntryActivity"
+            android:exported="true"
+            android:noHistory="true"
+            android:taskAffinity="com.mytvb.tcl_history"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="com.mytvb.external" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".ui.activity.LivePlayerActivity"
             android:exported="false"

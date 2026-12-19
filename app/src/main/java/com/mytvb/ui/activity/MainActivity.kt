@@ -154,6 +154,14 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         // 播放器等独立 Activity 长按菜单「视频详情」直达：宿主容器不可达时带参拉起主页
         private const val EXTRA_DETAIL_AID = "extra_detail_aid"
         private const val EXTRA_DETAIL_BVID = "extra_detail_bvid"
+        // 外部入口（如 TCL 桌面播放历史）直达播放页：先把 MainActivity 放进任务栈作为返回落点，
+        // 由主页 resume 后拉起 PlayerActivity，保证返回键落回主页而不是退出到电视桌面
+        private const val EXTRA_PLAYER_AID = "extra_player_aid"
+        private const val EXTRA_PLAYER_BVID = "extra_player_bvid"
+        private const val EXTRA_PLAYER_CID = "extra_player_cid"
+        private const val EXTRA_PLAYER_EP_ID = "extra_player_ep_id"
+        private const val EXTRA_PLAYER_SEASON_ID = "extra_player_season_id"
+        private const val EXTRA_PLAYER_SEEK_MS = "extra_player_seek_ms"
         private const val KEY_NOTIFICATION_ASKED = "notification_permission_asked"
         private const val REQ_POST_NOTIFICATIONS = 7301
         private const val NOTIFICATION_PERMISSION_FOCUS_DELAY_MS = 1200L
@@ -174,11 +182,54 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
             )
             return true
         }
+
+        /**
+         * 从外部入口（TCL 桌面历史等）构造「主页 → 播放页」任务栈：
+         * 用 NEW_TASK 复用/创建以主页为根的任务，CLEAR_TOP+singleTop 把已有主页拉到栈顶，
+         * 主页 resume 后消费参数拉起 PlayerActivity。这样播放页返回键落回主页。
+         */
+        fun startWithPlayer(
+            context: Context,
+            aid: Long = 0L,
+            bvid: String = "",
+            cid: Long = 0L,
+            epId: Long = 0L,
+            seasonId: Long = 0L,
+            seekPositionMs: Long = 0L
+        ): Boolean {
+            if (aid <= 0L && bvid.isBlank() && epId <= 0L) return false
+            context.startActivity(
+                Intent(context, MainActivity::class.java)
+                    .addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
+                    .putExtra(EXTRA_PLAYER_AID, aid)
+                    .putExtra(EXTRA_PLAYER_BVID, bvid)
+                    .putExtra(EXTRA_PLAYER_CID, cid)
+                    .putExtra(EXTRA_PLAYER_EP_ID, epId)
+                    .putExtra(EXTRA_PLAYER_SEASON_ID, seasonId)
+                    .putExtra(EXTRA_PLAYER_SEEK_MS, seekPositionMs.coerceAtLeast(0L))
+            )
+            return true
+        }
     }
 
     // 外部 Activity 直达详情的待消费参数：onNewIntent/冷启动 intent 写入，resume 后消费
     private var pendingDetailAid: Long = 0L
     private var pendingDetailBvid: String? = null
+
+    private data class PendingPlayerLaunch(
+        val aid: Long,
+        val bvid: String,
+        val cid: Long,
+        val epId: Long,
+        val seasonId: Long,
+        val seekPositionMs: Long
+    )
+
+    private var pendingPlayerLaunch: PendingPlayerLaunch? = null
 
     /** 青少年模式：休息遮罩倒计时 Handler，每秒刷新剩余时间。 */
     private val teenRestHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -272,6 +323,7 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         if (savedInstanceState == null) {
             pendingDetailAid = intent.getLongExtra(EXTRA_DETAIL_AID, 0L)
             pendingDetailBvid = intent.getStringExtra(EXTRA_DETAIL_BVID)
+            pendingPlayerLaunch = readPlayerLaunch(intent)
         }
         val t0 = SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
@@ -1415,11 +1467,48 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         super.onNewIntent(intent)
         pendingDetailAid = intent.getLongExtra(EXTRA_DETAIL_AID, 0L)
         pendingDetailBvid = intent.getStringExtra(EXTRA_DETAIL_BVID)
+        pendingPlayerLaunch = readPlayerLaunch(intent)
     }
 
     override fun onResumeFragments() {
         super.onResumeFragments()
         consumePendingDetailRoute()
+        consumePendingPlayerRoute()
+    }
+
+    private fun readPlayerLaunch(intent: Intent?): PendingPlayerLaunch? {
+        if (intent == null) return null
+        val aid = intent.getLongExtra(EXTRA_PLAYER_AID, 0L)
+        val bvid = intent.getStringExtra(EXTRA_PLAYER_BVID).orEmpty()
+        val epId = intent.getLongExtra(EXTRA_PLAYER_EP_ID, 0L)
+        if (aid <= 0L && bvid.isBlank() && epId <= 0L) return null
+        return PendingPlayerLaunch(
+            aid = aid,
+            bvid = bvid,
+            cid = intent.getLongExtra(EXTRA_PLAYER_CID, 0L),
+            epId = epId,
+            seasonId = intent.getLongExtra(EXTRA_PLAYER_SEASON_ID, 0L),
+            seekPositionMs = intent.getLongExtra(EXTRA_PLAYER_SEEK_MS, 0L).coerceAtLeast(0L)
+        )
+    }
+
+    private fun consumePendingPlayerRoute() {
+        val request = pendingPlayerLaunch ?: return
+        pendingPlayerLaunch = null
+        AppLog.d(
+            "PlayerRouteNav",
+            "host resume open player aid=${request.aid} bvid=${request.bvid} cid=${request.cid} " +
+                "epId=${request.epId} seasonId=${request.seasonId} seek=${request.seekPositionMs}"
+        )
+        PlayerActivity.start(
+            context = this,
+            aid = request.aid,
+            bvid = request.bvid,
+            cid = request.cid,
+            epId = request.epId,
+            seasonId = request.seasonId,
+            seekPositionMs = request.seekPositionMs,
+        )
     }
 
     /**
