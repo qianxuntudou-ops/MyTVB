@@ -24,9 +24,14 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * 无回退层：本集未下发 big_thumbs / 下载失败 / HEIC 解码失败（API<28 无系统解码器）
  * 一律不启用预览图，浮窗保持纯时间提示——官方数据是唯一源（2026-11-13 定案）。
+ *
+ * 出图宽度双档：竖屏帧按 [portraitWidthPx]（127）、横屏帧按 [landscapeWidthPx]（225）
+ * 缩放——窗体方向 bind 时随单帧宽高校正，若横版窗仍收 127 宽出图，CENTER_CROP
+ * 拉伸会糊。同集内方向不变，LRU 键（时间量化值）无方向维度；换集 evictAll 清场。
  */
 internal class HongguoThumbProvider(
-    private val thumbWidthPx: Int,
+    private val portraitWidthPx: Int,
+    private val landscapeWidthPx: Int,
     private val onThumbReady: (quantizedMs: Long, bitmap: Bitmap?) -> Unit
 ) {
 
@@ -50,11 +55,19 @@ internal class HongguoThumbProvider(
     @Volatile private var sheet: Bitmap? = null
     @Volatile private var available = false
 
+    /** 当前出图宽度：bind 时按本集单帧方向在双档里选定，scaleDown 用当前值。 */
+    @Volatile private var thumbWidthPx = portraitWidthPx
+
     /** 绑定本集雪碧图（null = 本集未下发，清空旧集状态）。异步下载+解码，失败不再重试。 */
     fun bind(source: HongguoPlay.BigThumbs?) {
         val gen = generation.incrementAndGet()
         thumbs = source
         available = false
+        // 出图宽度跟窗体方向同步选定（cellWidth==cellHeight 归横版）；null 重置回
+        // 竖版默认，之后 request 均被 thumbs/available 守卫，残留值无害但保持干净
+        thumbWidthPx =
+            if (source != null && source.cellWidth >= source.cellHeight) landscapeWidthPx
+            else portraitWidthPx
         lru.evictAll()
         val old = sheet
         sheet = null

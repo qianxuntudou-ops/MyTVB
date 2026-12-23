@@ -23,14 +23,19 @@ import com.mytvb.R
 
 /**
  * 跟随进度条滑块移动的预览浮窗（定位模型对齐 TimelineThumbPreviewView.positionToTrack）。
- * 红果全是竖屏剧：窗体竖版固定尺寸（px127×px225，约画面 9:16），由宿主 addView 时给定；
- * 帧未就绪时 imageView GONE、时间提示居中（降级形态），出图后时间提示贴底。
+ * 窗体方向随雪碧图单帧 cellWidth/cellHeight 动态适配（红果横竖屏剧都有：竖屏帧配竖版
+ * px127×px225 约 9:16、横屏帧配横版 px225×px127 约 16:9），默认竖版由宿主 addView 给定，
+ * bind 雪碧图时经 [applyFrameOrientation] 校正；帧未就绪时 imageView GONE、时间提示
+ * 居中（降级形态），出图后时间提示贴底。
  */
 internal class HongguoSeekPreviewView(context: Context) : FrameLayout(context) {
 
     private val imageView: AppCompatImageView
     private val textTime: AppCompatTextView
     private val hideRunnable = Runnable { hideNow() }
+
+    /** 当前窗体形态是否已按横屏帧校正（false = 竖版默认形态）。 */
+    private var isLandscapeFrames = false
 
     init {
         background = context.getDrawable(R.drawable.timeline_thumb_preview_bg)
@@ -54,6 +59,25 @@ internal class HongguoSeekPreviewView(context: Context) : FrameLayout(context) {
             }
         )
         visibility = GONE
+    }
+
+    /**
+     * 按本集雪碧图单帧方向校正窗体：横屏帧（cellWidth>=cellHeight，== 归横版）互换为
+     * 横版 px225×px127，竖屏帧保持竖版 px127×px225。幂等（同方向不重复更新）；bind 时
+     * 浮窗尚 GONE，互换尺寸无显示冲突，直接重赋 LayoutParams 触发重布局，之后
+     * ensureLaidOut() 读到的即是新值。
+     */
+    fun applyFrameOrientation(isLandscape: Boolean) {
+        if (isLandscape == isLandscapeFrames) return
+        val lp = layoutParams ?: return
+        isLandscapeFrames = isLandscape
+        lp.width = resources.getDimensionPixelSize(
+            if (isLandscape) R.dimen.px225 else R.dimen.px127
+        )
+        lp.height = resources.getDimensionPixelSize(
+            if (isLandscape) R.dimen.px127 else R.dimen.px225
+        )
+        layoutParams = lp
     }
 
     /**
