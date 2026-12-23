@@ -63,6 +63,7 @@ import com.mytvb.feature.marmot.EpgSource
 import com.mytvb.feature.marmot.LineSelector
 import com.mytvb.feature.marmot.MarmotCloudUpdate
 import com.mytvb.feature.marmot.MarmotJsBridge
+import com.mytvb.feature.marmot.MarmotLinePrefs
 import com.mytvb.feature.marmot.MarmotLiveData
 import com.mytvb.feature.marmot.Programme
 import com.mytvb.feature.marmot.domain.HzItem
@@ -802,6 +803,16 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             // 否则某个台卡顿降档后，后续切到的所有频道都会被拖在低档（issue#132）
             cctvQualityProvider.restoreUserChoiceOnChannelSwitch()
             AppLog.i(TAG, "playCurrent: 换台恢复画质档 ${cctvQualityProvider.current.label}")
+            // 逐频道手选线路记忆回填（issue#206 方案A）：换台/冷启动首播时，记忆线路仍
+            // 在可播链上则优先从记忆线路起播（记忆优先于 filterHevc 无硬解兜底落点）；
+            // 已失效不回填也不删记忆（源可能恢复），照常走默认链序。仅新频道触发：同
+            // 频道自动降级/链尾回落重播（url 未变）不回填，自动降级永不写记忆。
+            val rememberedLine = MarmotLinePrefs.get(this, vod.name)
+            val restoredLine = LineSelector.applyRememberedLine(vod, deviceSupportsHevc, rememberedLine)
+            if (restoredLine != null && vod.line != restoredLine) {
+                AppLog.i(TAG, "playCurrent: 回填手选线路记忆 ${vod.name} ${vod.line} -> $restoredLine")
+                vod.line = restoredLine
+            }
         }
         // 线路分发（2026-12-11 三线路）：按 vod.line 取实际播放目标（hd=url 档 / net=net 档
         // 字段 / official=官方链接走页面链路分支），net 缺失回退 hd 时把实际档回写 vod.line，
@@ -2633,7 +2644,9 @@ $scriptTags
     /**
      * 线路切换菜单：行 = 该频道实际拥有且当前设备可播的线路（[LineSelector.playableLines]，
      * 缺哪档不显示哪行），当前线路高亮；选择后切 [Vod.line] 并重播当前频道。
-     * 手选线路只改内存态 [Vod.line]（@Transient 不持久化），会话内有效。
+     * 手选线路持久化到 [MarmotLinePrefs]（issue#206 方案A，按频道名记忆）：下次进入
+     * 该频道（冷启动/换台回来）自动从记忆线路起播。只记手选——自动降级
+     * （[fallbackToNextLine]/链尾回落）不写记忆，防 hd 瞬时故障污染。
      */
     private fun showLineMenu() {
         val vod = currentVod ?: return
@@ -2654,6 +2667,8 @@ $scriptTags
                 // 手动选线 = 用户新意图：重置链尾回落资格（本周期仍可兜底回 hd 一次）
                 hdFallbackUsedForChannel = false
                 vod.line = line
+                // 逐频道记忆手选线路（issue#206 方案A）：只记手选，自动降级严禁写
+                MarmotLinePrefs.put(this, vod.name, line)
                 playCurrent()
             }
         }

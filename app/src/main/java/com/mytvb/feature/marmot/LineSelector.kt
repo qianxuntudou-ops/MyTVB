@@ -53,6 +53,17 @@ object LineSelector {
     }
 
     /**
+     * 逐频道手选线路记忆回填校验（issue#206 方案A）：记忆线路仍在该频道当前可播链
+     * （[playableLines]）上则返回该线（调用方置 [Vod.line] 从记忆线路起播）；已失效
+     * （源下线/设备不支持，如无 HEVC 硬解滤掉 hd）返回 null——不回填走默认链序，
+     * 且调用方不得删除失效记忆（源可能恢复，删了「源恢复后仍回记忆线路」就没了）。
+     * 记忆优先于 [filterHevc] 的无硬解兜底落点：记忆线路可播即回填，不可播则兜底
+     * 逻辑照常生效。纯函数无状态，null 输入（从未手选）恒返回 null。
+     */
+    fun applyRememberedLine(vod: Vod, hasHevcHw: Boolean, remembered: String?): String? =
+        remembered?.takeIf { it in playableLines(vod, hasHevcHw) }
+
+    /**
      * 按 [Vod.line] 取本次起播目标：
      * - official → officialUrl（页面链路分支，无 UA/FLV 概念）；
      * - net → net 档字段；netUrl 为空回退 hd；

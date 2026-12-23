@@ -14,7 +14,9 @@ import org.junit.Test
  * 覆盖：playTargetFor 三档取值与 net 空回退、playableLines 拥有即显示的链序
  * （hd→official→net，无 official 档频道实际链序 hd→net）、
  * HEVC 过滤新语义（official 可播默认落 official，official 无再落 net，全不可播才隐藏）、
- * 降级链 nextLineAfter（链尾 null、链外失败不回绕）、链尾回落 hd 判定。
+ * 降级链 nextLineAfter（链尾 null、链外失败不回绕）、链尾回落 hd 判定、
+ * 逐频道手选线路记忆回填校验 applyRememberedLine（issue#206 方案A：有效回填、
+ * 失效不回填走默认、无硬解滤 HEVC hd、从未手选 null 输入恒 null）。
  */
 class LineSelectorTest {
 
@@ -276,5 +278,50 @@ class LineSelectorTest {
         assertFalse(LineSelector.shouldFallBackToHd(v, false, "net", alreadyFellBack = false))
         // 同频道硬解可用时回落放行
         assertTrue(LineSelector.shouldFallBackToHd(v, true, "net", alreadyFellBack = false))
+    }
+
+    // ==================== applyRememberedLine（手选线路记忆回填，issue#206 方案A） ====================
+
+    @Test
+    fun applyRememberedLine_validLine_returnsIt() {
+        // 全链频道记忆 official：official 仍在可播链上 → 回填
+        val v = vod(netUrl = "http://net/a.m3u8", officialUrl = "https://tv.cctv.com/live/cctv1/")
+        assertEquals("official", LineSelector.applyRememberedLine(v, true, "official"))
+        assertEquals("hd", LineSelector.applyRememberedLine(v, true, "hd"))
+        assertEquals("net", LineSelector.applyRememberedLine(v, true, "net"))
+    }
+
+    @Test
+    fun applyRememberedLine_nullRemembered_returnsNull() {
+        // 从未手选（null 记忆）恒返回 null，不回填走默认链序
+        val v = vod(netUrl = "http://net/a.m3u8", officialUrl = "https://tv.cctv.com/live/cctv1/")
+        assertNull(LineSelector.applyRememberedLine(v, true, null))
+    }
+
+    @Test
+    fun applyRememberedLine_lineLost_returnsNull() {
+        // 记忆的线路源已下线（无 official 档了）：不回填走默认链序，调用方不得删记忆
+        val v = vod(netUrl = "http://net/a.m3u8", officialUrl = null)
+        assertNull(LineSelector.applyRememberedLine(v, true, "official"))
+        // 其余仍可播的档照常回填
+        assertEquals("hd", LineSelector.applyRememberedLine(v, true, "hd"))
+    }
+
+    @Test
+    fun applyRememberedLine_hevcHdWithoutHw_returnsNull() {
+        // 无 HEVC 硬解设备上记忆 hd（hd=HEVC）不可播：不回填，filterHevc 兜底落点生效
+        val v = vod(codec = "HEVC", netUrl = "http://net/a.m3u8", netCodec = "H264", line = "net")
+        assertNull(LineSelector.applyRememberedLine(v, false, "hd"))
+        // net 记忆仍可播：回填（记忆优先于 filterHevc 的默认落点）
+        assertEquals("net", LineSelector.applyRememberedLine(v, false, "net"))
+        // 同频道硬解可用：hd 记忆恢复回填
+        assertEquals("hd", LineSelector.applyRememberedLine(v, true, "hd"))
+    }
+
+    @Test
+    fun applyRememberedLine_unknownLine_returnsNull() {
+        // 未知档位值（脏数据/旧版本遗留）不在可播链上：不回填
+        val v = vod(netUrl = "http://net/a.m3u8", officialUrl = "https://tv.cctv.com/live/cctv1/")
+        assertNull(LineSelector.applyRememberedLine(v, true, "legacy_vip"))
     }
 }
