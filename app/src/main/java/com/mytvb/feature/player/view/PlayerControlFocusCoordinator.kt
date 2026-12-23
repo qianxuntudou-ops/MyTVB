@@ -303,6 +303,21 @@ internal class PlayerControlFocusCoordinator(
             FocusTarget.TIME_BAR -> requestViewOrFallback(timeBar, requireEnabled = true)
             FocusTarget.PLAY_SPEED -> requestPlaySpeedButtonFocus()
         }
+        ensureFocusRestoredOrWakeFallback()
+    }
+
+    /**
+     * 恢复链尽头兜底（issue#202）：恢复目标不可见回落 [requestPlayPauseFocus] 后
+     * 播放/暂停也不可见时，整条链没有任何 requestFocus 落位，系统会把焦点派给布局
+     * 第一个 focusable 视图（左上角返回按钮）。此处检测到 chrome 内无焦点落位时改走
+     * [requestWakeFocus]，按用户设置的唤醒落点收敛焦点；requestWakeFocus 自身已处理
+     * 未设置/目标不可见的回落，不会再产生落空路径，也不能挂进 requestPlayPauseFocus
+     * （其回落会重新走到这里造成递归）。
+     */
+    private fun ensureFocusRestoredOrWakeFallback() {
+        if (!timeBar.isFocused && !isAnyPrimaryControlFocused()) {
+            requestWakeFocus()
+        }
     }
 
     fun isAnyPrimaryControlFocused(): Boolean {
