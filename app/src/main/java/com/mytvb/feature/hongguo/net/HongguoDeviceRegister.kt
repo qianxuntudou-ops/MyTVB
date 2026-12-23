@@ -24,12 +24,23 @@ object HongguoDeviceRegister {
     private const val DEVICE_API = "https://log5-applog.fqnovel.com"
     private const val APP_VERSION = "7.3.5.32"
 
-    /** 注册 UA：动态真实环境 + 73532 版本（71332 也同源 HongguoEnv，仅版本号差异）。 */
-    internal val USER_AGENT: String by lazy {
-        "com.phoenix.read/73532 (Linux; U; Android ${HongguoEnv.osVersion}; zh_CN; " +
-            "${HongguoEnv.deviceType}; Build/${android.os.Build.ID ?: "V417IR"}; " +
+    /**
+     * 注册 UA 模板（画像源 = 传入档案，2026-12-23 画像可注入改造收口；UA 是 HTTP 头，
+     * 不在 X-Gorgon 等任何签名输入里）。[HongguoRegProfiles.dynamic] 与旧实现
+     * （HongguoEnv 直读 + 73532）逐字段等值；[HongguoRegProfiles.fixedPlayback] 的
+     * 版本段为 74332（与 payload version_code 对齐）。
+     */
+    internal fun userAgent(profile: RegProfile): String =
+        "com.phoenix.read/${profile.uaVersionCode} (Linux; U; Android ${profile.osVersion}; zh_CN; " +
+            "${profile.model}; Build/${profile.buildId}; " +
             "Cronet/TTNetVersion:04657795 2026-01-23 QuicVersion:c67e9834 2025-09-08)"
-    }
+
+    /**
+     * 注册 UA 常量版（dynamic 档案）：动态真实环境 + 73532 版本。注册流程自身走
+     * [userAgent]（随注册档案）；此常量保留给 HongguoAccount/HongguoSearch/HongguoSync/
+     * HongguoPlay 等旧消费方，行为与改造前逐字段等值（71332 也同源 HongguoEnv，仅版本号差异）。
+     */
+    internal val USER_AGENT: String by lazy { userAgent(HongguoRegProfiles.dynamic) }
     private val KDF_SALT = HongguoCrypto.hexToBytes(
         "4dd4c2e6b83162090e52b3c7a6733ba41cb2462b829ab58a196b39db57177524f49baf7f08e8d68d26a72e37c1a95a2f1f05a51892aef2949732b62a38aadd58"
     )
@@ -61,8 +72,15 @@ object HongguoDeviceRegister {
      * @param carry 旧身份（身份继承重注册，对照 HGTV b.java r0：payload header 声明旧
      * device_id/install_id/klink_egdi（服务端关联新旧号），cdid/openUdid/clientUdid 设备指纹
      * 沿用不换——服务端按「设备换新号」语义下发关联新号；null=首装全新注册。
+     *
+     * @param profile 注册画像档案（2026-12-23 A-min 注入点）：默认 [HongguoRegProfiles.active]
+     * （生产=fixedPlayback 固定 PGT-AN10 档案，同源探针 P1 实测放行后切换；回滚改
+     * [HongguoRegProfiles.dynamic]）。生产调用点零改动。
      */
-    fun registerFresh(carry: Identity? = null): Identity {
+    fun registerFresh(
+        carry: Identity? = null,
+        profile: RegProfile = HongguoRegProfiles.active,
+    ): Identity {
         val rnd = SecureRandom()
         val cdid = carry?.cdid?.takeIf { it.isNotEmpty() } ?: uuidV4(rnd)
         val openUdid = carry?.openUdid?.takeIf { it.isNotEmpty() } ?: run {
@@ -76,7 +94,7 @@ object HongguoDeviceRegister {
             holder.klinkEgdi = it.klinkEgdi
         }
         try {
-            registerDevice(holder)
+            registerDevice(holder, profile)
         } catch (e: Exception) {
             // 失败原因落 AppLog（用户开「日志记录」即可导出）：注册流程此前只有 D 级
             // 裸日志，release 包被混淆剥掉后注册失败不留痕迹，表现为播放器打开即退
@@ -166,26 +184,32 @@ object HongguoDeviceRegister {
         return HongguoGzip.decompress(p.copyOfRange(64, p.size))
     }
 
-    private fun payload(session: SessionView, stamp: Long): ByteArray {
+    internal fun payload(session: SessionView, stamp: Long, profile: RegProfile): ByteArray {
         // 设备档案动态读真实环境（HongguoEnv）——注册环境必须与播放 query 环境同源一致
-        // （2026-11-10 实测定案：HGTV 全程如实上报当前设备，伪装档案必拒）
+        // （2026-11-10 实测定案：HGTV 全程如实上报当前设备，伪装档案必拒）。
+        // 2026-12-23 新证据：播放链固定 PGT-AN10 档案（HongguoPlay OFFICIAL30）12-03 起
+        // 真网放行；注册端同源固定档案经探针 P1（HgRegProfileProbeTest）实测放行
+        // （dyn=len=24643 fix=len=24781），生产默认已切 HongguoRegProfiles.fixedPlayback，
+        // 回滚改 HongguoRegProfiles.dynamic（如实上报当前设备）。
+        // 画像字段逐字段原位 put：键插入序 = 服务端见到的 JSON 字节序，不可重排——
+        // dynamic 档案下与改造前逐字节等值（payload internal 化供 HongguoRegProfileTest 直测）。
         val header = JSONObject()
         header.put("aid", 8662)
         header.put("access", "wifi")
         header.put("app_version", "7.4.3.32")
         header.put("app_version_minor", "7.4.3.32")
-        header.put("channel", HongguoEnv.CHANNEL)
-        header.put("device_brand", HongguoEnv.deviceBrand)
-        header.put("device_manufacturer", HongguoEnv.deviceBrand)
-        header.put("device_model", HongguoEnv.deviceType)
+        header.put("channel", profile.channel)
+        header.put("device_brand", profile.brand)
+        header.put("device_manufacturer", profile.brand)
+        header.put("device_model", profile.model)
         header.put("device_category", "phone")
         header.put("device_platform", "android")
         header.put("os", "Android")
-        header.put("os_api", HongguoEnv.osApi.toInt())
-        header.put("os_version", HongguoEnv.osVersion)
-        header.put("density_dpi", HongguoEnv.dpi.toInt())
-        header.put("display_density", displayDensityTag(HongguoEnv.dpi.toInt()))
-        header.put("resolution", HongguoEnv.resolution.replace('*', 'x'))
+        header.put("os_api", profile.osApi.toInt())
+        header.put("os_version", profile.osVersion)
+        header.put("density_dpi", profile.densityDpi)
+        header.put("display_density", displayDensityTag(profile.densityDpi))
+        header.put("resolution", profile.resolution.replace('*', 'x'))
         header.put("language", "zh")
         header.put("timezone", 8)
         header.put("tz_name", "Asia/Shanghai")
@@ -215,8 +239,8 @@ object HongguoDeviceRegister {
         header.put("oaid_may_support", true)
         header.put("mcc_mnc", "46000")
         header.put("carrier", "CHINA MOBILE")
-        header.put("rom", HongguoEnv.romIncremental)
-        header.put("rom_version", HongguoEnv.romVersion)
+        header.put("rom", profile.romIncremental)
+        header.put("rom_version", profile.romVersion)
         header.put("sig_hash", "56a962410c494bbaf0b58dba20cae56f")
         header.put("ipv6_list", JSONArray0())
         header.put("sim_serial_number", JSONArray0())
@@ -234,6 +258,33 @@ object HongguoDeviceRegister {
         return root.toString().toByteArray(Charsets.UTF_8)
     }
 
+    /**
+     * 注册 query 全字段（TreeMap 字典序，[HongguoCrypto.encodeQuery] 输入；internal 供
+     * HongguoRegProfileTest 直测画像映射与不回归）。画像键取传入档案（与 payload/播放
+     * query 同源；默认 dynamic=HongguoEnv 等值），时间戳键由 [stamp] 派生。
+     */
+    internal fun buildRegQuery(
+        session: SessionView, profile: RegProfile, stamp: Long
+    ): TreeMap<String, String> {
+        val q = TreeMap<String, String>()
+        q["ac"] = "wifi"; q["aid"] = "8662"; q["app_name"] = "novelread"
+        q["channel"] = profile.channel; q["device_brand"] = profile.brand
+        q["device_platform"] = "android"; q["device_type"] = profile.model
+        q["dpi"] = profile.dpi; q["language"] = "zh"
+        q["manifest_version_code"] = "74332"; q["os"] = "android"
+        q["os_api"] = profile.osApi; q["os_version"] = profile.osVersion
+        q["resolution"] = profile.resolution; q["ssmix"] = "a"
+        q["update_version_code"] = "74332"; q["version_code"] = "74332"
+        q["version_name"] = "7.4.3.32"
+        q["cdid"] = session.cdid
+        q["openudid"] = session.openUdid
+        q["tt_data"] = "a"
+        q["ts"] = (stamp / 1000).toString()
+        q["_rticket"] = stamp.toString()
+        q["package"] = "com.phoenix.read"
+        return q
+    }
+
     private fun JSONArray0(): org.json.JSONArray = org.json.JSONArray()
 
     private fun displayDensityTag(dpi: Int): String = when {
@@ -244,30 +295,14 @@ object HongguoDeviceRegister {
         else -> "mdpi"
     }
 
-    private fun registerDevice(session: SessionView) {
+    private fun registerDevice(session: SessionView, profile: RegProfile) {
         val stamp = System.currentTimeMillis()
         val nowSec = stamp / 1000
         val seed = ByteArray(32)
         SecureRandom().nextBytes(seed)
-        val body = ttEncrypt(payload(session, stamp), seed)
+        val body = ttEncrypt(payload(session, stamp, profile), seed)
 
-        val q = TreeMap<String, String>()
-        // 注册 query 动态真实环境（与 payload/播放 query 同源，HongguoEnv）
-        q["ac"] = "wifi"; q["aid"] = "8662"; q["app_name"] = "novelread"
-        q["channel"] = HongguoEnv.CHANNEL; q["device_brand"] = HongguoEnv.deviceBrand
-        q["device_platform"] = "android"; q["device_type"] = HongguoEnv.deviceType
-        q["dpi"] = HongguoEnv.dpi; q["language"] = "zh"
-        q["manifest_version_code"] = "74332"; q["os"] = "android"
-        q["os_api"] = HongguoEnv.osApi; q["os_version"] = HongguoEnv.osVersion
-        q["resolution"] = HongguoEnv.resolution; q["ssmix"] = "a"
-        q["update_version_code"] = "74332"; q["version_code"] = "74332"
-        q["version_name"] = "7.4.3.32"
-        q["cdid"] = session.cdid
-        q["openudid"] = session.openUdid
-        q["tt_data"] = "a"
-        q["ts"] = nowSec.toString()
-        q["_rticket"] = stamp.toString()
-        q["package"] = "com.phoenix.read"
+        val q = buildRegQuery(session, profile, stamp)
         val rawQuery = HongguoCrypto.encodeQuery(q)
 
         val nonce = HongguoCrypto.randomU32()
@@ -275,7 +310,7 @@ object HongguoDeviceRegister {
         val req = Request.Builder()
             .url("$DEVICE_API/service/2/device_register/?$rawQuery")
             .post(body.toRequestBody(null))
-            .header("User-Agent", USER_AGENT)
+            .header("User-Agent", userAgent(profile))
             .header("Content-Type", "application/octet-stream;tt-data=a")
             .header("Accept", "application/json; charset=utf-8,application/x-protobuf")
             .header("Content-Encoding", "gzip")
