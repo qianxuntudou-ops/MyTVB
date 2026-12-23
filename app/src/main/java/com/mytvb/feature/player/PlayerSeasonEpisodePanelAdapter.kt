@@ -103,6 +103,17 @@ class PlayerSeasonEpisodePanelAdapter(
             android.R.attr.textColorPrimary,
             0xFFEEEEEE.toInt()
         )
+        // 聚焦恒白（对齐首页视频卡片 VideoLightCardFactory 的聚焦文字惯例）
+        private val focusedTextColor = 0xFFFFFFFF.toInt()
+        // 卡片行焦点底 = ?attr/colorControlHighlight 是否「亮实色」：经典/白/粉为 #FB7299 实粉
+        // （白主题与 playing 卡片标题 accent 完全同色 → 聚焦时粉字看不见，issue#203②），
+        // 黑/蓝/紫/红为半透明紫，非亮实色，标题维持 accent/主题文字色不变。
+        private val cardHighlightSolidLight =
+            isSolidLightAttrColor(context, androidx.appcompat.R.attr.colorControlHighlight, 0xFFFB7299.toInt())
+        // 分P格焦点底 = ?attr/focusFillColor（半透明雾），合成面板底（thirdBackgroundColor）后判亮度：
+        // 偏暗合成底（经典粉雾压暗壁纸、黑/蓝/紫/红雾底）上 accent/深色文字撞色 → 聚焦切白字；
+        // 偏亮合成底（白/粉浅底黑雾）维持 accent/主题文字色，白字反而不见。
+        private val chipFillLightOnPanel = isCompositeFillLightOnPanel(context)
         private val chipGap = context.resources.getDimensionPixelSize(R.dimen.px8)
         private val chipHeight = context.resources.getDimensionPixelSize(R.dimen.px64)
         private val chipViews = ArrayList<View>()
@@ -128,6 +139,7 @@ class PlayerSeasonEpisodePanelAdapter(
                 val group = boundGroup ?: return@setOnFocusChangeListener
                 val playing = group.pages.any { it.globalIndex == selectedGlobalIndex }
                 binding.textTitle.isSelected = hasFocus || playing
+                applyCardTitleColor(hasFocus, playing)
             }
             binding.cardRow.setOnClickListener {
                 val position = bindingAdapterPosition
@@ -169,7 +181,7 @@ class PlayerSeasonEpisodePanelAdapter(
             val playing = group.pages.any { it.globalIndex == selectedGlobalIndex }
             binding.groupRoot.isSelected = playing
             binding.textTitle.text = group.card.archiveTitle.ifBlank { group.card.title }
-            binding.textTitle.setTextColor(if (playing) accent else normalTextColor)
+            applyCardTitleColor(binding.cardRow.hasFocus(), playing)
             binding.textTitle.setTypeface(
                 null,
                 if (playing) Typeface.BOLD else Typeface.NORMAL
@@ -203,6 +215,19 @@ class PlayerSeasonEpisodePanelAdapter(
             }
             binding.pagesContainer.visibility = if (expanded) View.VISIBLE else View.GONE
             binding.textTitle.isSelected = playing || binding.cardRow.hasFocus()
+        }
+
+        /** 卡片标题取色：聚焦且焦点底为亮实色（经典/白/粉实色粉底）时切白字保证对比
+         *  （issue#203②：白/经典主题 accent=#FB7299 与聚焦底完全同色，粉字看不见）；
+         *  其余情形失焦/暗底主题维持 playing→accent / 非 playing→主题文字色。 */
+        private fun applyCardTitleColor(focused: Boolean, playing: Boolean) {
+            binding.textTitle.setTextColor(
+                when {
+                    focused && cardHighlightSolidLight -> focusedTextColor
+                    playing -> accent
+                    else -> normalTextColor
+                }
+            )
         }
 
         fun focusCard() {
@@ -260,6 +285,17 @@ class PlayerSeasonEpisodePanelAdapter(
                         null,
                         if (playing) Typeface.BOLD else Typeface.NORMAL
                     )
+                    // 分P格聚焦取色（issue#203②）：暗色合成焦点底上 accent/深色文字撞色
+                    // （经典主题粉雾压暗壁纸 vs accent 粉字同色系），聚焦切白字，失焦恢复。
+                    chip.setOnFocusChangeListener { _, hasFocus ->
+                        chipBinding.textPage.setTextColor(
+                            when {
+                                hasFocus && !chipFillLightOnPanel -> focusedTextColor
+                                playing -> accent
+                                else -> normalTextColor
+                            }
+                        )
+                    }
                     chip.isSelected = playing
                     chipBinding.ivPagePlaying.visibility =
                         if (playing) View.VISIBLE else View.GONE
@@ -366,10 +402,56 @@ class PlayerSeasonEpisodePanelAdapter(
             }
         }
     }
+}
+
 private fun resolveThemeColor(context: Context, attr: Int, fallback: Int): Int {
     val value = TypedValue()
     if (!context.theme.resolveAttribute(attr, value, true)) return fallback
     return if (value.resourceId != 0) ContextCompat.getColor(context, value.resourceId) else value.data
 }
 
+/** 简单亮度（0..1），判定色值明暗。 */
+internal fun colorLuminance(color: Int): Double {
+    val r = color shr 16 and 0xFF
+    val g = color shr 8 and 0xFF
+    val b = color and 0xFF
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+}
+
+/** 色值是否「亮实色」：alpha=FF 且亮度 >0.5（判定同 VideoLightCardFactory.highlightSolidLight）。 */
+internal fun isSolidLightColor(color: Int): Boolean =
+    (color ushr 24 and 0xFF) == 0xFF && colorLuminance(color) > 0.5
+
+/**
+ * 半透明雾底按 alpha 合成面板底色后的合成色是否偏亮（>0.5）：
+ * 偏亮（白/粉浅底黑雾）→ accent/主题文字色可读，聚焦维持原色；
+ * 偏暗（经典粉雾压暗壁纸、黑/蓝/紫/红雾底）→ 聚焦文字切白字。
+ */
+internal fun isCompositeFillLightOnSurface(surface: Int, fill: Int): Boolean {
+    val alpha = (fill ushr 24 and 0xFF) / 255.0
+    val inverse = 1.0 - alpha
+    val r = ((fill shr 16 and 0xFF) * alpha + (surface shr 16 and 0xFF) * inverse).toInt()
+    val g = ((fill shr 8 and 0xFF) * alpha + (surface shr 8 and 0xFF) * inverse).toInt()
+    val b = ((fill and 0xFF) * alpha + (surface and 0xFF) * inverse).toInt()
+    return colorLuminance(0xFF000000.toInt() or (r shl 16) or (g shl 8) or b) > 0.5
+}
+
+/**
+ * 主题属性色是否「亮实色」：alpha=FF 且亮度 >0.5。
+ * 判定思路对齐首页 VideoLightCardFactory.highlightSolidLight：实色亮底（经典/白/粉的
+ * colorControlHighlight=#FB7299）上原文字色撞色，需切白字；半透明暗底主题不动。
+ */
+private fun isSolidLightAttrColor(context: Context, attr: Int, fallback: Int): Boolean {
+    return isSolidLightColor(resolveThemeColor(context, attr, fallback))
+}
+
+/**
+ * 分P格焦点底（?attr/focusFillColor，多为半透明雾）按 alpha 合成面板底
+ * （?attr/thirdBackgroundColor，即选集面板壳色）后的亮度是否 >0.5，见 [isCompositeFillLightOnSurface]。
+ */
+private fun isCompositeFillLightOnPanel(context: Context): Boolean {
+    return isCompositeFillLightOnSurface(
+        surface = resolveThemeColor(context, R.attr.thirdBackgroundColor, 0xFF454545.toInt()),
+        fill = resolveThemeColor(context, R.attr.focusFillColor, 0x1AFFFFFF.toInt())
+    )
 }

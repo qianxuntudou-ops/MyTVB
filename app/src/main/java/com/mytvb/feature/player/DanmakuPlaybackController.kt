@@ -102,6 +102,8 @@ internal class DanmakuPlaybackController(
         private const val DANMAKU_SEEK_RANGE_AHEAD_MS = 30_000L
         // 预取窗口：自然播放预加载时，单次至少加载此大小的范围（避免每次 position 微增都触发小请求）。
         private const val DANMAKU_PREFETCH_WINDOW_MS = 120_000L
+        // 分段请求失败（gateway 各级兜底全失败返回 null）后的重试间隔，与 on-demand 分段路径一致。
+        private const val DANMAKU_SEGMENT_RETRY_DELAY_MS = 2_000L
         private val verboseDanmakuCandidateLog =
             java.lang.Boolean.getBoolean("myblbl.verbose_danmaku_candidate_log")
 
@@ -319,6 +321,9 @@ internal class DanmakuPlaybackController(
             )
 
             // 3. 加载整段弹幕（与 B 站一致：一个 segment 一次请求，6 分钟数据一次拿全）
+            // 首段网络请求失败（gateway 多级兜底全失败返回 null，多为网络抖动/-352 风控空包）时
+            // 按 on-demand 分段路径同款模式 delay(2000) 重试一次（issue#203①）：失败若不重试，
+            // 空结果会被当作「该 P 无弹幕」发布，弹幕开关被隐藏。
             danmakuLoadingSegments.add(initialSegment)
             val currentPayload = try {
                 val preloaded = if (initialSegment == eagerInitialSegment) {
@@ -349,18 +354,48 @@ internal class DanmakuPlaybackController(
                         )
                         douyinCached
                     } else {
-                        loadDanmakuSegmentPayload(
+                        // 重试期间保持 loadingSegments 标记（finally 在整体结束后才移除），
+                        // 避免位置回调并发触发同段重复请求。
+                        var payload = loadDanmakuSegmentPayload(
                             cid = cid,
                             aid = aid,
                             segmentIndices = listOf(initialSegment),
                             expectedSegmentCount = expectedSegmentCount
                         )
+                        if (payload == null) {
+                            PlaybackStartupTrace.log(
+                                traceId = context.startupTraceId,
+                                startElapsedMs = context.startupTraceStartElapsedMs,
+                                step = "danmaku_initial_segment_retry",
+                                message = "cid=$cid segment=$initialSegment attempt=1"
+                            )
+                            delay(DANMAKU_SEGMENT_RETRY_DELAY_MS)
+                            payload = loadDanmakuSegmentPayload(
+                                cid = cid,
+                                aid = aid,
+                                segmentIndices = listOf(initialSegment),
+                                expectedSegmentCount = expectedSegmentCount
+                            )
+                        }
+                        payload
                     }
                 }
             } finally {
                 danmakuLoadingSegments.remove(initialSegment)
             }
             if (!isActiveDanmakuRequest(loadGeneration)) {
+                return@launch
+            }
+            if (currentPayload == null) {
+                // 首段请求最终失败：不缓存空 payload、不落账 loaded/published、也不发布
+                // （空 replace 发布会把开关隐藏且封死恢复路）。loadingSegments 已在 finally
+                // 移除，onDanmakuSegmentChanged 的同段重试分支会在位置回调时自动重拉。
+                PlaybackStartupTrace.log(
+                    traceId = context.startupTraceId,
+                    startElapsedMs = context.startupTraceStartElapsedMs,
+                    step = "danmaku_initial_segment_failed",
+                    message = "cid=$cid segment=$initialSegment attempts=2"
+                )
                 return@launch
             }
             if (firstDanmakuSegmentTraceLoggedId != context.startupTraceId) {
@@ -482,7 +517,7 @@ internal class DanmakuPlaybackController(
                     traceId = context.startupTraceId,
                     startElapsedMs = context.startupTraceStartElapsedMs,
                     step = "danmaku_segment_preload_ready",
-                    message = "cid=$cid segment=$segmentIndex elapsedMs=${SystemClock.elapsedRealtime() - startedAt} regular=${payload.regularItems.size}"
+                    message = "cid=$cid segment=$segmentIndex elapsedMs=${SystemClock.elapsedRealtime() - startedAt} regular=${payload?.regularItems?.size ?: 0}"
                 )
             }
         }
@@ -589,12 +624,13 @@ internal class DanmakuPlaybackController(
                 return
             }
         }
+        // 请求失败（null）不落抖音预热缓存：失败结果被缓存会把瞬时网络抖动放大成整段空窗。
         val payload = loadDanmakuSegmentPayload(
             cid = cid,
             aid = aid,
             segmentIndices = listOf(segmentIndex),
             expectedSegmentCount = 0
-        )
+        ) ?: return
         synchronized(douyinDanmakuSegmentCache) {
             douyinDanmakuSegmentCache[cacheKey] = payload to System.currentTimeMillis()
         }
@@ -625,6 +661,13 @@ internal class DanmakuPlaybackController(
 
 
 
+    /**
+     * 拉取并解析分段弹幕。
+     *
+     * 返回 null 表示「请求失败」：所有段的 gateway 请求都未取到 bytes（网络抖动/-352 风控
+     * 空包等多级兜底全失败），上层据此决定重试且不落账；返回非 null（可能 regularItems 为空）
+     * 表示「请求成功」，空列表即真空段（该段时间内确实无弹幕）。
+     */
     private suspend fun loadDanmakuSegmentPayload(
         cid: Long,
         aid: Long,
@@ -634,8 +677,9 @@ internal class DanmakuPlaybackController(
         rangeEndMs: Long? = null,
         parseStartMs: Long? = null,
         parseEndMs: Long? = null
-    ): SpecialDanmakuPayload = withContext(Dispatchers.IO) {
+    ): SpecialDanmakuPayload? = withContext(Dispatchers.IO) {
         val regularItems = mutableListOf<DmModel>()
+        var anySegmentBytesLoaded = false
         segmentIndices.forEach { segmentIndex ->
             val bytes = playInfoGateway.requestDanmakuSegmentBytes(
                 cid = cid,
@@ -645,6 +689,7 @@ internal class DanmakuPlaybackController(
                 rangeStartMs = rangeStartMs,
                 rangeEndMs = rangeEndMs
             ) ?: return@forEach
+            anySegmentBytesLoaded = true
             PlaybackStartupTrace.log(
                 traceId = context.startupTraceId,
                 startElapsedMs = context.startupTraceStartElapsedMs,
@@ -708,9 +753,14 @@ internal class DanmakuPlaybackController(
                 message = "cid=$cid segment=$segmentIndex elems=${scanResult.elemCount} regular=${regularItems.size - regularStartIndex}"
             )
         }
-        SpecialDanmakuPayload(
-            regularItems = regularItems
-        )
+        if (!anySegmentBytesLoaded) {
+            // 全部段请求失败：返回 null 区别于「请求成功但空 proto」的真空段。
+            null
+        } else {
+            SpecialDanmakuPayload(
+                regularItems = regularItems
+            )
+        }
     }
 
     private fun logDanmakuMeta(
@@ -1205,7 +1255,7 @@ internal class DanmakuPlaybackController(
                 )
             }.getOrNull()
             if (payload == null) {
-                delay(2000L)
+                delay(DANMAKU_SEGMENT_RETRY_DELAY_MS)
                 payload = runCatching {
                     loadDanmakuSegmentPayload(
                         cid = cid,

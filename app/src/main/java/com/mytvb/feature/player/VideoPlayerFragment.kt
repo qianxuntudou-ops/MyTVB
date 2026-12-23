@@ -811,6 +811,10 @@ class VideoPlayerFragment : Fragment() {
                 renderControllerChrome(visibility)
                 if (visibility != View.VISIBLE) {
                     progressCoordinator.syncNow(publishProgressState = true)
+                } else {
+                    // 呼出控制栏时重算弹幕开关可见性（issue#203①加固）：开关显示原先只靠
+                    // danmaku 数据事件驱动，首段弹幕失败重试等场景下事件可能错序，呼出时补一次刷新。
+                    updateDanmakuSwitchVisibility()
                 }
             }
         })
