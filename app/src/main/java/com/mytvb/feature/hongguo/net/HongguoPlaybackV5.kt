@@ -17,6 +17,18 @@ package com.mytvb.feature.hongguo.net
  * 背景：11-10 定版的 Argus/Ladon 档案在 player/v1 已被服务端切协议弃用——
  * 症状=HTTP 200 空 body（register/feed/video_detail 等普通接口不受影响）。
  */
+/**
+ * 播放 query 形态（2026-12-23 真网 A/B 探针放行 OFFICIAL30 后切生产默认）：
+ * - [OFFICIAL30]：官方 App 完整键序形态（键名/顺序照抄 openhongguo playback_v5.go:30-68，
+ *   `_rticket` 空占位第 4 位），UA 配套 Cronet 串——键序是签名输入，切换形态必须连 UA 一起换；
+ * - [LEGACY13]：2026-12-03 真网验证放行的 13 键精简形态，现为完整保留的回退通道
+ *   （显式传参切换，不再默认）。
+ *
+ * 形态只控制 query 键集与 UA；签名调谐（selector==12）两形态共用同一实现
+ * （[HongguoPlaybackV5.sign] 按 key 名定位 `_rticket`，原位覆盖，与键序无关）。
+ */
+internal enum class QueryShape { LEGACY13, OFFICIAL30 }
+
 internal object HongguoPlaybackV5 {
 
     private const val LICENSE = "646637794"
@@ -27,6 +39,20 @@ internal object HongguoPlaybackV5 {
      *  改值不影响签名自洽。 */
     const val PLAYBACK_UA =
         "com.phoenix.read/74332 (Linux; U; Android 12; zh_CN_#Hans; PGT-AN10; Build/V417IR;tt-ok/3.12.13.20)"
+
+    /** [QueryShape.OFFICIAL30] 配套的 Cronet UA（照 openhongguo playback_v5.go:18-24 模板
+     *  逐字对齐：`Package/code (Linux; U; Android <os>; zh_CN; <model>; Build/<build>;
+     *  Cronet/TTNetVersion:8d40f833 2026-03-03 QuicVersion:21ac1950 2025-11-18)`）。
+     *  版本 74332、机型 PGT-AN10、Build V417IR 与我方播放档案同源。UA 仅是 HTTP 头，
+     *  不在任何签名输入里，改值不影响签名自洽（同 [PLAYBACK_UA]）。 */
+    const val PLAYBACK_UA_CRONET =
+        "com.phoenix.read/74332 (Linux; U; Android 12; zh_CN; PGT-AN10; Build/V417IR; Cronet/TTNetVersion:8d40f833 2026-03-03 QuicVersion:21ac1950 2025-11-18)"
+
+    /** 形态配套 UA：LEGACY13→tt-ok 串，OFFICIAL30→Cronet 串（防错配的单一收口）。 */
+    internal fun uaFor(shape: QueryShape): String = when (shape) {
+        QueryShape.LEGACY13 -> PLAYBACK_UA
+        QueryShape.OFFICIAL30 -> PLAYBACK_UA_CRONET
+    }
 
     internal class SignedV5(
         val query: String, val headers: List<Pair<String, String>>,

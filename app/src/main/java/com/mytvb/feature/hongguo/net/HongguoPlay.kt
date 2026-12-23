@@ -499,14 +499,29 @@ class HongguoPlay {
     }
 
     /**
-     * 播放接口 query：**2026-12-03 真网验证的 13 键精简形态**（aston314/hongguo-tv
+     * 播放接口 query 形态入口：[shape] 默认 [QueryShape.OFFICIAL30]（2026-12-23 真网
+     * A/B 探针放行 legacy13=len=24904 official30=len=24754 后切的生产默认，UA 走
+     * [HongguoPlaybackV5.uaFor] 配套 Cronet 串）；[QueryShape.LEGACY13] 是完整保留的
+     * 回退通道（显式传参切换）。
+     */
+    internal fun playQuery(
+        identity: HongguoDeviceRegister.Identity,
+        shape: QueryShape = QueryShape.OFFICIAL30,
+    ): List<Pair<String, String>> = when (shape) {
+        QueryShape.LEGACY13 -> legacyQuery13(identity)
+        QueryShape.OFFICIAL30 -> officialQuery30(identity)
+    }
+
+    /**
+     * 13 键精简形态：**2026-12-03 真网验证放行**（aston314/hongguo-tv
      * mobile-playback-v5.build 同款）——`player/v1` 只认 [HongguoVersionProfiles.playback]
      * （74332）+ vivo_8662_64 渠道 + PGT-AN10/os12 固定画像；74532/真实设备画像/35 键官方
      * 抓包形态同日实测全部回 200 空 body。固定画像与运行设备脱钩（TV 盒上跑也一致）。
+     * 2026-12-23 起作回退通道（生产默认已切 [officialQuery30]）。
      *
      * `_rticket` 不占位，[HongguoPlaybackV5.sign] 会追加并调谐到 medusa selector==12。
      */
-    internal fun playQuery(identity: HongguoDeviceRegister.Identity): List<Pair<String, String>> {
+    private fun legacyQuery13(identity: HongguoDeviceRegister.Identity): List<Pair<String, String>> {
         val ver = HongguoVersionProfiles.playback
         return listOf(
             "aid" to "8662",
@@ -521,6 +536,53 @@ class HongguoPlay {
             "update_version_code" to ver.code,
             "iid" to identity.installId,
             "cdid" to identity.cdid,
+            "device_id" to identity.deviceId,
+        )
+    }
+
+    /**
+     * 官方全序形态（**2026-12-23 起生产默认**，真网 A/B 探针放行后切换）：
+     * 键名与顺序**严格照抄 openhongguo playback_v5.go:37-67**（captured 2026-11-18 的
+     * 7.4.3.32 客户端形态，共 29 键——Go 参照实现即 29 键，含 `_rticket` 空占位第 4 位）。
+     * 键序是签名输入，必须逐位对齐；`_rticket` 占位值由 [HongguoPlaybackV5.sign] 按
+     * key 名原位调谐（挪到第 4 位不影响 selector==12 凑值）。
+     *
+     * 设备相关键值（resolution/dpi/brand/os_api 等）取 PGT-AN10（华为 MatePad Pro 12.2，
+     * 2800*1920 面板）与我方 os12 档案自洽的固定值——**刻意不照抄 Go 端 Xiaomi 14 默认
+     * 画像**，避免与 13 键档案的 device_type/os_version 画像错开引入额外变量
+     * （画像同源是下一批的事）。
+     */
+    private fun officialQuery30(identity: HongguoDeviceRegister.Identity): List<Pair<String, String>> {
+        val ver = HongguoVersionProfiles.playback
+        return listOf(
+            "device_platform" to "android",
+            "os" to "android",
+            "ssmix" to "a",
+            "_rticket" to "", // 占位第 4 位；sign 按 key 名原位调谐
+            "cdid" to identity.cdid,
+            "channel" to PLAYBACK_CHANNEL,
+            "aid" to "8662",
+            "app_name" to "novelread",
+            "version_code" to ver.code,
+            "version_name" to ver.versionName,
+            "manifest_version_code" to ver.code,
+            "update_version_code" to ver.code,
+            "resolution" to OFFICIAL30_RESOLUTION,
+            "dpi" to OFFICIAL30_DPI,
+            "device_type" to PLAYBACK_DEVICE_TYPE,
+            "device_brand" to OFFICIAL30_DEVICE_BRAND,
+            "language" to "zh",
+            "os_api" to OFFICIAL30_OS_API,
+            "os_version" to PLAYBACK_OS_VERSION,
+            "ac" to "wifi",
+            "host_abi" to "arm64-v8a",
+            "dragon_device_type" to "pad",
+            "pv_player" to ver.code,
+            "compliance_status" to "0",
+            "need_personal_recommend" to "1",
+            "player_so_load" to "1",
+            "is_android_pad_screen" to "1",
+            "iid" to identity.installId,
             "device_id" to identity.deviceId,
         )
     }
@@ -694,6 +756,14 @@ class HongguoPlay {
         private const val PLAYBACK_CHANNEL = "vivo_8662_64"
         private const val PLAYBACK_DEVICE_TYPE = "PGT-AN10"
         private const val PLAYBACK_OS_VERSION = "12"
+
+        /** OFFICIAL30 生产形态的设备自洽值（PGT-AN10 = 华为 MatePad Pro 12.2：2800*1920
+         *  面板、华为平板 densityDpi 档 320；os_api 与 PLAYBACK_OS_VERSION=12 即 Android 12
+         *  配对 31）。只与 PGT-AN10/os12 档案对齐，不引入新机型变量。 */
+        private const val OFFICIAL30_RESOLUTION = "2800*1920"
+        private const val OFFICIAL30_DPI = "320"
+        private const val OFFICIAL30_DEVICE_BRAND = "HUAWEI"
+        private const val OFFICIAL30_OS_API = "31"
 
         /** 播放 body 的 device_level（2026-12-03 真网验证放行值；官方 11 月抓包为 3，
          *  现对 3 回空）。固定不升档：失败重发只会给服务端限流续期。 */

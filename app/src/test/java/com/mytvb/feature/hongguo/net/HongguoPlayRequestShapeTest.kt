@@ -44,7 +44,9 @@ class HongguoPlayRequestShapeTest {
 
     @Test
     fun queryLayoutMatchesVerifiedForm() {
-        val q = play.playQuery(identity())
+        // 2026-12-23 A/B 放行后生产默认已切 OFFICIAL30（键序快照见 HongguoPlaybackShapeTest）；
+        // 本测试守的是 LEGACY13 回退通道——形态不变、键序不变
+        val q = play.playQuery(identity(), QueryShape.LEGACY13)
         assertEquals(playbackQueryKeys, q.map { it.first })
         assertEquals(13, q.size)
         // 版本档案钉 playback（74332），渠道/画像为验证放行整套
@@ -164,7 +166,7 @@ class HongguoPlayRequestShapeTest {
         assertNotNull(ticket)
         val diff = (ticket!!.toLong() / 1000) - req.header("X-Khronos")!!.toLong()
         assertTrue("ticket/khronos 相差 ${diff}s", diff in -2L..2L)
-        // 13 键 query 不含空参数段
+        // 两形态（13 键/官方全序）都不含空键空值参数段
         assertFalse(query.contains("&&"))
     }
 
