@@ -143,6 +143,39 @@ class MyPlayerView @JvmOverloads constructor(
             return keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT ||
                 keyCode == KEYCODE_SYSTEM_NAVIGATION_RIGHT_COMPAT
         }
+
+        /**
+         * issue#207：部分蓝牙遥控器的确认键上报 KEYCODE_NUMPAD_ENTER(160)，而播放页
+         * 全部确认键判定（含 super 转发到的 Button/TimeBar.onKeyDown）只认
+         * DPAD_CENTER(23)/ENTER(66)，表现为按钮有焦点但按了无反应。判定该事件是否
+         * 需要入口归一化：仅 160 的 DOWN/UP 需要映射，其余键码/其他 action 原样放行。
+         */
+        internal fun isNumpadEnterConfirmKey(keyCode: Int, action: Int): Boolean {
+            return keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER &&
+                (action == android.view.KeyEvent.ACTION_DOWN ||
+                    action == android.view.KeyEvent.ACTION_UP)
+        }
+
+        /**
+         * 把 160 确认键复制构造为 DPAD_CENTER(23) 再进入分发链；KeyEvent 无改键码
+         * API，复制构造保留 downTime/eventTime/action/repeatCount/metaState/deviceId/
+         * scanCode/flags/source 原属性。非 160 确认键事件原样返回（同一实例）。
+         */
+        internal fun remapNumpadEnterToDpadCenter(event: KeyEvent): KeyEvent {
+            if (!isNumpadEnterConfirmKey(event.keyCode, event.action)) return event
+            return KeyEvent(
+                event.downTime,
+                event.eventTime,
+                event.action,
+                android.view.KeyEvent.KEYCODE_DPAD_CENTER,
+                event.repeatCount,
+                event.metaState,
+                event.deviceId,
+                event.scanCode,
+                event.flags,
+                event.source
+            )
+        }
     }
 
     private var contentFrame: AspectRatioFrameLayout? = null
@@ -1205,36 +1238,32 @@ class MyPlayerView @JvmOverloads constructor(
      * 务必理解现有依赖。各步骤职责见对应 handleXxx 方法。
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        logDpadCenterDiagnostics(event)
+        // issue#207：蓝牙遥控器确认键上报 KEYCODE_NUMPAD_ENTER(160)，入口先归一化为
+        // DPAD_CENTER(23)。主链 handle*Keys 与 early-return 的 super 转发路径（焦点子
+        // View 的 Button/TimeBar.onKeyDown）拿到的都是 23，与原生确认键行为完全一致。
+        val normalizedEvent = remapNumpadEnterToDpadCenter(event)
         // 吞掉"控制器隐藏时 DOWN 已切换播放/暂停"对应的 ACTION_UP（厂商 ROM 兼容）
-        if (consumeVendorOkKeyUp(event)) {
+        if (consumeVendorOkKeyUp(normalizedEvent)) {
             return true
         }
-        if (!ensurePlayerAndControllerForKey(event)) {
-            return super.dispatchKeyEvent(event)
+        if (!ensurePlayerAndControllerForKey(normalizedEvent)) {
+            return super.dispatchKeyEvent(normalizedEvent)
         }
         // If focus is outside this MyPlayerView (e.g. on the related-videos panel),
         // let the event propagate normally so D-pad navigation works within the panel.
-        if (shouldDeferKeyToOutsideFocus(event)) {
-            return super.dispatchKeyEvent(event)
+        if (shouldDeferKeyToOutsideFocus(normalizedEvent)) {
+            return super.dispatchKeyEvent(normalizedEvent)
         }
-        handleSettingPanelKeys(event)?.let { return it }
-        handleActiveSeekSessionKeys(event)?.let { return it }
-        handleBackCancelSeekKeys(event)?.let { return it }
-        handleTimebarSeekKeys(event)?.let { return it }
-        handleTapCommitSeekKeys(event)?.let { return it }
-        handleDoubleTapModeKeys(event)?.let { return it }
-        handleOkLongPressSpeedKeys(event)?.let { return it }
-        handleControllerDpadKeys(event)?.let { return it }
-        handleChapterPanelKeys(event)?.let { return it }
-        return dispatchMediaAndSuperFallbackKeys(event)
-    }
-
-    /** [DEBUG] 诊断小米电视确定键播放/暂停失效问题，定位后删除。 */
-    private fun logDpadCenterDiagnostics(event: KeyEvent) {
-        if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
-            AppLog.d("DpadCenter", "dispatchKeyEvent code=${event.keyCode} action=${event.action} repeat=${event.repeatCount} ctrlVisible=${controller?.isFullyVisible()} player=${player != null}")
-        }
+        handleSettingPanelKeys(normalizedEvent)?.let { return it }
+        handleActiveSeekSessionKeys(normalizedEvent)?.let { return it }
+        handleBackCancelSeekKeys(normalizedEvent)?.let { return it }
+        handleTimebarSeekKeys(normalizedEvent)?.let { return it }
+        handleTapCommitSeekKeys(normalizedEvent)?.let { return it }
+        handleDoubleTapModeKeys(normalizedEvent)?.let { return it }
+        handleOkLongPressSpeedKeys(normalizedEvent)?.let { return it }
+        handleControllerDpadKeys(normalizedEvent)?.let { return it }
+        handleChapterPanelKeys(normalizedEvent)?.let { return it }
+        return dispatchMediaAndSuperFallbackKeys(normalizedEvent)
     }
 
     /** player/controller 就绪检查：未就绪时返回 false，事件交给 super。 */
@@ -1669,9 +1698,6 @@ class MyPlayerView @JvmOverloads constructor(
         if (handleDouyinNavigationKey(event)) {
             return
         }
-        // [DEBUG] 诊断小米电视确定键播放/暂停失效问题，定位后删除
-        val dtDouble = gestureListener.isDoubleTapping
-        AppLog.d("DpadCenter", "!ctrlVisible branch code=${event.keyCode} dtDouble=$dtDouble")
         if (!gestureListener.handleKeyDown(event) && !gestureListener.isDoubleTapping) {
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && onEpisodePanelRequestListener != null) {
                 onEpisodePanelRequestListener?.invoke()

@@ -53,4 +53,34 @@ class MyPlayerViewKeyRoutingTest {
         assertFalse(MyPlayerView.isForwardSeekKeyCode(KeyEvent.KEYCODE_DPAD_LEFT))
         assertFalse(MyPlayerView.isForwardSeekKeyCode(282))
     }
+
+    // ---- issue#207：蓝牙遥控器确认键 KEYCODE_NUMPAD_ENTER(160) 入口归一化 ----
+
+    @Test
+    fun numpadEnterDownAndUpNeedRemap() {
+        assertTrue(
+            MyPlayerView.isNumpadEnterConfirmKey(KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.ACTION_DOWN)
+        )
+        assertTrue(
+            MyPlayerView.isNumpadEnterConfirmKey(KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.ACTION_UP)
+        )
+    }
+
+    @Test
+    fun otherActionsAndKeyCodesNeverRemap() {
+        // 非 DOWN/UP 的 action 不动
+        assertFalse(
+            MyPlayerView.isNumpadEnterConfirmKey(KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.ACTION_MULTIPLE)
+        )
+        // 原生确认键与其余键码一律原样放行
+        assertFalse(
+            MyPlayerView.isNumpadEnterConfirmKey(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.ACTION_DOWN)
+        )
+        assertFalse(
+            MyPlayerView.isNumpadEnterConfirmKey(KeyEvent.KEYCODE_ENTER, KeyEvent.ACTION_UP)
+        )
+        assertFalse(
+            MyPlayerView.isNumpadEnterConfirmKey(KeyEvent.KEYCODE_BACK, KeyEvent.ACTION_DOWN)
+        )
+    }
 }
