@@ -36,6 +36,12 @@ object CctvChannelLogo {
         "齐鲁卫视" to "山东卫视", // 齐鲁卫视为山东广播电视台旗下，无独立图
     )
 
+    /** CGTN 语种频道别名（剥「频道」后缀后的全称 → logos/ 简称文件名，issue#203⑥）。 */
+    private val CGTN_ALIASES = mapOf(
+        "CGTN西班牙语" to "CGTN西语",
+        "CGTN阿拉伯语" to "CGTN阿语",
+    )
+
     /**
      * 频道名 → 台标 URL；无法映射返回 null（调用方隐藏台标）。
      * 文件名走 URL 编码：`CCTV5+` 的 `+` 必须编成 `%2B`（裸 + 在 URL query 语义是空格），
@@ -52,15 +58,21 @@ object CctvChannelLogo {
         val n = channelName.trim()
         if (n.isEmpty()) return null
         // CCTV 系：「CCTV-1 综合」「CCTV1」「CCTV-5+ 体育赛事」→ CCTV1 / CCTV5+。
-        // 数字后紧跟 K 的排除（CCTV8K/CCTV4K 是超清组频道，误匹配成 CCTV8/CCTV4 台标属张冠李戴，
-        // 无对应图，返回 null 不显示）
+        // 数字后紧跟 K 的不进编号正则：CCTV8K 误匹配成 CCTV8 是张冠李戴，落空后走
+        // 底部全量库直查返回自身——logos/ 有 CCTV4K.png/CCTV8K.png 真图，台标正常显示
         Regex("""^CCTV\s*-?\s*(\d+)(?![Kk])\s*(\+)?""", RegexOption.IGNORE_CASE).find(n)?.let { m ->
             return "CCTV${m.groupValues[1]}" + (m.groupValues[2].ifEmpty { "" })
         }
-        // CGTN 系：主频道与纪录频道有图，语种频道无图
+        // CGTN 系：主频道/纪录/语种频道均有图（logos/ CGTN*.png，issue#203⑥ 放开语种映射）。
+        // 央视频条目名带「频道」后缀（CGTN法语频道）而文件名不带（CGTN法语.png），剥离后映射；
+        // 西班牙语/阿拉伯语全称对应简称文件名，查别名表。无对应文件的语种照旧返回原名，
+        // 由调用方加载失败隐藏台标兜住
         val compact = n.replace(Regex("[\\s　]+"), "")
         if (compact.equals("CGTN", ignoreCase = true)) return "CGTN"
-        if (compact == "CGTN纪录" || compact == "CGTN纪录频道") return "CGTN纪录"
+        if (compact.startsWith("CGTN", ignoreCase = true)) {
+            val stem = compact.removeSuffix("频道") // CGTN纪录频道 → CGTN纪录
+            return CGTN_ALIASES[stem] ?: stem
+        }
         // 卫视系：标准台名直接用，带省份前缀的查别名表
         if (compact.endsWith("卫视")) {
             return ALIASES[compact] ?: compact

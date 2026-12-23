@@ -50,6 +50,8 @@ object MarmotModels {
         @Transient var flv: Boolean = false
         /** 云端源标注的台标 URL（EXTINF tvg-logo，空=回落本地 CctvChannelLogo 映射）。 */
         @Transient var logo: String? = null
+        /** 清晰度档位原始标注（云端 tvg-name [1080]/[720]，或官方单线按名称打的 4K/8K；空=无标注）。 */
+        @Transient var quality: String = ""
 
         // ---- 多线路（2026-12-11 央视合并）：hd/net 双线由 CloudChannelSource.parse 合并挂载，
         // official 由 CloudChannelMerger 按归一名匹配本地官方链路挂载；均为运行期数据，

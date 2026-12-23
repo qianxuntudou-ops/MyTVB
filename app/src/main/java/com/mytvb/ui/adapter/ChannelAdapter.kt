@@ -50,6 +50,7 @@ class ChannelAdapter(
         val playingMark: TextView = itemView.findViewById(R.id.playing_mark)
         val favoriteIcon: ImageView = itemView.findViewById(R.id.favorite_icon)
         val channelLogo: ImageView = itemView.findViewById(R.id.channel_logo)
+        val qualityBadge: TextView = itemView.findViewById(R.id.quality_badge)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
@@ -75,6 +76,11 @@ class ChannelAdapter(
         }
         val isPlaying = item.url == currentPlayingUrl
         holder.playingMark.visibility = if (isPlaying) View.VISIBLE else View.GONE
+        // 清晰度角标（issue#203⑤）：云端 tvg-name [1080]/官方单线名称 4K/8K 档，
+        // 无标注/未识别不显示（不占位）
+        val badge = qualityBadge(item.quality)
+        holder.qualityBadge.visibility = if (badge != null) View.VISIBLE else View.GONE
+        holder.qualityBadge.text = badge
         holder.favoriteIcon.visibility = if (item.favorite) View.VISIBLE else View.GONE
         holder.favoriteIcon.setImageResource(
             if (item.favorite) R.drawable.ic_marmot_favorite_filled
@@ -178,6 +184,24 @@ class ChannelAdapter(
     companion object {
         /** 收藏态部分刷新 payload（notifyItemChanged 带 payload 走 onBindViewHolder(payloads)）。 */
         const val PAYLOAD_FAVORITE = "payload_favorite"
+
+        /**
+         * 清晰度档位原始标注 → 角标文案（issue#203⑤，纯函数供单测）。
+         * 4K/8K 原样（比「超清」更精确）；数字高度按主流档位：2160→4K、≥1080→「超清」、
+         * ≥720→「高清」、其余→「标清」；空/无法识别返回 null（不显示角标）。
+         */
+        fun qualityBadge(quality: String): String? {
+            val v = quality.trim().uppercase()
+            if (v.isEmpty()) return null
+            if (v.endsWith("K")) return v
+            val h = v.trimEnd('P', 'I').toIntOrNull() ?: return null
+            return when {
+                h >= 2160 -> "4K"
+                h >= 1080 -> "超清"
+                h >= 720 -> "高清"
+                else -> "标清"
+            }
+        }
 
         private val DIFF = object : DiffUtil.ItemCallback<Vod>() {
             override fun areItemsTheSame(o: Vod, n: Vod) = o.url == n.url

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 频道列表清晰度角标底框（issue#203⑤）：描边胶囊，中性色不抢台标/名称的视觉权重 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#33000000" />
+    <corners android:radius="@dimen/px9" />
+    <stroke
+        android:width="@dimen/px2"
+        android:color="#66FFFFFF" />
+</shape>

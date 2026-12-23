@@ -43,6 +43,27 @@ class CctvChannelLogoTest {
     }
 
     @Test
+    fun `CGTN语种频道 剥频道后缀与简称别名`() {
+        // 央视频超清组条目名带「频道」后缀，logos/ 文件名不带（issue#203⑥）
+        assertEquals("CGTN法语", CctvChannelLogo.logoIdFor("CGTN法语频道"))
+        assertEquals("CGTN俄语", CctvChannelLogo.logoIdFor("CGTN俄语频道"))
+        // 西班牙语/阿拉伯语全称 → 简称文件名
+        assertEquals("CGTN西语", CctvChannelLogo.logoIdFor("CGTN西班牙语频道"))
+        assertEquals("CGTN阿语", CctvChannelLogo.logoIdFor("CGTN阿拉伯语频道"))
+        // 不带「频道」后缀的叫法同样命中
+        assertEquals("CGTN西语", CctvChannelLogo.logoIdFor("CGTN西班牙语"))
+        assertEquals("CGTN阿语", CctvChannelLogo.logoIdFor("CGTN阿拉伯语"))
+    }
+
+    @Test
+    fun `CGTN语种频道 URL拼接中文编码`() {
+        assertEquals(
+            "https://ghfast.top/https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB/main/logos/CGTN%E8%A5%BF%E8%AF%AD.png",
+            CctvChannelLogo.logoUrlFor("CGTN西班牙语频道")
+        )
+    }
+
+    @Test
     fun `卫视系 标准台名直接用`() {
         assertEquals("湖南卫视", CctvChannelLogo.logoIdFor("湖南卫视"))
         assertEquals("江苏卫视", CctvChannelLogo.logoIdFor("江苏卫视"))

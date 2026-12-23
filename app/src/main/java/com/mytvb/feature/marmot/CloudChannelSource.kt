@@ -135,6 +135,10 @@ object CloudChannelSource {
                 // 编码标注（H264/HEVC）：无 HEVC 硬解的设备据此选 H264 回退源
                 val codec = Regex("\\[(H264|HEVC|H265)\\]", RegexOption.IGNORE_CASE)
                     .find(name)?.groupValues?.get(1)?.uppercase().orEmpty()
+                // 分辨率标注（[1080]/[720]/[4K]/[8K] 等，仅数字高度或 K 档，与 [H264]/[FLV]
+                // 天然互斥）：频道列表清晰度角标用，空=上游未标注（issue#203⑤）
+                val res = Regex("\\[(\\d{3,4}[pPiI]?|[1-9][kK])\\]").find(name)
+                    ?.groupValues?.get(1)?.uppercase().orEmpty()
                 // FLV 容器（ProgressiveMediaSource 播放，端口/扩展名不可靠所以按标记）
                 val flv = name.contains("[FLV]", ignoreCase = true)
                 // 上游声明的 UA（凤凰官方 FLV 需 iPhone）
@@ -152,6 +156,7 @@ object CloudChannelSource {
                         it.ua = ua
                         it.flv = flv
                         it.logo = logo
+                        it.quality = res
                         if (xLine == "net") it.line = "net"
                     }
                 )

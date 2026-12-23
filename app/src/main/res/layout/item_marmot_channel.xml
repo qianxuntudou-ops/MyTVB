@@ -41,6 +41,22 @@
         android:textColor="@android:color/white"
         android:textSize="@dimen/px36" />
 
+    <!-- 清晰度角标（云端 tvg-name [1080]/官方单线 4K/8K 档；无标注隐藏） -->
+    <TextView
+        android:id="@+id/quality_badge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/px14"
+        android:background="@drawable/bg_marmot_quality_badge"
+        android:gravity="center"
+        android:paddingStart="@dimen/px12"
+        android:paddingTop="@dimen/px2"
+        android:paddingEnd="@dimen/px12"
+        android:paddingBottom="@dimen/px2"
+        android:textColor="#7CFC9A"
+        android:textSize="@dimen/px26"
+        android:visibility="gone" />
+
     <ImageView
         android:id="@+id/favorite_icon"
         android:layout_width="@dimen/px54"

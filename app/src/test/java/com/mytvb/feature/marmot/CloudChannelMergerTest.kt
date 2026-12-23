@@ -312,4 +312,98 @@ class CloudChannelMergerTest {
         assertEquals(1, cctv.vods.size)
         assertEquals("http://hd/cctv1.m3u8", cctv.vods[0].url)
     }
+
+    // ==================== 清晰度档位（issue#203⑤） ====================
+
+    @Test
+    fun `parse 捕获tvg-name分辨率标注存quality`() {
+        val m3u8 = """
+            #EXTM3U
+            #EXTINF:-1 tvg-name="CCTV1[1080][H264]" group-title="央视",CCTV1
+            http://hd/cctv1.m3u8
+            #EXTINF:-1 tvg-name="CCTV2[720][HEVC]" group-title="央视",CCTV2
+            http://hd/cctv2.m3u8
+            #EXTINF:-1 tvg-name="CCTV3[FLV]" group-title="央视",CCTV3
+            http://hd/cctv3.flv
+            #EXTINF:-1 tvg-name="CCTV4" group-title="央视",CCTV4
+            http://hd/cctv4.m3u8
+        """.trimIndent()
+        val vods = CloudChannelSource.parse(m3u8)[0].vods
+        assertEquals("1080", vods.first { it.name == "CCTV1" }.quality)
+        assertEquals("720", vods.first { it.name == "CCTV2" }.quality)
+        // [FLV] 是容器标注不是分辨率；无标注为空
+        assertEquals("", vods.first { it.name == "CCTV3" }.quality)
+        assertEquals("", vods.first { it.name == "CCTV4" }.quality)
+    }
+
+    @Test
+    fun `parse hd主条quality保留 net条档位不串线`() {
+        val m3u8 = """
+            #EXTM3U
+            #EXTINF:-1 tvg-name="CCTV1[1080][H264]" x-line="hd" group-title="央视",CCTV1
+            http://hd/cctv1.m3u8
+            #EXTINF:-1 tvg-name="CCTV1[720][H264]" x-line="net" group-title="央视",CCTV1
+            http://net/cctv1.m3u8
+        """.trimIndent()
+        val v = CloudChannelSource.parse(m3u8)[0].vods.single()
+        assertEquals("http://hd/cctv1.m3u8", v.url)
+        assertEquals("1080", v.quality)
+    }
+
+    @Test
+    fun `merge 纯官方单线按名称打4K8K档`() {
+        val merged = CloudChannelMerger.merge(cloudLives(), localLives)
+        val cctv = merged.first { it.tag == "cloud_央视" }
+        assertEquals("8K", cctv.vods.first { it.name == "CCTV8K" }.quality)
+        // 无 4K/8K 字样的纯官方单线不打档
+        assertEquals("", cctv.vods.first { it.name == "CCTV5+ 体育赛事" }.quality)
+        assertEquals("", cctv.vods.first { it.name == "CGTN法语频道" }.quality)
+    }
+
+    @Test
+    fun `merge 纯官方单线4K按名称打档`() {
+        // 独立 local fixture：「CCTV16 4K」归一名会被本地 CCTV-16 首见压掉（putOfficial
+        // 首见优先），用归一独立的 CCTV4K（normKey 剥 4K 后缀得 "CCTV"）验证按名称打档
+        val local = listOf(
+            Live(tag = "cctv2", name = "央视频超清", vods = mutableListOf(
+                vod("CCTV4K", "https://www.yangshipin.cn/tv/home?pid=600002264"),
+            )),
+        )
+        val merged = CloudChannelMerger.merge(cloudLives(), local)
+        val cctv = merged.first { it.tag == "cloud_央视" }
+        val v = cctv.vods.first { it.name == "CCTV4K" }
+        assertEquals("official", v.line)
+        assertEquals("4K", v.quality)
+    }
+
+    @Test
+    fun `merge 云端标注与官方单线档位互不影响`() {
+        // 云端 CCTV8K 带 [1080] 标注：匹配上本地官方链路成合并频道（不出纯官方单线），
+        // 档位保持云端标注，不吃本地名称的 8K
+        val m3u8 = """
+            #EXTM3U
+            #EXTINF:-1 tvg-name="CCTV8K[1080][H264]" group-title="央视",CCTV8K
+            http://hd/cctv8k.m3u8
+        """.trimIndent()
+        val cloud = listOf(
+            Live(tag = "cloud_央视", name = "央视", vods = CloudChannelSource.parse(m3u8)[0].vods),
+            Live(tag = "cloud_卫视", name = "卫视", vods = mutableListOf(vod("东方卫视", "http://hd/dftv.m3u8"))),
+            Live(tag = "cloud_凤凰", name = "凤凰", vods = mutableListOf(vod("凤凰中文", "http://hd/fhzw.m3u8"))),
+        )
+        val merged = CloudChannelMerger.merge(cloud, localLives)
+        val cctv = merged.first { it.tag == "cloud_央视" }
+        assertEquals(1, cctv.vods.count { it.name == "CCTV8K" })
+        val v = cctv.vods.first { it.name == "CCTV8K" }
+        assertEquals("1080", v.quality)
+        assertEquals("hd", v.line)
+    }
+
+    @Test
+    fun `officialQuality 名称4K8K字样打档`() {
+        assertEquals("8K", CloudChannelMerger.officialQuality("CCTV8K"))
+        assertEquals("4K", CloudChannelMerger.officialQuality("CCTV16 4K"))
+        assertEquals("4K", CloudChannelMerger.officialQuality("cctv4k"))
+        assertEquals("", CloudChannelMerger.officialQuality("CGTN法语频道"))
+        assertEquals("", CloudChannelMerger.officialQuality("CCTV 风云剧场"))
+    }
 }

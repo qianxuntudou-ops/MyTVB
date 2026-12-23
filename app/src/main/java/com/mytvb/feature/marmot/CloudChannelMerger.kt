@@ -70,6 +70,9 @@ object CloudChannelMerger {
                     vods += Vod(name = official.names[norm] ?: norm, url = url).also {
                         it.officialUrl = url
                         it.line = "official"
+                        // 纯官方单线无云端 tvg-name 标注，按显示名 4K/8K 字样打档位
+                        // （CCTV4K/CCTV8K/CCTV16 4K），供列表清晰度角标（issue#203⑤）
+                        it.quality = officialQuality(official.names[norm] ?: norm)
                     }
                 }
             }
@@ -122,6 +125,13 @@ object CloudChannelMerger {
             idx.urls[norm] = url
             idx.names[norm] = name
         }
+    }
+
+    /** 纯官方单线频道名的清晰度档位：含 8K → "8K"、含 4K → "4K"，其余无档位返回空。 */
+    internal fun officialQuality(name: String): String = when {
+        name.contains("8K", ignoreCase = true) -> "8K"
+        name.contains("4K", ignoreCase = true) -> "4K"
+        else -> ""
     }
 
     /**
