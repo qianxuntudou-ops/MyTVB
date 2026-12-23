@@ -999,7 +999,13 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(10_000, 30_000, 1_500, 4_000)
                 .build()
+            // issue#203 问题③：注入带 FFmpeg 兜底 + 解码回退的 RenderersFactory（与点播侧
+            // PlayerInstancePool 对齐）。直链源音轨实测为 MP2 等非 AAC 编码，裸 Builder 无
+            // 扩展解码器时设备 MediaCodec 不认就会跳轨无声。
             val player = androidx.media3.exoplayer.ExoPlayer.Builder(this@MarmotLiveActivity)
+                .setRenderersFactory(
+                    com.mytvb.feature.player.PlayerInstancePool.createRenderersFactory(this@MarmotLiveActivity)
+                )
                 .setMediaSourceFactory(
                     androidx.media3.exoplayer.source.DefaultMediaSourceFactory(httpFactory)
                 )
@@ -1192,7 +1198,12 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                         /* bufferForPlaybackAfterRebufferMs = */ 4_000
                     )
                     .build()
+                // issue#203 问题③：与直链/CMG 处同款，注入 FFmpeg 兜底 RenderersFactory（防
+                // 非 AAC 音轨在设备 MediaCodec 不认时跳轨无声），与点播侧配置对齐。
                 val player = androidx.media3.exoplayer.ExoPlayer.Builder(this@MarmotLiveActivity)
+                    .setRenderersFactory(
+                        com.mytvb.feature.player.PlayerInstancePool.createRenderersFactory(this@MarmotLiveActivity)
+                    )
                     .setMediaSourceFactory(
                         androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dsFactory)
                     )
@@ -1302,7 +1313,12 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
                     .setBufferDurationsMs(10_000, 15_000, 4_000, 4_000)
                     .build()
+                // issue#203 问题③：与直链/vdn 处同款，注入 FFmpeg 兜底 RenderersFactory（防
+                // 非 AAC 音轨在设备 MediaCodec 不认时跳轨无声），与点播侧配置对齐。
                 val player = androidx.media3.exoplayer.ExoPlayer.Builder(this@MarmotLiveActivity)
+                    .setRenderersFactory(
+                        com.mytvb.feature.player.PlayerInstancePool.createRenderersFactory(this@MarmotLiveActivity)
+                    )
                     .setMediaSourceFactory(
                         androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dsFactory)
                     )
