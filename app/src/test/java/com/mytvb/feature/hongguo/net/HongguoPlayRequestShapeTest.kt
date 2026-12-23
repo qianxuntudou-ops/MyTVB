@@ -167,4 +167,16 @@ class HongguoPlayRequestShapeTest {
         // 13 键 query 不含空参数段
         assertFalse(query.contains("&&"))
     }
+
+    @Test
+    fun playbackUaVersionMatchesQueryVersionCode() {
+        // UA 版本号与 query version_code 同为 74332（2026-12-23 修正此前的 73932 矛盾）；
+        // UA 仅是 HTTP 头，不在 x-khronos/x-helios/x-medusa 任何签名输入里
+        assertTrue(HongguoPlaybackV5.PLAYBACK_UA.contains("/74332 "))
+        assertEquals("74332", HongguoVersionProfiles.playback.code)
+        assertEquals(
+            "com.phoenix.read/74332 (Linux; U; Android 12; zh_CN_#Hans; PGT-AN10; Build/V417IR;tt-ok/3.12.13.20)",
+            HongguoPlaybackV5.PLAYBACK_UA,
+        )
+    }
 }

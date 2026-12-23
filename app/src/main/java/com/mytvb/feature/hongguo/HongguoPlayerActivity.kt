@@ -110,8 +110,6 @@ class HongguoPlayerActivity : AppCompatActivity() {
     private var urlRefreshVid = ""
     /** runtime 类错误自动重试预算（成功出流即清零，见 attachPlaybackListener 的重试块）。 */
     private var runtimeRetryCount = 0
-    /** 本集是否已触发「播到一半预取下下集」：换源（切集/切画质）置回 false，见 startPositionWatcher。 */
-    private var secondHalfPrefetched = false
     /** 本次播放是否已渲染首帧：换源置 false，onRenderedFirstFrame 置 true。
      *  STATE_READY 收缓冲圈必须以此为准——media3 报 READY 时画面未必已上屏
      *  （音频先就绪/首帧回调晚到），提前收圈会黑屏干等无反馈。 */
@@ -280,15 +278,18 @@ class HongguoPlayerActivity : AppCompatActivity() {
         loadAndPlay()
     }
 
-    /** 快进预览浮窗 + 本地取帧器（加密集有本地解密文件才有图，远程直链集降级纯时间提示）。 */
+    /** 快进预览浮窗 + 官方雪碧图取帧器（本集未下发/解码失败降级纯时间提示）。 */
     private fun setupSeekPreview() {
         val preview = HongguoSeekPreviewView(this)
-        // 竖屏剧预览窗：竖版固定尺寸（约画面 9:16），帧未就绪时降级为纯时间提示
+        // 预览窗默认竖版（px127×px225，约画面 9:16）：红果横竖屏剧都有，方向随雪碧图
+        // 单帧宽高在 bindThumbs 时校正（横屏剧互换为 px225×px127），帧未就绪时降级纯时间提示
         val widthPx = resources.getDimensionPixelSize(R.dimen.px127)
         val heightPx = resources.getDimensionPixelSize(R.dimen.px225)
         binding.root.addView(preview, FrameLayout.LayoutParams(widthPx, heightPx))
         seekPreview = preview
-        thumbProvider = HongguoThumbProvider(widthPx) { _, bitmap ->
+        // 出图宽度双档跟随窗体方向（竖版窗宽 127 / 横版窗宽 225 = 竖版窗高），避免
+        // 横版窗仍收 127 宽出图被 CENTER_CROP 拉伸发糊
+        thumbProvider = HongguoThumbProvider(widthPx, heightPx) { _, bitmap ->
             preview.setBitmap(bitmap)
         }
     }
@@ -524,34 +525,28 @@ class HongguoPlayerActivity : AppCompatActivity() {
 
     /** 本集官方雪碧图（big_thumbs）绑定；未下发/解码失败 = 预览降级纯时间提示。 */
     private fun bindThumbs(play: com.mytvb.feature.hongguo.net.HongguoPlay.PlayUrl) {
+        // 方向信息只有这里有：按单帧宽高校正预览窗形态（bigThumbs 为 null 不动，
+        // 保持当前形态）；出图宽度双档由 ThumbProvider.bind 内部同步选定
+        play.bigThumbs?.let { seekPreview?.applyFrameOrientation(it.cellWidth >= it.cellHeight) }
         thumbProvider?.bind(play.bigThumbs)
     }
 
-    /** 起播/切集成功后预取下一集地址（含媒体头部）；下下集等播到一半再由 prefetchNextNextEpisode 预取
-     *  （逐集限速，见 Repository.preloadUpcoming）。快速划走时每集少打一次取址接口，
-     *  看到一半的用户总请求数不变。 */
+    /**
+     * 起播/切集成功后**批量**预取接下来的集：最多
+     * [com.mytvb.feature.hongguo.net.HongguoPlay.PREFETCH_BATCH_SIZE] 集（正好 1 次签名
+     * 批量请求的容量），媒体头部仍只拉首个成功项（见
+     * Repository.preloadUpcoming）。2026-12-23 预取批量化后取消旧「起播只取下一集 +
+     * 播到一半补下下集」的逐集限速节流——每集起播都滚动预取整窗，连续观看全覆盖，
+     * 预取请求量降为每集 1 次（窗口 ≤5 时）。
+     */
     private fun preloadFollowingEpisodes() {
         if (seriesId.isEmpty()) return
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
                 val episodes = repository.detail(seriesId).episodes
-                // episodeIndex 为 1-based：下一集 = drop(episodeIndex)；起播只预取下一集（含媒体头部），
-                // 播到一半再预取下下集（不拉头部）
-                val upcoming = episodes.drop(episodeIndex).take(1).map { it.videoId }
+                // episodeIndex 为 1-based：下一集 = drop(episodeIndex)
+                val upcoming = upcomingPrefetchIds(episodes.map { it.videoId }, episodeIndex)
                 if (upcoming.isNotEmpty()) repository.preloadUpcoming(upcoming)
-            }
-        }
-    }
-
-    /** 播到一半时预取下下集地址（不拉媒体头部——头部只对即将播放的下一集预取，逐集全拉是流量浪费）。 */
-    private fun prefetchNextNextEpisode() {
-        if (seriesId.isEmpty()) return
-        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                val episodes = repository.detail(seriesId).episodes
-                // episodeIndex 为 1-based：下下集 = drop(episodeIndex + 1)
-                val upcoming = episodes.drop(episodeIndex + 1).take(1).map { it.videoId }
-                if (upcoming.isNotEmpty()) repository.preloadUpcoming(upcoming, withHeadPrefetch = false)
             }
         }
     }
@@ -791,8 +786,6 @@ class HongguoPlayerActivity : AppCompatActivity() {
         activeSource = source
         // 新源尚未出画面：首帧标记清零并重排兜底（4s 内无首帧回调且已 READY 则收圈）
         firstFrameRendered = false
-        // 新集的「播到一半预取下下集」重新起算
-        secondHalfPrefetched = false
         // 换集/换画质后片尾卡死计时重新起算（同一集只触发一次的配额也随新源重置）
         endStallDetector.reset()
         mainHandler.removeCallbacks(firstFrameFallbackRunnable)
@@ -1417,11 +1410,6 @@ class HongguoPlayerActivity : AppCompatActivity() {
                         binding.timeBar.setPosition(p.currentPosition)
                         saveProgress(p.currentPosition)
                     }
-                    // 播到一半时预取下下集地址（每轮都判，与 seek 预览分支无关；本集只触发一次）
-                    if (!secondHalfPrefetched && dur > 0L && p.currentPosition * 2 >= dur) {
-                        secondHalfPrefetched = true
-                        prefetchNextNextEpisode()
-                    }
                     // 片尾不发结束事件的解码器卡死兜底：每轮都判（与 seek 预览分支无关），
                     // 判定已播完则落进度并按播完连播
                     if (endStallDetector.onTick(
@@ -1929,6 +1917,14 @@ class HongguoPlayerActivity : AppCompatActivity() {
 
         /** 停摆自愈：解绑 Surface 与重绑之间隔的毫秒数（同 MyPlayerView.DECODER_REBUILD_DELAY_MS）。 */
         private const val DECODER_REBUILD_DELAY_MS = 150L
+
+        /**
+         * 起播预取窗口：本集（1-based [episodeIndex]）之后最多
+         * [com.mytvb.feature.hongguo.net.HongguoPlay.PREFETCH_BATCH_SIZE] 集——正好 1 次
+         * 批量签名请求的容量，批量取集后旧「逐集 + 下下集补预取」节流取消。纯函数，可单测。
+         */
+        internal fun upcomingPrefetchIds(episodes: List<String>, episodeIndex: Int): List<String> =
+            episodes.drop(episodeIndex).take(com.mytvb.feature.hongguo.net.HongguoPlay.PREFETCH_BATCH_SIZE)
 
         fun start(
             context: Context, seriesId: String, title: String,

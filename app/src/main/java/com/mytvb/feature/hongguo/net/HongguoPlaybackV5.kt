@@ -21,9 +21,12 @@ internal object HongguoPlaybackV5 {
 
     private const val LICENSE = "646637794"
 
-    /** UA 保留 V5 协议模板原值（与查询串版本号分别处理，PR#13 PlaybackUserAgent）。 */
+    /** UA 版本号对齐 query 的 version_code=74332（此前沿用 PR#13 PlaybackUserAgent 的
+     *  73932 模板值，与 query 版本号矛盾——2026-12-23 修正）。UA 仅是 HTTP 头，不在
+     *  x-khronos/x-helios/x-medusa 任何签名输入里（签名只吃 query 串与 body 字节），
+     *  改值不影响签名自洽。 */
     const val PLAYBACK_UA =
-        "com.phoenix.read/73932 (Linux; U; Android 12; zh_CN_#Hans; PGT-AN10; Build/V417IR;tt-ok/3.12.13.20)"
+        "com.phoenix.read/74332 (Linux; U; Android 12; zh_CN_#Hans; PGT-AN10; Build/V417IR;tt-ok/3.12.13.20)"
 
     internal class SignedV5(
         val query: String, val headers: List<Pair<String, String>>,

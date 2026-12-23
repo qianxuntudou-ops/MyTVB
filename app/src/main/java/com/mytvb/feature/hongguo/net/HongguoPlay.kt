@@ -114,7 +114,7 @@ class HongguoPlay {
             // 路由名在 HongguoNetProfiles 解析时已过滤，此处仅防御
             else -> throw PlayException("未知取源路由 $route", "UNKNOWN_ROUTE")
         }
-        noteSuccess()
+        noteSuccess(identity.deviceId)
         return entry
     }
 
@@ -122,10 +122,15 @@ class HongguoPlay {
      *  阈值时 [IDENTITY_BLOCKED] 抛出。
      *  [countBackoff]=false 用于后台预取：预取失败不该把前台起播打进熔断
      *  （2026-11-25 实测：起播成功后预取连打 3 个空响应，直接把下一次起播拦了 3 分钟），
-     *  也不计入身份拉黑计数（拉黑判定只看前台链路）。 */
-    private fun onEmptyBody(path: String, countBackoff: Boolean = true): Nothing {
+     *  也不计入身份拉黑计数（拉黑判定只看前台链路）、不触发换号（换号职责在前台链路）；
+     *  但会把 [deviceId] 置为预取证死（[markPrefetchDead]，2026-12-23 MuMu 实机：身份已被
+     *  服务端拉黑后预取每 2 分钟白撞一次给限流续期，冷却态查不到就无限重撞）。 */
+    private fun onEmptyBody(
+        path: String, countBackoff: Boolean = true, deviceId: String? = null
+    ): Nothing {
         if (!countBackoff) {
-            AppLog.w(TAG, "play empty body (background) path=$path")
+            if (deviceId != null) markPrefetchDead(deviceId)
+            AppLog.w(TAG, "play empty body (background) path=$path prefetchDead=${deviceId != null}")
             throw PlayException("empty body path=$path", EMPTY_BODY)
         }
         val backoff = noteEmptyBody()
@@ -267,7 +272,7 @@ class HongguoPlay {
                     "$name=$value"
                 }
                 AppLog.w(TAG, "play empty body headers [$hdrs]")
-                onEmptyBody(VIDEO_MODEL_PATH, countBackoff)
+                onEmptyBody(VIDEO_MODEL_PATH, countBackoff, identity.deviceId)
             }
             if (!resp.isSuccessful) throw IllegalStateException("HTTP ${resp.code}")
             val payload = JSONObject(String(bytes, Charsets.UTF_8))
@@ -328,10 +333,13 @@ class HongguoPlay {
     }
 
     /**
-     * 后续剧集地址预取。2026-12-03 起跟随默认路由走 `player/v1` 逐集请求（该端点本身
-     * 支持批量 mixed_video_id_map，但保持逐集语义与失败隔离——单集空响应不拖累整批）。
-     * 失败静默且不打进前台熔断（[fetchModelEntry] countBackoff=false，2026-11-25 定案），
-     * 切集时实时解析兜底，单集解析失败只跳过该集。
+     * 后续剧集地址预取。2026-12-23 起**批量化**（参照 MyDouyin internal/hg/playback_batch.go）：
+     * 邻居缓存先行，余量按每批 ≤[PREFETCH_BATCH_SIZE] 个相邻分集分组，每组 1 次 V5 签名
+     * 批量请求走默认路由 `player/v1`（body 仍是 [modelBody] 的 `mixed_video_id_map.1004`
+     * **数组形态**，vids 传多个——与单集请求同一键序/结构，签名层不动），预取请求量从
+     * N 降到 ceil(N/5)+缺失重发，从源头降低触发限流的概率。
+     * 失败静默且不打进前台熔断（countBackoff=false，2026-11-25 定案），切集时实时解析兜底，
+     * 单集解析失败只跳过该集。
      */
     fun playUrlBatch(
         vids: List<String>,
@@ -340,24 +348,128 @@ class HongguoPlay {
     ): Map<String, PlayUrl> {
         require(vids.isNotEmpty()) { "预取集数为空" }
         require(vids.all { it.matches(Regex("\\d{1,30}")) }) { "分集编号无效" }
-        val out = LinkedHashMap<String, PlayUrl>()
-        for (vid in vids) {
-            val entry = try {
-                fetchModelEntry(PLAYER_PATH, DR_PLAYER, vid, identity, countBackoff = false)
-            } catch (e: Exception) {
-                if (e is PlayException &&
-                    (e.code == COOLDOWN || e.code == RATE_LIMITED || e.code == DEVICE_REJECTED)
-                ) {
-                    // 冷却/限流/设备拒收：继续请求无益，整批放弃
-                    AppLog.d(TAG, "prefetch skip vid=$vid code=${e.code}")
-                    break
-                }
-                AppLog.w(TAG, "prefetch failed vid=$vid: ${e.message}")
-                continue
-            }
-            runCatching { out[vid] = parseEntry(vid, entry, preferredPixels) }
+        // 冷却期内整批零请求（2026-12-23）：冷却期发真请求只会给服务端限流续期（越等越
+        // 久，11-23/12-03 封禁成因同款），预取又没前台兜底压力——切集时实时解析兜底，
+        // 整批直接放弃，不消耗冷却窗口
+        val remaining = cooldownRemainingMs()
+        if (remaining > 0L) {
+            AppLog.d(TAG, "prefetch skip batch(${vids.size}): cooldown ${remaining / 1000}s remaining")
+            return emptyMap()
         }
+        return playUrlBatchInternal(
+            vids, identity, preferredPixels,
+            fetchBatch = { group ->
+                fetchModelData(PLAYER_PATH, group, DR_PLAYER, identity, countBackoff = false)
+            },
+            fetchSingle = { vid ->
+                fetchModelEntry(PLAYER_PATH, DR_PLAYER, vid, identity, countBackoff = false)
+            },
+        )
+    }
+
+    /**
+     * 批量预取控制流（[fetchBatch]/[fetchSingle] 注入便于单测禁真网）：
+     * 1) 邻居缓存先行——同身份 15 分钟内取过的分集直接复用，零请求；
+     * 2) 余量按 ≤[PREFETCH_BATCH_SIZE] 分组、每组 1 次批量请求；
+     * 3) 响应按 vid 严格取行分发（不取首键兜底：响应键与本集不符说明服务端回了别的集/
+     *    剧，2026-11-28 串集教训）；行缺失 → 该集单集重发一次，仍缺失跳过该集，
+     *    不拖累其他集（MyDouyin playback_fallback.go 邻居缺失降级同款语义）；
+     * 4) 批量/重发撞 [COOLDOWN]/[RATE_LIMITED]/[DEVICE_REJECTED] → 放弃全部剩余
+     *    （继续请求无益，现状语义；已命中/已解析项保留返回）。
+     */
+    internal fun playUrlBatchInternal(
+        vids: List<String>,
+        identity: HongguoDeviceRegister.Identity,
+        preferredPixels: Int,
+        fetchBatch: (List<String>) -> JSONObject,
+        fetchSingle: (String) -> JSONObject,
+    ): Map<String, PlayUrl> {
+        val out = LinkedHashMap<String, PlayUrl>()
+        val now = System.currentTimeMillis()
+        var cacheHits = 0
+        val pending = ArrayList<String>()
+        for (vid in vids) {
+            val cached = neighbourCacheTake(identity.deviceId, vid, preferredPixels, now)
+            if (cached != null) {
+                out[vid] = cached
+                cacheHits++
+            } else {
+                pending.add(vid)
+            }
+        }
+        if (cacheHits > 0) AppLog.d(TAG, "prefetch cache hits=$cacheHits/${vids.size}")
+        if (pending.isEmpty()) return out
+        // 预取证死身份：只挡新请求（缓存命中已在上面照常消费，全 miss 时 out 即空 Map），
+        // 绝不拦前台（前台取址链路有完整换号自愈，不被预取状态拖累）
+        if (isPrefetchDead(identity.deviceId)) {
+            AppLog.d(TAG, "prefetch skip batch(${pending.size}): identity dead=${identity.deviceId}")
+            return out
+        }
+
+        var groups = 0
+        var i = 0
+        batch@ while (i < pending.size) {
+            val group = pending.subList(i, minOf(i + PREFETCH_BATCH_SIZE, pending.size)).toList()
+            i += group.size
+            groups++
+            val data = try {
+                AppLog.d(TAG, "prefetch batch req#$groups size=${group.size} first=${group.first()}")
+                fetchBatch(group)
+            } catch (e: Exception) {
+                if (e is PlayException && e.code in PREFETCH_ABORT_CODES) {
+                    // 冷却/限流/设备拒收：继续请求无益，放弃全部剩余
+                    AppLog.d(TAG, "prefetch abort batch#$groups(${group.size}) code=${e.code}")
+                    return out
+                }
+                AppLog.w(TAG, "prefetch batch#$groups failed(${group.size}): ${e.message}")
+                continue@batch
+            }
+            val missing = ArrayList<String>()
+            for (vid in group) {
+                val entry = data.optJSONObject(vid)
+                if (entry == null) {
+                    missing.add(vid)
+                    continue
+                }
+                resolveAndCache(vid, entry, identity, preferredPixels, out)
+            }
+            for (vid in missing) {
+                val entry = try {
+                    fetchSingle(vid)
+                } catch (e: Exception) {
+                    if (e is PlayException && e.code in PREFETCH_ABORT_CODES) {
+                        AppLog.d(TAG, "prefetch abort refill vid=$vid code=${e.code}")
+                        return out
+                    }
+                    AppLog.w(TAG, "prefetch refill failed vid=$vid: ${e.message}")
+                    continue
+                }
+                resolveAndCache(vid, entry, identity, preferredPixels, out)
+            }
+        }
+        AppLog.d(
+            TAG, "prefetch batch done ok=${out.size}/${vids.size} groups=$groups " +
+                "cacheHits=$cacheHits device=${identity.deviceId}"
+        )
         return out
+    }
+
+    /** 解析单集 entry 并写入结果集与邻居缓存；解析失败只跳过该集（不进缓存）。 */
+    private fun resolveAndCache(
+        vid: String,
+        entry: JSONObject,
+        identity: HongguoDeviceRegister.Identity,
+        preferredPixels: Int,
+        out: MutableMap<String, PlayUrl>
+    ) {
+        val play = try {
+            parseEntry(vid, entry, preferredPixels)
+        } catch (e: Exception) {
+            AppLog.w(TAG, "prefetch parse failed vid=$vid: ${e.message}")
+            return
+        }
+        out[vid] = play
+        neighbourCachePut(identity.deviceId, vid, preferredPixels, play)
     }
 
     /**
@@ -446,7 +558,7 @@ class HongguoPlay {
                 )
             }
             respProbe = text.take(1200)
-            if (text.isEmpty()) onEmptyBody(path, countBackoff)
+            if (text.isEmpty()) onEmptyBody(path, countBackoff, identity.deviceId)
             val payload = JSONObject(text)
             val code = payload.optInt("Code", payload.optInt("code", 0))
             // 业务码统一走 throwForBizCode 分类；101000 仍按 BIZ_101000 透传（上层恢复链
@@ -547,10 +659,10 @@ class HongguoPlay {
          *  同样空），不触发上层重注册，只触发熔断。 */
         const val EMPTY_BODY = "EMPTY_BODY"
 
-        /** HTTP 200 空 body 连续 2 次（一次 cooldown 到期重试仍空）：身份级软风控（拉黑）
+        /** HTTP 200 空 body（1 次即达阈值，2026-12-23 自由化）：身份级软风控（设备级拉黑）
          *  特征——2026-12-15 MuMu 实证覆盖安装旧身份恒空、卸载重装全新身份 PASS，签名修
-         *  复救不了已拉黑身份。上层据此触发「全新随机身份换号」自愈（不带旧 ID 继承）。
-         *  单次空 body 仍是 [EMPTY_BODY]（普通熔断）。 */
+         *  复与退避等待都救不了已拉黑身份。上层据此触发「全新随机身份换号」自愈（不带旧
+         *  ID 继承）。 */
         const val IDENTITY_BLOCKED = "IDENTITY_BLOCKED"
 
         /** 熔断冷却期内的异常 code（未发网络请求）。 */
@@ -587,8 +699,107 @@ class HongguoPlay {
          *  现对 3 回空）。固定不升档：失败重发只会给服务端限流续期。 */
         private const val PLAY_DEVICE_LEVEL = 1
 
-        // 预取 2026-11-25 起改走 video_model 逐集（旧的批量 preload/v1 已失效且会污染熔断），
-        // 不再需要集间限速；原先的 PREFETCH_GAP_MS(250→800) 随逐集请求一起删掉。
+        // 预取 2026-12-23 起批量化（每批 ≤[PREFETCH_BATCH_SIZE] 集、1 次签名请求，
+        // 见 [playUrlBatch]）；2026-11-25 的逐集形态与其 PREFETCH_GAP_MS(250→800)
+        // 集间限速一起成为历史。旧批量 preload/v1 路由仍失效不可用。
+
+        // ---- 预取邻居缓存（2026-12-23 批量化，参照 MyDouyin playback_batch.go）----
+        // 批量请求一次带回多集，解析成功的分集留在进程内存缓存（与冷却态同级的进程态，
+        // 不落盘）：同身份 15 分钟内的重复预取直接命中、零请求。键绑定 device_id（换号后
+        // 旧缓存绝不复用）+ vid + 画质档位；命中校验 = 设备一致 + 未过期（TTL 15 分钟，
+        // 叠加 [isPlayUrlExpired] 直链安全余量），任一不满足即弃——CDN 错误后的新解析
+        // 绝不从缓存拿到同一坏 URL（参照实现 take 同款校验）。
+
+        /** 每批最多分集数：1 次签名请求携带的 vid 数（MyDouyin playbackBatchSize 同款）。 */
+        internal const val PREFETCH_BATCH_SIZE = 5
+
+        /** 邻居缓存条目存活时长。 */
+        private const val NEIGHBOUR_TTL_MS = 15L * 60_000L
+
+        /** 邻居缓存条目上限（防异常调用撑爆内存；预取批次常态 ≤10 集）。 */
+        private const val NEIGHBOUR_CACHE_MAX = 40
+
+        /** 预取中止码：批量/重发请求命中任一则剩余请求全部放弃。 */
+        private val PREFETCH_ABORT_CODES = listOf(COOLDOWN, RATE_LIMITED, DEVICE_REJECTED)
+
+        private class NeighbourEntry(
+            val deviceId: String,
+            val play: PlayUrl,
+            val cachedAtMs: Long
+        )
+
+        private val neighbourCache = LinkedHashMap<String, NeighbourEntry>()
+        private val neighbourLock = Any()
+
+        /** 缓存键：device_id|vid|画质档位（换设备/换号必 miss；档位不同不复用错误档）。 */
+        internal fun neighbourCacheKey(deviceId: String, vid: String, pixels: Int): String =
+            "$deviceId|$vid|$pixels"
+
+        internal fun neighbourCachePut(
+            deviceId: String, vid: String, pixels: Int, play: PlayUrl,
+            now: Long = System.currentTimeMillis()
+        ) {
+            synchronized(neighbourLock) {
+                if (neighbourCache.size >= NEIGHBOUR_CACHE_MAX) {
+                    // 惰性清过期项；仍满则按插入序丢最老
+                    neighbourCache.entries.removeAll {
+                        isPlayUrlExpired(it.value.cachedAtMs, it.value.play.expiresAtMs, now, NEIGHBOUR_TTL_MS)
+                    }
+                    while (neighbourCache.size >= NEIGHBOUR_CACHE_MAX) {
+                        neighbourCache.remove(neighbourCache.keys.first())
+                    }
+                }
+                neighbourCache[neighbourCacheKey(deviceId, vid, pixels)] = NeighbourEntry(deviceId, play, now)
+            }
+        }
+
+        /** 邻居缓存命中：设备一致 + 未过期才返回；过期项顺带移除，校验不过一律弃（null）。 */
+        internal fun neighbourCacheTake(
+            deviceId: String, vid: String, pixels: Int,
+            now: Long = System.currentTimeMillis()
+        ): PlayUrl? {
+            synchronized(neighbourLock) {
+                val key = neighbourCacheKey(deviceId, vid, pixels)
+                val e = neighbourCache[key] ?: return null
+                if (e.deviceId != deviceId) return null
+                if (isPlayUrlExpired(e.cachedAtMs, e.play.expiresAtMs, now, NEIGHBOUR_TTL_MS)) {
+                    neighbourCache.remove(key)
+                    return null
+                }
+                return e.play
+            }
+        }
+
+        internal fun resetNeighbourCacheForTest() {
+            synchronized(neighbourLock) { neighbourCache.clear() }
+        }
+
+        // ---- 预取证死标志（2026-12-23 MuMu 实机二轮）----
+        // 预取空 body（countBackoff=false）照旧不建前台冷却、不涨黑名单、不触发换号
+        // （职责在前台链路），但「此身份已被预取证死」必须记录：否则 playUrlBatch 的
+        // 冷却拦截永远查不到状态，预取无限重撞给服务端限流续期。标志只拦预取新请求
+        // （邻居缓存命中照常消费），绝不拦前台（前台有完整换号自愈）。集合规模受换号
+        // 风暴上限（24h 30 次）约束，无需再设上限。
+
+        private val prefetchDeadDevices = HashSet<String>()
+        private val prefetchDeadLock = Any()
+
+        /** 预取空 body：标记该身份已被预取证死。 */
+        internal fun markPrefetchDead(deviceId: String) {
+            synchronized(prefetchDeadLock) { prefetchDeadDevices.add(deviceId) }
+        }
+
+        /** 该身份是否已被预取证死。 */
+        internal fun isPrefetchDead(deviceId: String): Boolean =
+            synchronized(prefetchDeadLock) { deviceId in prefetchDeadDevices }
+
+        private fun clearPrefetchDead(deviceId: String) {
+            synchronized(prefetchDeadLock) { prefetchDeadDevices.remove(deviceId) }
+        }
+
+        internal fun resetPrefetchDeadForTest() {
+            synchronized(prefetchDeadLock) { prefetchDeadDevices.clear() }
+        }
 
         // ---- 空响应熔断（2026-11-23 探针实证）----
         // 服务端对短时密集的播放接口请求回 200 空 body，封禁期内继续请求不提前解除，
@@ -629,8 +840,8 @@ class HongguoPlay {
 
         /**
          * 空 body 拉黑计数的出口 code：达到 [HongguoIdentitySwapPolicy.TRIGGER_STREAK]
-         * （连续 2 次，冷却到期重试仍空）= 身份拉黑特征，以 IDENTITY_BLOCKED 出口交上层
-         * 换号；否则普通 EMPTY_BODY 熔断。纯函数，可单测。
+         * （1 次，2026-12-23 起）= 身份拉黑特征，以 IDENTITY_BLOCKED 出口交上层换号；
+         * 否则普通 EMPTY_BODY 熔断。纯函数，可单测。
          */
         internal fun emptyBodyExitCode(blackStreak: Int): String =
             if (HongguoIdentitySwapPolicy.shouldTriggerSwap(blackStreak)) IDENTITY_BLOCKED else EMPTY_BODY
@@ -639,11 +850,14 @@ class HongguoPlay {
         internal fun cooldownRemainingMs(now: Long = System.currentTimeMillis()): Long =
             (blockedUntil - now).coerceAtLeast(0L)
 
-        /** 取址成功：连续空响应计数、拉黑计数与冷却清零（换号自愈链也用它重置后再重试）。 */
-        internal fun noteSuccess() {
+        /** 取址成功：连续空响应计数、拉黑计数与冷却清零（换号自愈链也用它重置后再重试）。
+         *  [deviceId] 非空时顺带清该身份的预取证死标志（前台取址成功=身份活着；换号后新
+         *  deviceId 天然无标志，等价。null=旧调用点，不碰标志集合）。 */
+        internal fun noteSuccess(deviceId: String? = null) {
             emptyStreak = 0
             identityBlackStreak = 0
             blockedUntil = 0L
+            if (deviceId != null) clearPrefetchDead(deviceId)
         }
 
         internal fun resetCooldownForTest() = noteSuccess()

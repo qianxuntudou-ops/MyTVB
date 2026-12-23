@@ -144,9 +144,9 @@ class HongguoRepository private constructor(context: Context) {
      * - 注册失败：注册内核不落盘（InMemorySession），旧档案未被触碰 = 天然回滚；熔断
      *   冷却维持 onEmptyBody 已设置的节奏，下次冷却到期再试，不中断播放链。返回 null。
      * - 重试失败（桩/真拉黑未解）：新档案保留（旧号已证实拉黑，回滚无意义），空 body
-     *   计数从零重计。返回 null。
-     * - 24h 窗口内已换 [HongguoIdentitySwapPolicy.MAX_SWAPS_PER_WINDOW] 次：不再换号，
-     *   抛 COOLDOWN 形态异常回普通指数退避熔断（防打环）。
+     *   计数从零重计（退避表从头涨，3 分钟起——防密集重发语义保持）。返回 null。
+     * - 24h 窗口内已换 [HongguoIdentitySwapPolicy.MAX_SWAPS_PER_WINDOW]（30）次：不再换号，
+     *   抛 COOLDOWN 形态异常回普通指数退避熔断（防注册请求风暴）。
      *
      * 互斥沿用 [identityLock]（与 101000 继承链、首装注册串行，防并发烧号）。
      */
@@ -158,8 +158,8 @@ class HongguoRepository private constructor(context: Context) {
                 val remaining = HongguoPlay.cooldownRemainingMs()
                 AppLog.w(
                     "Hongguo", "identity swap skipped: 24h limit " +
-                        "${HongguoIdentitySwapPolicy.swapCount(stamps, now)}/3, fallback to cooldown backoff " +
-                        "(${(remaining + 59_999) / 60_000}min)"
+                        "${HongguoIdentitySwapPolicy.swapCount(stamps, now)}/${HongguoIdentitySwapPolicy.MAX_SWAPS_PER_WINDOW}" +
+                        ", fallback to cooldown backoff (${(remaining + 59_999) / 60_000}min)"
                 )
                 throw HongguoPlay.PlayException(
                     "红果服务端限流，约 ${(remaining + 59_999) / 60_000} 分钟后再试",
@@ -695,11 +695,11 @@ class HongguoRepository private constructor(context: Context) {
                     null
                 }
             }
-            // 身份拉黑自愈（2026-12-15）：HTTP 200 空 body 连续 2 次（一次 cooldown 到期
-            // 重试仍空）= 旧身份被服务端拉黑（MuMu 实证：覆盖安装旧身份恒空、卸载重装
-            // 全新身份 PASS）。换全新随机身份（不带任何旧 ID 继承——继承等于把黑名单带
-            // 过去，与上面 101000 继承链是两个场景）→ 重置熔断 → 立即重试一次。
-            // 24h 内至多 3 次防打环，超限抛 COOLDOWN 形态回普通熔断。
+            // 身份拉黑自愈（2026-12-15；2026-12-23 自由化）：HTTP 200 空 body 1 次即判
+            // 设备级拉黑（MuMu 实证：覆盖安装旧身份恒空、卸载重装全新身份 PASS；退避等待
+            // 不解封）。换全新随机身份（不带任何旧 ID 继承——继承等于把黑名单带过去，
+            // 与上面 101000 继承链是两个场景）→ 重置熔断 → 立即重试一次。
+            // 24h 内至多 30 次防注册请求风暴，超限抛 COOLDOWN 形态回普通熔断。
             if (result == null && (lastError as? HongguoPlay.PlayException)?.code == HongguoPlay.IDENTITY_BLOCKED) {
                 try {
                     result = swapIdentityAndRetry(vid, preferredPixels)
@@ -731,14 +731,14 @@ class HongguoRepository private constructor(context: Context) {
 
     /**
      * 后续剧集地址预取（起播/切集成功后调用，[com.mytvb.feature.hongguo.net.HongguoPlay.playUrlBatch]
-     * 逐集限速取址入缓存，切集即命中；加密流时下一集头部预取落盘——2026-11-18 P2 对齐
+     * 批量取址（≤5 集/请求）入缓存，切集即命中；加密流时下一集头部预取落盘——2026-11-18 P2 对齐
      * HGTV：Range 拉头部段截到 moov 结束，切集时 moov 网络段归零）。整集落地链路
      * 保留作 ClearKey 不可用/播放失败兜底（[fallbackDownload]）。
      * 已缓存的集先过滤（命中免重），全部命中直接跳过（零请求）。
      * 媒体头预取（moov+首GOP 512KB）仍只对即将播放的下一集做——CDN 数据预取
      * 与地址层互补，逐集全拉头部是流量浪费（HGTV 同款克制）。
-     * [withHeadPrefetch]=false 用于『播到一半预取下下集』——媒体头部只对即将播放的
-     * 下一集预取，逐集全拉是流量浪费。
+     * [withHeadPrefetch]=false 禁用头部预取（2026-12-23 预取批量化后主链路不再用
+     * false——旧『播到一半预取下下集』节流已随批量窗口取消，参数保留）。
      * 全部失败静默，切集实时解析兜底。in-flight 闸防快速连切并发重复请求。
      */
     fun preloadUpcoming(vids: List<String>, withHeadPrefetch: Boolean = true) {
