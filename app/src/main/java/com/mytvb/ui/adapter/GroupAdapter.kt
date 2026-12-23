@@ -20,7 +20,7 @@ import java.lang.ref.WeakReference
  * - 只在 ACTION_DOWN 处理，ACTION_UP 返回 false
  * - 上键 且在第一项 → 跳到最后（环形），return true
  * - 下键 且在最后项 → 跳到第一（环形），return true
- * - 右键 → 焦点切到右排第一项，return true
+ * - 右键 → 右排数据切到当前高亮组后焦点进右排第一项，return true
  * - 其他 → return false（交给系统，正常上下移动）
  */
 class GroupAdapter(
@@ -42,6 +42,9 @@ class GroupAdapter(
     var activeGroupPosition: Int = 0
     private var autoSwitchToken: Int = 0
     private var pendingAutoSwitchHolder: WeakReference<VH>? = null
+
+    /** RIGHT 切组后等 channelAdapter 数据 commit 的一次性 observer（issue#203，见 focusFirstChannelItemAfterCommit）。 */
+    private var rightFocusObserver: RecyclerView.AdapterDataObserver? = null
 
     var channelRecyclerView: RecyclerView? = null
 
@@ -128,10 +131,21 @@ class GroupAdapter(
                         return@setOnKeyListener true
                     }
                 }
-                // 右键 → 焦点切到右排第一项
+                // 右键 → 右排数据切到当前高亮组后，焦点切到右排第一项
                 KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    channelRecyclerView?.post {
-                        channelRecyclerView?.layoutManager?.findViewByPosition(0)?.requestFocus()
+                    cancelPendingRightFocus()
+                    if (pos == activeGroupPosition) {
+                        focusFirstChannelItem()
+                    } else {
+                        // 右排数据只跟 OK 点击/dwell 焦点自动切换（默认关）走，焦点直接
+                        // RIGHT 进入会停在上一次展开的旧组列表（issue#203）：经
+                        // onGroupAutoSelect（dwell 同款链路，宿主 selectChannelGroup
+                        // 提交 channelAdapter 数据）保证右排=当前高亮组，不直接调 Activity
+                        pendingAutoSwitchHolder = null
+                        autoSwitchToken++
+                        activeGroupPosition = pos
+                        (onGroupAutoSelect ?: onGroupClick).invoke(pos, getItem(pos))
+                        focusFirstChannelItemAfterCommit()
                     }
                     return@setOnKeyListener true
                 }
@@ -153,6 +167,7 @@ class GroupAdapter(
         super.onDetachedFromRecyclerView(recyclerView)
         pendingAutoSwitchHolder = null
         autoSwitchToken++
+        cancelPendingRightFocus()
     }
 
     private fun scrollToPositionAndFocus(itemView: View, pos: Int) {
@@ -161,6 +176,63 @@ class GroupAdapter(
         // 目标 view 尚未 layout、焦点落空后被系统 focusSearch 漂移到列表中间，改瞬间落位。
         rv.scrollToPosition(pos)
         rv.post { rv.layoutManager?.findViewByPosition(pos)?.requestFocus() }
+    }
+
+    /**
+     * 焦点切右排第 0 项（数据未变的直接路径，issue#203）。
+     * 列表滚在中部时第 0 项已被回收，直接 findViewByPosition(0) 返回 null、
+     * requestFocus 无从执行而按键又已被消费 → 焦点原地不动。照 ChannelAdapter LEFT
+     * 反向路径兜底：第 0 项在屏直接聚焦，否则 scrollToPosition 瞬间落位后再聚焦
+     * （不用 smoothScrollToPosition，异步长滚动会让 post 时目标未 layout，issue#165）。
+     */
+    private fun focusFirstChannelItem() {
+        val rv = channelRecyclerView ?: return
+        rv.post {
+            val cur = channelRecyclerView ?: return@post
+            val target = cur.layoutManager?.findViewByPosition(0)
+            if (target != null) {
+                target.requestFocus()
+            } else {
+                cur.scrollToPosition(0)
+                cur.post { cur.layoutManager?.findViewByPosition(0)?.requestFocus() }
+            }
+        }
+    }
+
+    /** 注销并清空 RIGHT 聚焦的 pending observer（settle 前再次 RIGHT 时防旧等待叠加）。 */
+    private fun cancelPendingRightFocus() {
+        rightFocusObserver?.let { channelRecyclerView?.adapter?.unregisterAdapterDataObserver(it) }
+        rightFocusObserver = null
+    }
+
+    /**
+     * RIGHT 切组后聚焦第 0 项：submitList 是异步 diff，commit 前聚焦会落在旧数据第 0 项上，
+     * 随后 commit 对该位置输出 remove+insert（新旧首项 URL 不同，areItemsTheSame=false）
+     * 把焦点 view 挤掉，焦点掉到列表空白处。注册一次性 DataObserver 等 commit dispatch
+     * （此时 adapter 数据已是新组）再走 [focusFirstChannelItem]，聚焦必然落在新组首项。
+     * 幂等：settle 后即注销，仅首个 dispatch 生效。
+     */
+    private fun focusFirstChannelItemAfterCommit() {
+        val rv = channelRecyclerView ?: return
+        val adapter = rv.adapter ?: return
+        rightFocusObserver?.let { adapter.unregisterAdapterDataObserver(it) }
+        val observer = object : RecyclerView.AdapterDataObserver() {
+            private fun settle() {
+                if (rightFocusObserver !== this) return
+                rightFocusObserver = null
+                adapter.unregisterAdapterDataObserver(this)
+                focusFirstChannelItem()
+            }
+
+            override fun onChanged() = settle()
+            override fun onItemRangeChanged(positionStart: Int, itemCount: Int) = settle()
+            override fun onItemRangeChanged(positionStart: Int, itemCount: Int, payload: Any?) = settle()
+            override fun onItemRangeInserted(positionStart: Int, itemCount: Int) = settle()
+            override fun onItemRangeRemoved(positionStart: Int, itemCount: Int) = settle()
+            override fun onItemRangeMoved(fromPosition: Int, toPosition: Int, itemCount: Int) = settle()
+        }
+        rightFocusObserver = observer
+        adapter.registerAdapterDataObserver(observer)
     }
 
     companion object {
