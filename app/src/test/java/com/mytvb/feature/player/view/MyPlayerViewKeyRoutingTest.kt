@@ -67,8 +67,9 @@ class MyPlayerViewKeyRoutingTest {
     }
 
     @Test
+    @Suppress("DEPRECATION")
     fun otherActionsAndKeyCodesNeverRemap() {
-        // 非 DOWN/UP 的 action 不动
+        // 非 DOWN/UP 的 action 不动；ACTION_MULTIPLE 已废弃且无等价替代，测试就是要锁定这种旧事件类型不被归一化
         assertFalse(
             MyPlayerView.isNumpadEnterConfirmKey(KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.ACTION_MULTIPLE)
         )

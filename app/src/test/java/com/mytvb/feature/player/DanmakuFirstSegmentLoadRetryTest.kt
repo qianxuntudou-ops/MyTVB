@@ -2,6 +2,7 @@ package com.mytvb.feature.player
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -28,6 +29,7 @@ import org.mockito.Mockito.verify
  * 2. 失败态不落账（loaded/published 不记录、不发布空 replace），位置回调可自动重拉恢复开关；
  * 3. 真空段（请求成功但空 proto）仍照常落账终止重试，不产生重复网络请求。
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class DanmakuFirstSegmentLoadRetryTest {
 
     private val mainDispatcher = UnconfinedTestDispatcher()
