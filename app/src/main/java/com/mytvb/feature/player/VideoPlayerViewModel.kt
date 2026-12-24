@@ -16,6 +16,7 @@ import kotlinx.coroutines.delay
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.source.MediaSource
@@ -279,6 +280,27 @@ class VideoPlayerViewModel(
                 })
                 .build()
         }
+
+        // 媒体请求伪装 UA 与 Referer：singleConnectionFactory 与 multiConnection 工厂共用
+        // 同一份字面量，防止两处各自维护后漂移。
+        private const val PLAYER_HTTP_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36"
+        private const val PLAYER_HTTP_REFERER = "https://www.bilibili.com"
+
+        // 多连接并发下载专用 client（由 playerOkHttpClient 派生，同享 ipv4_only DNS 判定）：
+        // HTTP/2 会把多路请求复用到同一条 TCP 连接上，多连接叠不出带宽，所以并发下载固定走
+        // HTTP/1.1（每条连接独立传输）；连接池放宽到覆盖并发数、空闲 60s，避免 worker 之间
+        // 反复握手重建连接。
+        private val multiConnectionOkHttpClient: OkHttpClient by lazy {
+            playerOkHttpClient.newBuilder()
+                .protocols(listOf(okhttp3.Protocol.HTTP_1_1))
+                .connectionPool(okhttp3.ConnectionPool(16, 60, TimeUnit.SECONDS))
+                // 单块最大 2MB，30 秒下不完视为僵死连接，由超时触发换节点重试——
+                // 兜住 OkHttp 读超时「有字节就不超时」管不到的龟速连接
+                .callTimeout(30, TimeUnit.SECONDS)
+                .build()
+        }
     }
 
     data class PlayableEpisode(
@@ -414,18 +436,33 @@ class VideoPlayerViewModel(
     // playerOkHttpClient（含 ipv4_only 判定）已提升为 companion 单例：原先 DNS lambda 经实例属性
     // ipv4OnlyEnabled 捕获 VM this，被 cachedPlaybacks 静态缓存链持有后连坐 Activity
     // （见 companion 尾部注释）。
-    private val upstreamDataSourceFactory = OkHttpDataSource.Factory(playerOkHttpClient)
-        .setUserAgent(
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36"
-        )
+    private val singleConnectionFactory = OkHttpDataSource.Factory(playerOkHttpClient)
+        .setUserAgent(PLAYER_HTTP_USER_AGENT)
         .setDefaultRequestProperties(
             mapOf(
                 // 刻意不带 Origin：blbl 同款口径（PC UA + Referer、无 Origin）——
                 // 部分 B 站 CDN 对带 Origin 的媒体请求 403/限速，表现为播放中卡顿。
-                "Referer" to "https://www.bilibili.com"
+                "Referer" to PLAYER_HTTP_REFERER
             )
         )
+    // 多连接下载层：夹在缓存层内侧、OkHttp 外侧——开关开着且是 http(s) 分片时切块并发
+    // 下载，否则整体委托 singleConnectionFactory 走原单连接链路，行为与未接线完全一致。
+    // enabled lambda 捕获局部 context 而非 VM this：本工厂链会被 cachedPlaybacks 长期持有，
+    // 捕获 VM 会连坐 Activity（同上方 playerOkHttpClient 提升单例的教训）。
+    private val upstreamDataSourceFactory: DataSource.Factory = run {
+        val context = appContext
+        MultiConnectionDataSource.Factory(
+            callFactory = multiConnectionOkHttpClient,
+            requestHeaders = mapOf(
+                "User-Agent" to PLAYER_HTTP_USER_AGENT,
+                "Referer" to PLAYER_HTTP_REFERER
+            ),
+            fallbackFactory = singleConnectionFactory,
+            enabled = { PlayerSettingsStore.isMultiConnectionDownloadEnabled(context) },
+            supports = { CdnProfile.isMultiConnectionSupported(it) },
+            candidateExpander = { CdnProfile.expandForMultiConnection(it) }
+        )
+    }
     private val cacheDataSourceFactory = PlayerMediaCache.buildDataSourceFactory(
         appContext,
         upstreamDataSourceFactory

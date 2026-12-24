@@ -1,5 +1,6 @@
 package com.mytvb.feature.player
 
+import android.net.Uri
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
@@ -432,6 +433,54 @@ internal object CdnProfile {
             logRank(ranked, contextBitrateBps, signalsSnapshot)
         }
         return ranked
+    }
+
+    /**
+     * 多连接下载加速的候选扩池（MultiConnectionDataSource 的 candidateExpander）：
+     * 以 [uri] 自身为 donor 按 [expandCandidatesInternal] 同口径准入（普通 bilivideo/akamai
+     * 的 .m4s 分片；mcdn/P2P 中继等不满足 donor 准入时原样单元素返回——中继地址本身
+     * 支持单地址多连接，只是其签名只在 relay 上有效，不能作为 donor 换 host 扩池），
+     * 换 host 保签名合成候选后经画像排序（不受智能选线开关控制——本函数只在用户打开
+     * 多连接下载时才被调用），去重并剔除 [uri] 自身，结果首位恒为 [uri]
+     * （多连接切块时首块固定发原地址）。
+     *
+     * Uri 用 android.net.Uri：项目 media3 1.9.3 尚无 androidx.media3.common.Uri（1.10 才引入），
+     * 且 DataSpec.uri 本就是 android.net.Uri，candidateExpander 同型直通零转换。
+     */
+    fun expandForMultiConnection(uri: Uri): List<Uri> {
+        val url = uri.toString()
+        val parts = parseMediaUrlParts(url) ?: return listOf(uri)
+        if (!(isBilivideoMediaHost(parts.host) || isAkamaiHost(parts.host)) ||
+            isRelayMediaUrl(parts.host, parts.path, parts.query) ||
+            !parts.path.endsWith(".m4s", ignoreCase = true)
+        ) {
+            return listOf(uri)
+        }
+        val synthetic = MAINLAND_CDN_HOSTS.asSequence()
+            .filter { it != parts.host }
+            .mapNotNull { host -> swapUrlAuthority(url, host) }
+            .toList()
+        if (synthetic.isEmpty()) return listOf(uri)
+        val ranked = rankCandidatesInternal(
+            (listOf(url) + synthetic).distinct(),
+            0L,
+            synchronized(signals) { signals.toMap() },
+            true,
+            clock()
+        )
+        return listOf(uri) + ranked.filter { it != url }.map { Uri.parse(it) }
+    }
+
+    /**
+     * 多连接并发适用判定（MultiConnectionDataSource.Factory 的 supports）：地址属于
+     * B 站点播媒体 CDN（bilivideo 系 / akamai host）即可——mcdn/P2P 中继同样支持
+     * 单地址多连接并发（模拟器实测 playurl 首选地址常是中继），只是不能作为 donor
+     * 换 host 扩池（见 [expandForMultiConnection] 的 donor 准入）。
+     * 其它域名保持单连接，不掺和 B 站 CDN 的并发分块。
+     */
+    fun isMultiConnectionSupported(uri: Uri): Boolean {
+        val parts = parseMediaUrlParts(uri.toString()) ?: return false
+        return isBilivideoMediaHost(parts.host) || isAkamaiHost(parts.host)
     }
 
     /** 排序结果日志：只列前几个候选。没有任何吞吐记录时不打（此时顺序只由 TTFB/健康分决定，无余量信息）。 */

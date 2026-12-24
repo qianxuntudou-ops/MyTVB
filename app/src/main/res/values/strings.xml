@@ -815,6 +815,8 @@
     <string name="sponsor_qr_hint">用手机浏览器或微信扫码，在网页中填写服务器地址并提交</string>
     <string name="audio_balance">音量均衡</string>
     <string name="seamless_quality_switch">无缝切换清晰度</string>
+    <string name="multi_connection_download">多连接下载加速</string>
+    <string name="multi_connection_download_desc">海外网络下可提升视频加载速度，国内网络建议保持关闭</string>
     <string name="app_version">应用版本</string>
     <string name="check_update">检查更新</string>
     <string name="startup_update_check">启动检测更新</string>

@@ -79,7 +79,9 @@ data class PlayerSettings(
     // 关=不弹卡不倒计时，播完（STATE_ENDED）直接连播下一集。默认开。
     val autoNextReminder: Boolean = true,
     // 后台播放：开=切到后台继续出声（MediaSessionService 前台服务托管会话）；关=切后台暂停。默认关。
-    val backgroundPlayback: Boolean = false
+    val backgroundPlayback: Boolean = false,
+    // 多连接下载加速：开启后视频分片走多连接并发下载，海外网络可提升加载速度。默认关。
+    val multiConnectionDownload: Boolean = false
 )
 
 private object VideoQualityDefaults {
@@ -139,6 +141,8 @@ object PlayerSettingsStore {
     private const val KEY_AUDIO_BALANCE = "audio_balance"
     private const val KEY_SEAMLESS_QUALITY_SWITCH = "seamless_quality_switch"
     const val KEY_SHOW_ALWAYS_ON_CLOCK = "show_always_on_clock"
+    // 与 SettingsFragment.KEY_MULTI_CONNECTION_DOWNLOAD 同键；存储值"开/关"（parseToggle 口径），默认关。
+    private const val KEY_MULTI_CONNECTION_DOWNLOAD = "multi_connection_download"
 
     fun load(context: Context): PlayerSettings {
         fun readSetting(key: String): String? = appSettings.getCachedString(key)
@@ -203,6 +207,8 @@ object PlayerSettingsStore {
             append("|")
             // 新增开关必须同步进快照，否则设置页写入后其他 key 未变会命中旧缓存读到默认值
             append(readSetting(KEY_BACKGROUND_PLAYBACK).orEmpty())
+            append("|")
+            append(readSetting(KEY_MULTI_CONNECTION_DOWNLOAD).orEmpty())
         }
         if (snapshot == lastSettingsSnapshot) {
             return cachedSettings!!
@@ -328,6 +334,10 @@ object PlayerSettingsStore {
             backgroundPlayback = parseToggle(
                 readSetting(KEY_BACKGROUND_PLAYBACK),
                 defaultValue = false
+            ),
+            multiConnectionDownload = parseToggle(
+                readSetting(KEY_MULTI_CONNECTION_DOWNLOAD),
+                defaultValue = false
             )
         )
         cachedSettings = settings
@@ -430,6 +440,12 @@ object PlayerSettingsStore {
      */
     fun isLotteryDanmakuBlocked(): Boolean =
         appSettings.getCachedString(KEY_BLOCK_LOTTERY_DANMAKU) == "开"
+
+    /**
+     * 多连接下载加速开关（实时读内存缓存，数据源工厂每次 open 都会问）。未设置过视为"关"。
+     */
+    fun isMultiConnectionDownloadEnabled(context: Context): Boolean =
+        appSettings.getCachedString(KEY_MULTI_CONNECTION_DOWNLOAD) == "开"
 
     private fun parseToggle(value: String?, defaultValue: Boolean): Boolean {
         return when (value?.trim()) {

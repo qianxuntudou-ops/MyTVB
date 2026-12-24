@@ -662,6 +662,8 @@
     <string name="sponsor_qr_hint">Scan with a phone browser or WeChat, then fill in the server URL on the page</string>
     <string name="audio_balance">Volume normalization</string>
     <string name="seamless_quality_switch">Seamless quality switch</string>
+    <string name="multi_connection_download">Multi-connection download</string>
+    <string name="multi_connection_download_desc">Speeds up video loading on overseas networks. Keep it off on mainland China networks.</string>
     <string name="app_version">App version</string>
     <string name="check_update">Check for updates</string>
     <string name="startup_update_check">Check updates on startup</string>

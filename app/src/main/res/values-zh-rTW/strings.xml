@@ -665,6 +665,8 @@
     <string name="sponsor_qr_hint">用手機瀏覽器或微信掃碼，在網頁中填寫伺服器位址並提交</string>
     <string name="audio_balance">音量均衡</string>
     <string name="seamless_quality_switch">無縫切換畫質</string>
+    <string name="multi_connection_download">多連線下載加速</string>
+    <string name="multi_connection_download_desc">海外網路下可提升影片載入速度，國內網路建議保持關閉</string>
     <string name="app_version">應用程式版本</string>
     <string name="check_update">檢查更新</string>
     <string name="startup_update_check">啟動檢測更新</string>
