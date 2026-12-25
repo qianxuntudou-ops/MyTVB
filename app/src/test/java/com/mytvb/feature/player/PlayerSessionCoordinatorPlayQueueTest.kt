@@ -244,4 +244,66 @@ class PlayerSessionCoordinatorPlayQueueTest {
         assertEquals(1L, coordinator.getCurrentVideo()?.aid)
         assertEquals(101L, coordinator.getCurrentVideo()?.cid)
     }
+
+    @Test
+    fun nextEpisodeThenQueuePrefersCollectionNext() {
+        // 优先合集再列表:有合集下一集时按合集下一集连播,不碰播放队列
+        val coordinator = PlayerSessionCoordinator()
+        val nextEpisode = VideoPlayerViewModel.PlayableEpisode(
+            cid = 20L,
+            title = "next episode",
+            aid = 2L,
+            bvid = "BV2"
+        )
+        coordinator.updateCurrentVideo(VideoModel(aid = 1L, bvid = "BV1", title = "current", cid = 101L))
+        coordinator.replacePlayQueue(listOf(VideoModel(aid = 3L, bvid = "BV3", title = "queued", cid = 301L)))
+
+        val plan = coordinator.buildContinuationPlan(
+            afterPlayMode = AfterPlayMode.NEXT_EPISODE_THEN_QUEUE,
+            exitPlayerWhenPlaybackFinished = false,
+            hasNextEpisode = true,
+            nextEpisode = nextEpisode
+        )
+
+        assertTrue(plan is PlayerSessionCoordinator.ContinuationPlan.PlayIntent)
+        val intent = (plan as PlayerSessionCoordinator.ContinuationPlan.PlayIntent).intent
+        assertEquals(ContinuationPlaybackIntent.Kind.NEXT_EPISODE, intent.kind)
+        assertEquals(2L, intent.target.aid)
+    }
+
+    @Test
+    fun nextEpisodeThenQueueFallsBackToPlayQueueWithoutCollectionNext() {
+        // 没有合集下一集时回退播放列表中的下一个
+        val coordinator = PlayerSessionCoordinator()
+        coordinator.updateCurrentVideo(VideoModel(aid = 1L, bvid = "BV1", title = "current", cid = 101L))
+        coordinator.replacePlayQueue(listOf(VideoModel(aid = 3L, bvid = "BV3", title = "queued", cid = 301L)))
+
+        val plan = coordinator.buildContinuationPlan(
+            afterPlayMode = AfterPlayMode.NEXT_EPISODE_THEN_QUEUE,
+            exitPlayerWhenPlaybackFinished = false,
+            hasNextEpisode = false,
+            nextEpisode = null
+        )
+
+        assertTrue(plan is PlayerSessionCoordinator.ContinuationPlan.PlayIntent)
+        val intent = (plan as PlayerSessionCoordinator.ContinuationPlan.PlayIntent).intent
+        assertEquals(ContinuationPlaybackIntent.Kind.PLAY_QUEUE, intent.kind)
+        assertEquals(3L, intent.target.aid)
+    }
+
+    @Test
+    fun nextEpisodeThenQueueFinishesWhenNothingLeftToPlay() {
+        // 合集与播放队列都没有可播内容时结束(不弹控制器/不退出由 exitPlayer 决定)
+        val coordinator = PlayerSessionCoordinator()
+        coordinator.updateCurrentVideo(VideoModel(aid = 1L, bvid = "BV1", title = "current", cid = 101L))
+
+        val plan = coordinator.buildContinuationPlan(
+            afterPlayMode = AfterPlayMode.NEXT_EPISODE_THEN_QUEUE,
+            exitPlayerWhenPlaybackFinished = false,
+            hasNextEpisode = false,
+            nextEpisode = null
+        )
+
+        assertTrue(plan is PlayerSessionCoordinator.ContinuationPlan.ShowController)
+    }
 }

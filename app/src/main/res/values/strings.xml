@@ -772,6 +772,7 @@
     <string name="setting_value_xx_large">超大</string>
     <string name="setting_after_play_none">什么都不做</string>
     <string name="setting_after_play_recommend">播推荐视频</string>
+    <string name="setting_after_play_next_episode_then_queue">优先合集再列表</string>
     <string name="setting_after_play_next_in_list">播列表中的下一个</string>
     <string name="setting_after_play_next_in_collection">播放合集中的下一个</string>
     <string name="setting_subtitle_off">关闭字幕</string>

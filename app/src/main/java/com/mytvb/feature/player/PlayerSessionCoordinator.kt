@@ -188,63 +188,85 @@ class PlayerSessionCoordinator {
                 }
             }
             AfterPlayMode.PLAY_QUEUE -> {
-                trimQueueAgainstCurrent(getCurrentVideo())
-                val queuedVideo = pollNextAllowedQueuedVideo()
-                val target = queuedVideo?.toPreloadTarget(PlaybackPreloadTarget.Source.AUTOPLAY_COUNTDOWN)
-                if (queuedVideo != null && target != null) {
-                    ContinuationPlan.PlayIntent(
-                        ContinuationPlaybackIntent(
-                            mode = afterPlayMode,
-                            kind = ContinuationPlaybackIntent.Kind.PLAY_QUEUE,
-                            title = queuedVideo.title,
-                            coverUrl = queuedVideo.coverUrl,
-                            target = target,
-                            video = queuedVideo
-                        )
-                    )
+                val intent = buildPlayQueueIntent(afterPlayMode)
+                if (intent != null) {
+                    ContinuationPlan.PlayIntent(intent)
                 } else {
                     finishPlan()
                 }
             }
             AfterPlayMode.NEXT_EPISODE -> {
                 // 严格按“播放合集中的下一个”执行；没有下一集时不再兜底播队列或推荐。
-                if (hasNextEpisode && nextEpisode != null && isAllowedEpisode(nextEpisode)) {
-                    ContinuationPlan.PlayIntent(
-                        ContinuationPlaybackIntent(
-                            mode = afterPlayMode,
-                            kind = ContinuationPlaybackIntent.Kind.NEXT_EPISODE,
-                            title = nextEpisode.title,
-                            coverUrl = nextEpisode.cover,
-                            target = PlaybackPreloadTarget(
-                                aid = nextEpisode.aid.takeIf { it > 0L },
-                                bvid = nextEpisode.bvid.takeIf { it.isNotBlank() },
-                                cid = nextEpisode.cid,
-                                epId = nextEpisode.epId.takeIf { it > 0L },
-                                seasonId = nextEpisode.seasonId.takeIf { it > 0L },
-                                source = PlaybackPreloadTarget.Source.AUTOPLAY_COUNTDOWN
-                            ),
-                            episodeIndex = selectedEpisodeIndex + 1,
-                            // 连播执行时由宿主登记 currentVideo（合集分集可能跨稿件，
-                            // aid 与上一集不同，缺了会让评论区等仍指向上一个视频）
-                            video = VideoModel(
-                                aid = nextEpisode.aid,
-                                bvid = nextEpisode.bvid,
-                                cid = nextEpisode.cid,
-                                title = nextEpisode.title,
-                                pic = nextEpisode.cover,
-                                duration = nextEpisode.duration,
-                                // 番剧条目可能没有 aid/bvid（老接口只给 ep_id），带上 ep/sid
-                                // 才不会被内容门槛当「无播放身份」过滤掉
-                                epid = nextEpisode.epId,
-                                sid = nextEpisode.seasonId
-                            )
-                        )
-                    )
+                val intent = buildNextEpisodeIntent(afterPlayMode, hasNextEpisode, nextEpisode)
+                if (intent != null) {
+                    ContinuationPlan.PlayIntent(intent)
+                } else {
+                    finishPlan()
+                }
+            }
+            AfterPlayMode.NEXT_EPISODE_THEN_QUEUE -> {
+                // 优先合集中的下一个；没有合集下一集时回退播放列表中的下一个；都没有再结束。
+                val intent = buildNextEpisodeIntent(afterPlayMode, hasNextEpisode, nextEpisode)
+                    ?: buildPlayQueueIntent(afterPlayMode)
+                if (intent != null) {
+                    ContinuationPlan.PlayIntent(intent)
                 } else {
                     finishPlan()
                 }
             }
         }
+    }
+
+    private fun buildNextEpisodeIntent(
+        mode: AfterPlayMode,
+        hasNextEpisode: Boolean,
+        nextEpisode: VideoPlayerViewModel.PlayableEpisode?
+    ): ContinuationPlaybackIntent? {
+        if (!hasNextEpisode || nextEpisode == null || !isAllowedEpisode(nextEpisode)) return null
+        return ContinuationPlaybackIntent(
+            mode = mode,
+            kind = ContinuationPlaybackIntent.Kind.NEXT_EPISODE,
+            title = nextEpisode.title,
+            coverUrl = nextEpisode.cover,
+            target = PlaybackPreloadTarget(
+                aid = nextEpisode.aid.takeIf { it > 0L },
+                bvid = nextEpisode.bvid.takeIf { it.isNotBlank() },
+                cid = nextEpisode.cid,
+                epId = nextEpisode.epId.takeIf { it > 0L },
+                seasonId = nextEpisode.seasonId.takeIf { it > 0L },
+                source = PlaybackPreloadTarget.Source.AUTOPLAY_COUNTDOWN
+            ),
+            episodeIndex = selectedEpisodeIndex + 1,
+            // 连播执行时由宿主登记 currentVideo（合集分集可能跨稿件，
+            // aid 与上一集不同，缺了会让评论区等仍指向上一个视频）
+            video = VideoModel(
+                aid = nextEpisode.aid,
+                bvid = nextEpisode.bvid,
+                cid = nextEpisode.cid,
+                title = nextEpisode.title,
+                pic = nextEpisode.cover,
+                duration = nextEpisode.duration,
+                // 番剧条目可能没有 aid/bvid（老接口只给 ep_id），带上 ep/sid
+                // 才不会被内容门槛当「无播放身份」过滤掉
+                epid = nextEpisode.epId,
+                sid = nextEpisode.seasonId
+            )
+        )
+    }
+
+    private fun buildPlayQueueIntent(mode: AfterPlayMode): ContinuationPlaybackIntent? {
+        trimQueueAgainstCurrent(getCurrentVideo())
+        val queuedVideo = pollNextAllowedQueuedVideo()
+        val target = queuedVideo?.toPreloadTarget(PlaybackPreloadTarget.Source.AUTOPLAY_COUNTDOWN)
+        if (queuedVideo == null || target == null) return null
+        return ContinuationPlaybackIntent(
+            mode = mode,
+            kind = ContinuationPlaybackIntent.Kind.PLAY_QUEUE,
+            title = queuedVideo.title,
+            coverUrl = queuedVideo.coverUrl,
+            target = target,
+            video = queuedVideo
+        )
     }
 
     private fun nextRelatedVideo(): VideoModel? {

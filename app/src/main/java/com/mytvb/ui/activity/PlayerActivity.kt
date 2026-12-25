@@ -2929,7 +2929,7 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         if (!currentPlayer.isPlaying) return
         if (psasLocked || viewModel.isPreviewPlayback) return
         val mode = playerSettings.afterPlayMode
-        if (mode != AfterPlayMode.NEXT_EPISODE && mode != AfterPlayMode.RECOMMEND) return
+        if (mode != AfterPlayMode.NEXT_EPISODE && mode != AfterPlayMode.NEXT_EPISODE_THEN_QUEUE && mode != AfterPlayMode.RECOMMEND) return
         autoNextPrequeueChecked = true
         val plan = sessionCoordinator.buildContinuationPlan(
             afterPlayMode = mode,

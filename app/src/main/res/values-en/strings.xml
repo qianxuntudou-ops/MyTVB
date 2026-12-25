@@ -626,6 +626,7 @@
     <string name="setting_value_xx_large">XXL</string>
     <string name="setting_after_play_none">Do nothing</string>
     <string name="setting_after_play_recommend">Play recommendations</string>
+    <string name="setting_after_play_next_episode_then_queue">Collection first, then list</string>
     <string name="setting_after_play_next_in_list">Play next in list</string>
     <string name="setting_after_play_next_in_collection">Play next in collection</string>
     <string name="setting_subtitle_off">Subtitles off</string>

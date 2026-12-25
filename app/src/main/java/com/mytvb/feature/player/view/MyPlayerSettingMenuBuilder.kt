@@ -465,7 +465,8 @@ internal class MyPlayerSettingMenuBuilder(
         AfterPlayMode.NOTHING to context.getString(R.string.setting_after_play_none),
         AfterPlayMode.RECOMMEND to context.getString(R.string.setting_after_play_recommend),
         AfterPlayMode.PLAY_QUEUE to context.getString(R.string.setting_after_play_next_in_list),
-        AfterPlayMode.NEXT_EPISODE to context.getString(R.string.setting_after_play_next_in_collection)
+        AfterPlayMode.NEXT_EPISODE to context.getString(R.string.setting_after_play_next_in_collection),
+        AfterPlayMode.NEXT_EPISODE_THEN_QUEUE to context.getString(R.string.setting_after_play_next_episode_then_queue)
     )
 
     fun buildAfterPlayMenu(state: PanelState): List<PlayerSettingRow> {

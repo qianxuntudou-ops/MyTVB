@@ -1080,7 +1080,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             // —— 播放·播放行为 ——
             KEY_RESUME_PLAYBACK -> showPlayerChoiceDialog(key, arrayOf("开启", "开启但不提示", "关闭"))
             KEY_SKIP_OFFICIAL_OP_ED -> toggle(key)
-            KEY_AFTER_PLAY -> showPlayerChoiceDialog(key, arrayOf("什么都不做", "播推荐视频", "播列表中的下一个", "播放合集中的下一个"))
+            KEY_AFTER_PLAY -> showPlayerChoiceDialog(key, arrayOf("什么都不做", "播推荐视频", "播列表中的下一个", "播放合集中的下一个", "优先合集再列表"))
             KEY_AUTO_NEXT_REMINDER -> toggle(key)
             KEY_PLAY_FINISH_EXIT_PLAYER -> toggle(key)
             KEY_BACKGROUND_PLAYBACK -> toggle(key)

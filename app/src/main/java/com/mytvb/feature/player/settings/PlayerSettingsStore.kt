@@ -12,7 +12,9 @@ enum class AfterPlayMode {
     NOTHING,
     RECOMMEND,
     PLAY_QUEUE,
-    NEXT_EPISODE
+    NEXT_EPISODE,
+    // 优先合集中的下一个;没有合集下一集时回退播放列表中的下一个。
+    NEXT_EPISODE_THEN_QUEUE
 }
 
 /** 默认字幕三态：关 = 从不自动开；开 = 只要有外挂字幕就自动开；自动 = 仅当视频无内嵌字幕时自动开。 */
@@ -235,6 +237,7 @@ object PlayerSettingsStore {
                 "播推荐视频" -> AfterPlayMode.RECOMMEND
                 "播列表中的下一个" -> AfterPlayMode.PLAY_QUEUE
                 "播放合集中的下一个" -> AfterPlayMode.NEXT_EPISODE
+                "优先合集再列表" -> AfterPlayMode.NEXT_EPISODE_THEN_QUEUE
                 null, "" -> AfterPlayMode.RECOMMEND
                 else -> AfterPlayMode.RECOMMEND
             },
@@ -375,6 +378,7 @@ object PlayerSettingsStore {
             AfterPlayMode.RECOMMEND -> "播推荐视频"
             AfterPlayMode.PLAY_QUEUE -> "播列表中的下一个"
             AfterPlayMode.NEXT_EPISODE -> "播放合集中的下一个"
+            AfterPlayMode.NEXT_EPISODE_THEN_QUEUE -> "优先合集再列表"
         }
     }
 
