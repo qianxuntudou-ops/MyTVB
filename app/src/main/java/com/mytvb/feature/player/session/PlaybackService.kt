@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
@@ -51,7 +52,18 @@ open class PlaybackService : MediaSessionService() {
             // 用 startService（非 startForegroundService）启动，没有 5 秒 startForeground 契约，
             // 拿不到 session 时直接退出是安全的；mediaPlayback 类型在无 active session 时
             // startForeground 本身就会失败，硬起反而会崩。
+            // #211：但本服务经 exported intent-filter 暴露给系统（MediaSessionService），
+            // 车机/系统媒体按键会用 startForegroundService 外部拉起，进程刚重建时拿不到
+            // session 也会走进这条分支——此时 5 秒契约已生效，必须先 post 一条最小通知
+            // 再立即移除收尾，否则系统以 RemoteServiceException 杀进程。
+            // Android 14+ 理论上有 mediaPlayback 类型校验（无 active session 拒 startForeground），
+            // 但实测 MuMu Android 15 并未拒、契约直接履行成功；若个别 ROM 拒绝，
+            // runCatching 兜住记日志，契约无法履行属残余风险。
             AppLog.w(TAG, "no session, stop self")
+            runCatching {
+                startForeground(notificationId, buildForegroundContractNotification())
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            }.onFailure { AppLog.w(TAG, "fgs contract startForeground failed", it) }
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -102,6 +114,16 @@ open class PlaybackService : MediaSessionService() {
             ).apply { setShowBadge(false) }
         )
     }
+
+    /** 无 session 时的最小前台契约通知（#211）：仅用于履行 startForegroundService 的 5 秒契约，post 后立即移除。 */
+    private fun buildForegroundContractNotification(): Notification =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle(getString(R.string.background_playback))
+            .setOngoing(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+            .build()
 
     companion object {
         private const val TAG = "PlaybackService"
