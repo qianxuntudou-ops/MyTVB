@@ -252,7 +252,11 @@ class RecyclerViewFocusOperator(
             AppLog.w(TAG, "requestFocus: pos=$position not partiallyVisible left=${itemView.left} right=${itemView.right} top=${itemView.top} bottom=${itemView.bottom} rvW=${recyclerView.width} rvH=${recyclerView.height}")
             return false
         }
-        if (itemView.isFocused || itemView.hasFocus()) {
+        // 持焦即报成功的前提是它自己可聚焦:异常残留态下 not focusable 却仍持焦的 view
+        // (如刷新抑制未复位、被 scrap 复用换位的 holder)不得短路——否则 fallback 会把
+        // 「成功」落在一个不可聚焦的 view 上,方向键再走本函数时被下方 !isFocusable 早退
+        // 拒绝,焦点弹回原位死循环。正常态持焦卡片必然 isFocusable=true,行为不变。
+        if (itemView.isFocusable && (itemView.isFocused || itemView.hasFocus())) {
             onFocused?.invoke(position)
             return true
         }

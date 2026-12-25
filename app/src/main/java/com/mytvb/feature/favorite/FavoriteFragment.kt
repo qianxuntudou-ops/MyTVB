@@ -216,7 +216,17 @@ class FavoriteFragment : BaseFragment<FragmentFavoriteBinding>(), MeTabPage {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 mainNavigationViewModel.events.collectLatest { event ->
-                    if (isHidden || !isVisible) {
+                    // 前台守卫升级（同 MeListFragment）：本页挂 ViewPager2 内时离屏页
+                    // isHidden=false 且 isVisible=true，旧检查拦不住屏外 MENU 刷新，
+                    // 空态/错误视图的 requestFocus 会把前台焦点抢走。isResumed 才是
+                    // 真前台信号（离屏页 maxLifecycle=STARTED），isShown 沿父链判真可见。
+                    if (!isResumed || view?.isShown != true) {
+                        if (event is MainNavigationViewModel.Event.MenuPressed) {
+                            AppLog.d(
+                                "MeDebug",
+                                "[favorite] menu refresh dropped: not foreground isResumed=$isResumed shown=${view?.isShown}"
+                            )
+                        }
                         return@collectLatest
                     }
                     if (event is MainNavigationViewModel.Event.MenuPressed && !isLoadingFolders) {

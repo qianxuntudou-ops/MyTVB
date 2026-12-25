@@ -1377,12 +1377,23 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         }
         if (event?.action == android.view.KeyEvent.ACTION_DOWN && keyCode == android.view.KeyEvent.KEYCODE_MENU) {
             val focused = currentFocus
-            if (focused != null && isInsideRecyclerView(focused)) {
+            val inRecyclerView = focused != null && isInsideRecyclerView(focused)
+            // 焦点停在二级 tab 栏时菜单键同样触发刷新（对齐 blbl：MENU 即刷新键，
+            // 重选 tab 后焦点在 tab 上，不能因此丢刷新入口）
+            val inTabLayout = focused != null && isInsideTabLayout(focused)
+            // 焦点逃进侧边栏图标（TabBarView 内的 AppCompatImageView）时上述条件全不
+            // 满足，MENU 会被静默吞掉（偶发“按菜单键无反应”的实测场景）。侧边栏各
+            // View 均不消费 MENU，这里同样转发 MenuPressed，行为=刷新当前 tab 列表。
+            val inTabBar = focused != null && isInsideTabBar(focused)
+            val dispatched = inRecyclerView || inTabLayout || inTabBar
+            if (dispatched) {
                 mainNavigationViewModel.dispatch(MainNavigationViewModel.Event.MenuPressed)
-            } else if (focused != null && isInsideTabLayout(focused)) {
-                // 焦点停在二级 tab 栏时菜单键同样触发刷新（对齐 blbl：MENU 即刷新键，
-                // 重选 tab 后焦点在 tab 上，不能因此丢刷新入口）
-                mainNavigationViewModel.dispatch(MainNavigationViewModel.Event.MenuPressed)
+            }
+            // MENU 是低频按键：无论是否转发都打一条焦点快照，下次偶发无反应时
+            // 可直接从日志区分拦截点（无焦点 / 焦点在其他 View 上）
+            AppLog.d("FocusTrace") {
+                "menu key: focus=${describeFocusedView(focused)} " +
+                    "inRv=$inRecyclerView inTabLayout=$inTabLayout inTabBar=$inTabBar dispatched=$dispatched"
             }
         }
         return super.onKeyDown(keyCode, event)
@@ -1404,6 +1415,21 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
             current = current.parent as? View
         }
         return false
+    }
+
+    /**
+     * MENU 键诊断用焦点描述：类名 + id 资源名；无焦点时返回 null，
+     * id 无效（NO_ID / 动态 id）时回落到十六进制，保证日志永不抛异常。
+     */
+    private fun describeFocusedView(view: View?): String {
+        if (view == null) return "null"
+        val idName = if (view.id != View.NO_ID) {
+            runCatching { resources.getResourceEntryName(view.id) }.getOrNull()
+                ?: "0x${Integer.toHexString(view.id)}"
+        } else {
+            "no-id"
+        }
+        return "${view.javaClass.simpleName}#$idName"
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

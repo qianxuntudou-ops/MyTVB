@@ -9,6 +9,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.util.UnstableApi
+import com.google.android.material.tabs.TabLayout
 import com.mytvb.R
 import com.mytvb.core.common.ext.toast
 import com.mytvb.core.common.log.AppLog
@@ -18,6 +19,7 @@ import com.mytvb.core.ui.base.BaseListFragment
 import com.mytvb.core.ui.base.RecyclerViewPoolPrewarmer
 import com.mytvb.core.ui.base.adaptiveSpanCount
 import com.mytvb.core.ui.focus.tv.TvDataChangeReason
+import com.mytvb.core.ui.navigation.TabBarView
 import com.mytvb.core.ui.render.FirstScreenRenderer
 import com.mytvb.core.ui.tab.HomeTabPage
 import com.mytvb.event.AppEventHub
@@ -210,11 +212,25 @@ abstract class VideoFeedFragment : BaseListFragment<VideoModel>(), HomeTabPage, 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 mainNavigationViewModel.events.collectLatest { event ->
+                    // MENU 是低频按键：入口处打一条接收日志（含状态快照），配合下方
+                    // 两处拦截日志，可从 logcat 直接定位“按菜单键无反应”卡在哪一环
+                    if (event is MainNavigationViewModel.Event.MenuPressed) {
+                        AppLog.d(
+                            "VideoFeed",
+                            "MenuPressed received: isResumed=$isResumed shown=${view?.isShown} isLoading=$isLoading"
+                        )
+                    }
                     // isResumed 拦不住宿主 HomeFragment 被 hide 的场景：ViewPager2 内
                     // 当前二级页恒 RESUMED，宿主 hide 不改子页生命周期，用户在动态等
                     // 其他 tab 按菜单键时后台首页会跟着刷新。view.isShown 沿父链判定
                     // 真正可见，宿主 INVISIBLE / 离屏页 view 移除都会返回 false。
                     if (!isResumed || view?.isShown != true) {
+                        if (event is MainNavigationViewModel.Event.MenuPressed) {
+                            AppLog.d(
+                                "VideoFeed",
+                                "menu refresh dropped: isResumed=$isResumed shown=${view?.isShown}"
+                            )
+                        }
                         return@collectLatest
                     }
                     when (event) {
@@ -236,6 +252,9 @@ abstract class VideoFeedFragment : BaseListFragment<VideoModel>(), HomeTabPage, 
                         MainNavigationViewModel.Event.MenuPressed -> {
                             if (!isLoading) {
                                 refresh()
+                            } else {
+                                // 正在加载时静默丢弃会让“按菜单键无反应”无从排查，补一条原因日志
+                                AppLog.d("VideoFeed", "menu refresh dropped: isLoading=true")
                             }
                         }
 
@@ -394,6 +413,23 @@ abstract class VideoFeedFragment : BaseListFragment<VideoModel>(), HomeTabPage, 
                                 return true
                             }
                         })
+                    } else if (rv != null && (focused == null || !isInsideSidebarOrTabs(focused))) {
+                        // 防线：刷新前焦点已掉出列表（MENU 刷新广播被屏外页接收时，
+                        // 空态/错误视图的 requestFocus 会把焦点抢走；上面的恢复链仅
+                        // 覆盖「焦点仍在列表内」分支，焦点在列表外时整条不进，刷新
+                        // 落地后没人拉回，方向键全部失效）。焦点落在侧边栏 TabBarView
+                        // 或 TabLayout 上是用户有意停留，不拉回；其余情况（null 焦点/
+                        // 无关 view，如屏外页空态 tv_empty）延一帧送回列表顶，post
+                        // 避开当前 layout 过程。
+                        AppLog.d(
+                            "VideoFeed",
+                            "refresh landed, focus outside list (${describeFocusView(focused)}) -> refocus item 0"
+                        )
+                        rv.post {
+                            if (isAdded && view != null) {
+                                tvFocusController?.requestRefreshFocus(0)
+                            }
+                        }
                     }
                 }
             }
@@ -492,6 +528,32 @@ abstract class VideoFeedFragment : BaseListFragment<VideoModel>(), HomeTabPage, 
             onLogged = onLogged
         )
         latestOpenStartMs = 0L
+    }
+
+    /**
+     * 焦点是否落在侧边栏（TabBarView）或 TabLayout 内：这些是用户有意停留的入口区，
+     * 刷新落地后不抢焦点。判定写法同 MainActivity.isInsideTabBar/isInsideTabLayout
+     * （私有 helper，此处在 fragment 内写等价沿祖先链实现）。
+     */
+    private fun isInsideSidebarOrTabs(view: View): Boolean {
+        var current: View? = view
+        while (current != null) {
+            if (current is TabBarView || current is TabLayout) return true
+            current = current.parent as? View
+        }
+        return false
+    }
+
+    /** 诊断用焦点描述（同 MainActivity.describeFocusedView）：类名 + id 资源名，无 id 回落十六进制，永不抛异常。 */
+    private fun describeFocusView(view: View?): String {
+        if (view == null) return "null"
+        val idName = if (view.id != View.NO_ID) {
+            runCatching { resources.getResourceEntryName(view.id) }.getOrNull()
+                ?: "0x${Integer.toHexString(view.id)}"
+        } else {
+            "no-id"
+        }
+        return "${view.javaClass.simpleName}#$idName"
     }
 
     private fun focusTopTab(): Boolean {

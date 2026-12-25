@@ -8,6 +8,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.ui.focus.isDescendantOf
+import java.util.WeakHashMap
 
 class TvListFocusController(
     private val recyclerView: RecyclerView,
@@ -44,6 +45,15 @@ class TvListFocusController(
     private var pendingMoveSinceUptimeMs = 0L
     private var refreshFocusTarget: Int? = null
     private var userNavigationToken = 0
+
+    // 刷新抑制账本:suppressOtherFocus 置 isFocusable=false 的 itemView 记在此(弱引用 key,
+    // 不钉住 View/Activity)。刷新落地帧 DiffUtil dispatch + scrollToPosition(0) 触发的 layout
+    // 会把 child scrap 后重附/复用换位,该路径不触发 onViewRecycled(复位补丁只堵 recycle
+    // 回池路径),被抑制的 holder 可能带着 isFocusable=false 坐上新位置;restoreAllFocus 按
+    // 「执行时刻 childCount 快照」复位捞不到它们,方向键移过去即被判 not focusable 拒焦。
+    // 账本保证无论 holder 被复用换位到哪,restoreAllFocus(获焦/按键/超时三条解除路径共用)
+    // 都能把它复位。
+    private val suppressedFocusableViews = WeakHashMap<View, Boolean>()
 
     // restoreFocusAfterReturn 轮询单飞行标志：同一 controller 同时只允许一轮恢复轮询。
     private var returnFocusPollingActive = false
@@ -747,11 +757,19 @@ class TvListFocusController(
     }
 
     private fun suppressOtherFocus(targetPosition: Int) {
+        // 新一轮抑制先清旧账再记新账,防止多轮刷新叠加残留。
+        suppressedFocusableViews.clear()
         for (i in 0 until recyclerView.childCount) {
             val child = recyclerView.getChildAt(i)
             val pos = recyclerView.getChildAdapterPosition(child)
             if (pos != RecyclerView.NO_POSITION && pos != targetPosition) {
-                child.isFocusable = false
+                // 只记「确实被本次置 false」的 view(原本就 not focusable 的置 false 是
+                // no-op,不记账):账本恢复走无条件置 true,这样才不会把本来不可聚焦的
+                // view(如 header)误启用。
+                if (child.isFocusable) {
+                    child.isFocusable = false
+                    suppressedFocusableViews[child] = true
+                }
             }
         }
     }
@@ -763,6 +781,27 @@ class TvListFocusController(
             if (pos != RecyclerView.NO_POSITION && adapter.isFocusablePosition(pos)) {
                 child.isFocusable = true
             }
+        }
+        restoreSuppressedLedger()
+    }
+
+    /**
+     * 账本兜底:上面按「执行时刻 childCount 快照」遍历,捞不到已被 scrap 复用换位、
+     * 暂时 detach 的被抑制 holder。账本里的 view 无条件置回可聚焦(不管它现在
+     * attach 在哪、坐的是哪个 pos),WeakHashMap 迭代器会自动跳过已被 GC 的 key。
+     */
+    private fun restoreSuppressedLedger() {
+        if (suppressedFocusableViews.isEmpty()) return
+        var restored = 0
+        for (view in suppressedFocusableViews.keys) {
+            if (!view.isFocusable) {
+                view.isFocusable = true
+                restored++
+            }
+        }
+        suppressedFocusableViews.clear()
+        if (restored > 0) {
+            logD { "restoreAllFocus: ledger restored=$restored" }
         }
     }
 

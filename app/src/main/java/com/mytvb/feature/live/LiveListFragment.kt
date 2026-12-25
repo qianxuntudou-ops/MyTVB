@@ -220,11 +220,21 @@ class LiveListFragment : BaseFragment<FragmentLiveListBinding>(), LiveTabPage {
     override fun initObserver() {
         // issue#159：本页是 openInHostContainer 的 push 页，不在 LiveFragment 的
         // ViewPager 转发范围内，自行订阅 MENU 键=刷新+回顶（对齐 tab 内页面语义）。
-        // 守卫对齐「我的」列表页：isHidden/isVisible 双查，防 push 后台页被误刷。
+        // 守卫对齐「我的」列表页：isResumed+isShown 前台守卫，防屏外/push 后台页被误刷。
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 mainNavigationViewModel.events.collectLatest { event ->
-                    if (isHidden || !isVisible) {
+                    // 前台守卫升级（同 MeListFragment）：isHidden/isVisible 对 ViewPager
+                    // 屏外页恒放行（view 存在且 VISIBLE），屏外收到 MENU 仍 reload，
+                    // 空态/错误视图的 requestFocus 会把前台焦点抢走。isResumed 才是
+                    // 真前台信号（离屏页 maxLifecycle=STARTED），isShown 沿父链判真可见。
+                    if (!isResumed || view?.isShown != true) {
+                        if (event is MainNavigationViewModel.Event.MenuPressed) {
+                            AppLog.d(
+                                "LiveList",
+                                "menu refresh dropped: not foreground isResumed=$isResumed shown=${view?.isShown}"
+                            )
+                        }
                         return@collectLatest
                     }
                     if (event is MainNavigationViewModel.Event.MenuPressed && !latestLoading) {

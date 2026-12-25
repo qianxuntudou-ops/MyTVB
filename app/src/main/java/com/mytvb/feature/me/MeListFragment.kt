@@ -421,7 +421,19 @@ class MeListFragment : BaseFragment<FragmentMeTabListBinding>(), MeTabPage, com.
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 mainNavigationViewModel.events.collectLatest { event ->
-                    if (isHidden || !isVisible) {
+                    // 前台守卫：本页挂在 ViewPager2（retainAllPages=true），离屏页
+                    // isHidden=false 且 isVisible=true（view 存在且 VISIBLE，仅坐标
+                    // 离屏），旧检查拦不住——MuMu 实测未登录时屏外 Me 页收 MENU 仍
+                    // refresh，showState 把焦点抢到 tv_empty，前台列表刷新后失焦。
+                    // 离屏页被 FragmentStateAdapter enforce maxLifecycle=STARTED，
+                    // isResumed 才是真前台信号；isShown 沿父链判真可见（同首页）。
+                    if (!isResumed || view?.isShown != true) {
+                        if (event is MainNavigationViewModel.Event.MenuPressed) {
+                            AppLog.d(
+                                "MeList",
+                                "menu refresh dropped: not foreground isResumed=$isResumed shown=${view?.isShown}"
+                            )
+                        }
                         return@collectLatest
                     }
                     if (event is MainNavigationViewModel.Event.MenuPressed && !viewModel.loading.value) {
