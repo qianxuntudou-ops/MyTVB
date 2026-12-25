@@ -291,7 +291,12 @@ internal class DanmakuPlaybackController(
                         aid = aid
                     )?.let { bytes ->
                         danmakuViewSource = "network"
-                        runCatching { DmProtoParser.parseView(bytes) }
+                        runCatching {
+                            DmProtoParser.parseView(bytes) { detail ->
+                                // 单个子消息解析失败只丢弃该子消息，元数据的其余字段照常生效。
+                                AppLog.w("DanmakuMeta", "danmaku view field dropped: cid=$cid $detail")
+                            }
+                        }
                             .onFailure { error ->
                                 // 拿到了字节却解析不出 view：此前完全无日志，无法与「请求失败」区分。
                                 // 附响应体前 64 字节的可打印预览，用于辨认风控 JSON 等非 proto 内容。
@@ -503,7 +508,13 @@ internal class DanmakuPlaybackController(
         danmakuViewPreloadJob = scope.launch(ioDispatcher) {
             if (!context.isActiveVideoLoad(loadGeneration)) return@launch
             val view = playInfoGateway.requestDanmakuViewBytes(cid = cid, aid = aid)
-                ?.let { runCatching { DmProtoParser.parseView(it) }.getOrNull() }
+                ?.let { bytes ->
+                    runCatching {
+                        DmProtoParser.parseView(bytes) { detail ->
+                            AppLog.w("DanmakuMeta", "danmaku view field dropped (preload): cid=$cid $detail")
+                        }
+                    }.getOrNull()
+                }
             if (view != null && context.isActiveVideoLoad(loadGeneration)) {
                 preloadedDanmakuViewCid = cid
                 preloadedDanmakuView = view
@@ -727,6 +738,7 @@ internal class DanmakuPlaybackController(
     ): SpecialDanmakuPayload? = withContext(ioDispatcher) {
         val regularItems = mutableListOf<DmModel>()
         var anySegmentBytesLoaded = false
+        var segmentScanFailed = false
         segmentIndices.forEach { segmentIndex ->
             val bytes = playInfoGateway.requestDanmakuSegmentBytes(
                 cid = cid,
@@ -744,6 +756,7 @@ internal class DanmakuPlaybackController(
                 message = "cid=$cid segment=$segmentIndex bytes=${bytes.size} range=${MediaFormatUtils.formatDanmakuRange(rangeStartMs, rangeEndMs)}"
             )
             val regularStartIndex = regularItems.size
+            var droppedCount = 0
             val scanResult = runCatching {
                 DmProtoParser.forEachSegmentElemWithMetaInProgressRange(bytes, parseStartMs, parseEndMs) { elem ->
                     // mode==7(代码弹幕)/mode==9(脚本弹幕)为特殊弹幕，TV 端不支持，直接丢弃。
@@ -772,7 +785,20 @@ internal class DanmakuPlaybackController(
                         animation = elem.animation
                     )
                 }
-            }.getOrNull() ?: return@forEach
+            }.getOrNull()
+            if (scanResult == null) {
+                // 扫描中途失败说明这份数据本身不可信（如被截断）：按请求失败处理，交给上层重试，
+                // 不能当作「该段没有弹幕」落账——落账后该段到退出重进前都不会再加载。
+                segmentScanFailed = true
+                PlaybackStartupTrace.log(
+                    traceId = context.startupTraceId,
+                    startElapsedMs = context.startupTraceStartElapsedMs,
+                    step = "danmaku_segment_parse_failed",
+                    message = "cid=$cid segment=$segmentIndex bytes=${bytes.size} range=${MediaFormatUtils.formatDanmakuRange(rangeStartMs, rangeEndMs)}"
+                )
+                return@forEach
+            }
+            droppedCount = scanResult.droppedCount
             val meta = scanResult.meta
             val aiFlagsById = meta.aiFlag.dmFlags.associate { it.dmid to it.flag }
             val colorfulSrcByType = meta.colorfulSrc
@@ -797,11 +823,11 @@ internal class DanmakuPlaybackController(
                 traceId = context.startupTraceId,
                 startElapsedMs = context.startupTraceStartElapsedMs,
                 step = "danmaku_segment_parsed",
-                message = "cid=$cid segment=$segmentIndex elems=${scanResult.elemCount} regular=${regularItems.size - regularStartIndex}"
+                message = "cid=$cid segment=$segmentIndex elems=${scanResult.elemCount} regular=${regularItems.size - regularStartIndex} dropped=$droppedCount"
             )
         }
-        if (!anySegmentBytesLoaded) {
-            // 全部段请求失败：返回 null 区别于「请求成功但空 proto」的真空段。
+        if (!anySegmentBytesLoaded || segmentScanFailed) {
+            // 全部段请求失败，或某段扫描中途失败：返回 null 区别于「请求成功但空 proto」的真空段。
             null
         } else {
             SpecialDanmakuPayload(

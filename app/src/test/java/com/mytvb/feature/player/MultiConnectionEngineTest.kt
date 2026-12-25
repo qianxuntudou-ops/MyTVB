@@ -475,7 +475,7 @@ class MultiConnectionEngineTest {
         serverA.concurrencyObserver = observer
         serverB.concurrencyObserver = observer
         // 模拟播放器视频流 + 音频流并存：两个引擎 concurrency=8，共享 8 许可的进程级配额
-        val budget = Semaphore(8, true)
+        val budget = MeteredBudget(8)
         val engineA = newEngine(connectionBudget = budget)
         val engineB = newEngine(connectionBudget = budget)
         engineA.open(listOf(serverA.url), 0, MultiConnectionPlanner.UNKNOWN_LENGTH)
@@ -502,8 +502,13 @@ class MultiConnectionEngineTest {
             serverA.maxConcurrentObserved >= 2,
         )
         assertTrue(
-            "两服务端合计峰值并发应 ≤ 8（配额许可数），实际 ${observer.maxObserved}",
-            observer.maxObserved <= 8,
+            "引擎侧同时在途连接应 ≤ 8（配额许可数），实际 ${budget.maxInFlight}",
+            budget.maxInFlight <= 8
+        )
+        assertTrue(
+            "服务端合计峰值应 ≤ 引擎侧峰值+1（允许 release 归还与服务端 handler 退场之间的滞后），实际 " +
+                "${observer.maxObserved} vs ${budget.maxInFlight}",
+            observer.maxObserved <= budget.maxInFlight + 1
         )
     }
 
@@ -1023,6 +1028,31 @@ private class SharedConcurrencyObserver {
 
     val maxObserved: Int
         get() = synchronized(maxLock) { maxConcurrent }
+}
+
+/**
+ * 引擎侧配额计量：与许可同生命周期记账（acquire 之后 +1、release 之前 -1）。
+ * 服务端侧的并发计数靠 handler 线程在写完响应后的 finally 里递减，与客户端「读完即 release」
+ * 之间没有同步点：服务端 handler 若在被抢占的间隙里晚一步退场，另一引擎的新连接已被接受，
+ * 服务端合计计数会瞬时多出 1，拿它做硬断言会偶发失败。
+ */
+private class MeteredBudget(permits: Int) : Semaphore(permits, true) {
+    private val inFlight = AtomicInteger(0)
+
+    @Volatile
+    var maxInFlight: Int = 0
+        private set
+
+    override fun acquire() {
+        super.acquire()
+        val current = inFlight.incrementAndGet()
+        if (current > maxInFlight) maxInFlight = current
+    }
+
+    override fun release() {
+        inFlight.decrementAndGet()
+        super.release()
+    }
 }
 
 /**

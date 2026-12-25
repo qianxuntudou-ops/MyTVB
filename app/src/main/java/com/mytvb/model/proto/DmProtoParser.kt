@@ -12,7 +12,9 @@ object DmProtoParser {
 
     data class SegmentElemScanResult(
         val meta: SegmentMeta,
-        val elemCount: Int
+        val elemCount: Int,
+        /** 解析失败被丢弃的条目数(不在解析范围内的条目不计)。 */
+        val droppedCount: Int = 0
     )
 
     fun parseSegment(bytes: ByteArray): DmSegMobileReplyProto {
@@ -26,10 +28,16 @@ object DmProtoParser {
                 0 -> break
                 else -> {
                     when (tag ushr 3) {
-                        1 -> elems += parseElem(input.readByteArray())
-                        2 -> state = input.readInt32()
-                        3 -> aiFlag = parseAiFlag(input.readByteArray())
-                        5 -> colorfulSrc += parseColorful(input.readByteArray())
+                        1 -> input.readLengthDelimited(tag) {
+                            parseOrDiscard(1, null) { parseElem(it) }?.let { elems += it }
+                        }
+                        2 -> input.readTypedField(tag, 0) { state = input.readInt32() }
+                        3 -> input.readLengthDelimited(tag) {
+                            parseOrDiscard(3, null) { parseAiFlag(it) }?.let { aiFlag = it }
+                        }
+                        5 -> input.readLengthDelimited(tag) {
+                            parseOrDiscard(5, null) { parseColorful(it) }?.let { colorfulSrc += it }
+                        }
                         else -> input.skipField(tag)
                     }
                 }
@@ -68,63 +76,15 @@ object DmProtoParser {
         )
     }
 
-    fun forEachSegmentElem(bytes: ByteArray, onElem: (DanmakuElemProto) -> Unit): Int {
-        val input = CodedInputStream.newInstance(bytes)
-        var count = 0
-        while (!input.isAtEnd) {
-            when (val tag = input.readTag()) {
-                0 -> break
-                else -> {
-                    when (tag ushr 3) {
-                        1 -> {
-                            onElem(parseElem(input.readRawVarint32(), input))
-                            count++
-                        }
-                        else -> input.skipField(tag)
-                    }
-                }
-            }
-        }
-        return count
-    }
+    fun forEachSegmentElem(bytes: ByteArray, onElem: (DanmakuElemProto) -> Unit): Int =
+        forEachSegmentElemWithMetaInProgressRange(bytes, null, null, onElem).elemCount
 
     fun forEachSegmentElemInProgressRange(
         bytes: ByteArray,
         startMs: Long?,
         endMs: Long?,
         onElem: (DanmakuElemProto) -> Unit
-    ): Int {
-        if (startMs == null && endMs == null) {
-            return forEachSegmentElem(bytes, onElem)
-        }
-        val input = CodedInputStream.newInstance(bytes)
-        var count = 0
-        while (!input.isAtEnd) {
-            when (val tag = input.readTag()) {
-                0 -> break
-                else -> {
-                    when (tag ushr 3) {
-                        1 -> {
-                            val length = input.readRawVarint32()
-                            val offset = input.totalBytesRead
-                            val oldLimit = input.pushLimit(length)
-                            val progress = parseElemProgress(input)
-                            skipRemainingMessageBytes(input, offset, length)
-                            input.popLimit(oldLimit)
-                            if ((startMs == null || progress >= startMs) &&
-                                (endMs == null || progress < endMs)
-                            ) {
-                                onElem(parseElem(bytes, offset, length))
-                            }
-                            count++
-                        }
-                        else -> input.skipField(tag)
-                    }
-                }
-            }
-        }
-        return count
-    }
+    ): Int = forEachSegmentElemWithMetaInProgressRange(bytes, startMs, endMs, onElem).elemCount
 
     fun forEachSegmentElemWithMetaInProgressRange(
         bytes: ByteArray,
@@ -134,6 +94,7 @@ object DmProtoParser {
     ): SegmentElemScanResult {
         val input = CodedInputStream.newInstance(bytes)
         var count = 0
+        var dropped = 0
         var state = 0
         var aiFlag = DanmakuAIFlagProto()
         val colorfulSrc = mutableListOf<DmColorfulProto>()
@@ -143,26 +104,49 @@ object DmProtoParser {
                 else -> {
                     when (tag ushr 3) {
                         1 -> {
+                            val length = input.readRawVarint32()
+                            val offset = input.totalBytesRead
                             if (startMs == null && endMs == null) {
-                                onElem(parseElem(input.readRawVarint32(), input))
+                                // 单条解析失败只丢这一条;length 本身越界属于数据截断,
+                                // 由 skipRawBytes 抛出让上层按失败处理,不能当作「没有弹幕」。
+                                val elem = try {
+                                    parseElem(length, input)
+                                } catch (e: Exception) {
+                                    skipRemainingMessageBytes(input, offset, length)
+                                    dropped++
+                                    null
+                                }
+                                elem?.let(onElem)
                             } else {
-                                val length = input.readRawVarint32()
-                                val offset = input.totalBytesRead
                                 val oldLimit = input.pushLimit(length)
-                                val progress = parseElemProgress(input)
+                                val progress = try {
+                                    parseElemProgress(input)
+                                } catch (e: Exception) {
+                                    -1
+                                }
                                 skipRemainingMessageBytes(input, offset, length)
                                 input.popLimit(oldLimit)
                                 if ((startMs == null || progress >= startMs) &&
                                     (endMs == null || progress < endMs)
                                 ) {
-                                    onElem(parseElem(bytes, offset, length))
+                                    val elem = try {
+                                        parseElem(bytes, offset, length)
+                                    } catch (e: Exception) {
+                                        dropped++
+                                        null
+                                    }
+                                    elem?.let(onElem)
                                 }
                             }
                             count++
                         }
-                        2 -> state = input.readInt32()
-                        3 -> aiFlag = parseAiFlag(input.readByteArray())
-                        5 -> colorfulSrc += parseColorful(input.readByteArray())
+                        2 -> input.readTypedField(tag, 0) { state = input.readInt32() }
+                        3 -> input.readLengthDelimited(tag) {
+                            parseOrDiscard(3, null) { parseAiFlag(it) }?.let { aiFlag = it }
+                        }
+                        5 -> input.readLengthDelimited(tag) {
+                            parseOrDiscard(5, null) { parseColorful(it) }?.let { colorfulSrc += it }
+                        }
                         else -> input.skipField(tag)
                     }
                 }
@@ -174,11 +158,12 @@ object DmProtoParser {
                 aiFlag = aiFlag,
                 colorfulSrc = colorfulSrc
             ),
-            elemCount = count
+            elemCount = count,
+            droppedCount = dropped
         )
     }
 
-    fun parseView(bytes: ByteArray): DmWebViewReplyProto {
+    fun parseView(bytes: ByteArray, onError: ((String) -> Unit)? = null): DmWebViewReplyProto {
         val input = CodedInputStream.newInstance(bytes)
         var segmentDurationMs = 0
         var totalSegments = 0
@@ -195,25 +180,37 @@ object DmProtoParser {
                 0 -> break
                 else -> {
                     when (tag ushr 3) {
-                        4 -> {
-                            val dmSge = parseDmSge(input.readByteArray())
-                            segmentDurationMs = dmSge.first
-                            totalSegments = dmSge.second
+                        4 -> input.readLengthDelimited(tag) {
+                            parseOrDiscard(4, onError) { parseDmSge(it) }?.let { dmSge ->
+                                segmentDurationMs = dmSge.first
+                                totalSegments = dmSge.second
+                            }
                         }
-                        5 -> smartFilterConfig = parseDanmakuFlagConfig(input.readByteArray())
-                        6 -> specialDanmakuUrls += input.readString()
-                        9 -> commandDms += parseCommandDm(input.readByteArray())
-                        10 -> {
-                            val parsed = parseDanmuWebPlayerConfig(input.readByteArray())
-                            playerConfig = parsed
-                            smartFilterConfig = smartFilterConfig.copy(
-                                playerLevel = parsed.aiLevel,
-                                playerEnabled = parsed.aiSwitch
-                            )
+                        5 -> input.readLengthDelimited(tag) {
+                            parseOrDiscard(5, onError) { parseDanmakuFlagConfig(it) }?.let {
+                                smartFilterConfig = it
+                            }
                         }
-                        11 -> reportFilters += input.readString()
-                        8 -> totalCount = input.readInt64()
-                        19 -> restrictPeriods += parseDmRestrictPeriod(input.readByteArray())
+                        6 -> input.readLengthDelimited(tag) { specialDanmakuUrls += it.decodeLenient() }
+                        8 -> input.readTypedField(tag, 0) { totalCount = input.readInt64() }
+                        9 -> input.readLengthDelimited(tag) {
+                            parseOrDiscard(9, onError) { parseCommandDm(it) }?.let { commandDms += it }
+                        }
+                        10 -> input.readLengthDelimited(tag) {
+                            parseOrDiscard(10, onError) { parseDanmuWebPlayerConfig(it) }?.let { parsed ->
+                                playerConfig = parsed
+                                smartFilterConfig = smartFilterConfig.copy(
+                                    playerLevel = parsed.aiLevel,
+                                    playerEnabled = parsed.aiSwitch
+                                )
+                            }
+                        }
+                        11 -> input.readLengthDelimited(tag) { reportFilters += it.decodeLenient() }
+                        19 -> input.readLengthDelimited(tag) {
+                            parseOrDiscard(19, onError) { parseDmRestrictPeriod(it) }?.let {
+                                restrictPeriods += it
+                            }
+                        }
                         else -> input.skipField(tag)
                     }
                 }
@@ -243,9 +240,9 @@ object DmProtoParser {
                 0 -> break
                 else -> {
                     when (tag ushr 3) {
-                        1 -> cloudLevel = input.readInt32()
-                        2 -> cloudText = input.readString()
-                        3 -> cloudSwitch = input.readInt32()
+                        1 -> input.readTypedField(tag, 0) { cloudLevel = input.readInt32() }
+                        2 -> input.readLengthDelimited(tag) { cloudText = it.decodeLenient() }
+                        3 -> input.readTypedField(tag, 0) { cloudSwitch = input.readInt32() }
                         else -> input.skipField(tag)
                     }
                 }
@@ -285,26 +282,26 @@ object DmProtoParser {
                 0 -> break
                 else -> {
                     when (tag ushr 3) {
-                        1 -> dmSwitch = input.readBool()
-                        2 -> aiSwitch = input.readBool()
-                        3 -> aiLevel = input.readInt32()
-                        4 -> typeTop = input.readBool()
-                        5 -> typeScroll = input.readBool()
-                        6 -> typeBottom = input.readBool()
-                        7 -> typeColor = input.readBool()
-                        8 -> typeSpecial = input.readBool()
-                        9 -> preventShade = input.readBool()
-                        10 -> dmask = input.readBool()
-                        11 -> opacity = input.readFloat()
-                        13 -> speedPlus = input.readFloat()
-                        14 -> fontSize = input.readFloat()
-                        17 -> fontFamily = input.readString()
-                        18 -> bold = input.readBool()
-                        19 -> fontBorder = input.readInt32()
-                        21 -> seniorModeSwitch = input.readBool()
-                        24 -> typeTopBottom = input.readBool()
-                        25 -> dmArea = input.readInt32()
-                        26 -> dmDensity = input.readInt32()
+                        1 -> input.readTypedField(tag, 0) { dmSwitch = input.readBool() }
+                        2 -> input.readTypedField(tag, 0) { aiSwitch = input.readBool() }
+                        3 -> input.readTypedField(tag, 0) { aiLevel = input.readInt32() }
+                        4 -> input.readTypedField(tag, 0) { typeTop = input.readBool() }
+                        5 -> input.readTypedField(tag, 0) { typeScroll = input.readBool() }
+                        6 -> input.readTypedField(tag, 0) { typeBottom = input.readBool() }
+                        7 -> input.readTypedField(tag, 0) { typeColor = input.readBool() }
+                        8 -> input.readTypedField(tag, 0) { typeSpecial = input.readBool() }
+                        9 -> input.readTypedField(tag, 0) { preventShade = input.readBool() }
+                        10 -> input.readTypedField(tag, 0) { dmask = input.readBool() }
+                        11 -> input.readTypedField(tag, 5) { opacity = input.readFloat() }
+                        13 -> input.readTypedField(tag, 5) { speedPlus = input.readFloat() }
+                        14 -> input.readTypedField(tag, 5) { fontSize = input.readFloat() }
+                        17 -> input.readLengthDelimited(tag) { fontFamily = it.decodeLenient() }
+                        18 -> input.readTypedField(tag, 0) { bold = input.readBool() }
+                        19 -> input.readTypedField(tag, 0) { fontBorder = input.readInt32() }
+                        21 -> input.readTypedField(tag, 0) { seniorModeSwitch = input.readBool() }
+                        24 -> input.readTypedField(tag, 0) { typeTopBottom = input.readBool() }
+                        25 -> input.readTypedField(tag, 0) { dmArea = input.readInt32() }
+                        26 -> input.readTypedField(tag, 0) { dmDensity = input.readInt32() }
                         else -> input.skipField(tag)
                     }
                 }
@@ -345,8 +342,8 @@ object DmProtoParser {
                 0 -> break
                 else -> {
                     when (tag ushr 3) {
-                        4 -> command = input.readString()
-                        5 -> text = input.readString()
+                        4 -> input.readLengthDelimited(tag) { command = it.decodeLenient() }
+                        5 -> input.readLengthDelimited(tag) { text = it.decodeLenient() }
                         6 -> stimeMs = input.readTimeMsByWireType(tag)
                         10 -> dmid = input.readDmidByWireType(tag)
                         else -> input.skipField(tag)
@@ -371,8 +368,8 @@ object DmProtoParser {
                 0 -> break
                 else -> {
                     when (tag ushr 3) {
-                        1 -> startMs = input.readInt64()
-                        2 -> endMs = input.readInt64()
+                        1 -> input.readTypedField(tag, 0) { startMs = input.readInt64() }
+                        2 -> input.readTypedField(tag, 0) { endMs = input.readInt64() }
                         else -> input.skipField(tag)
                     }
                 }
@@ -382,6 +379,32 @@ object DmProtoParser {
             startMs = startMs,
             endMs = endMs
         )
+    }
+
+    /**
+     * 按线型读取:线型与预期相符才读,不符则把整个字段跳过。
+     * 只按字段号分支而不看线型时,线上一旦改了类型(如数值变字符串)会把长度前缀当数值读走,
+     * 之后整条消息全部错位——CommandDm 字段 10 就这样让带互动弹幕的视频丢了整份元数据。
+     */
+    private inline fun CodedInputStream.readTypedField(tag: Int, wireType: Int, read: () -> Unit) {
+        if ((tag and 0x7) == wireType) read() else skipField(tag)
+    }
+
+    private inline fun CodedInputStream.readLengthDelimited(tag: Int, read: (ByteArray) -> Unit) {
+        if ((tag and 0x7) == 2) read(readByteArray()) else skipField(tag)
+    }
+
+    /** 宽松解码:非法 UTF-8 用替换符,不抛异常(弹幕正文来自用户,不能因个别坏字节丢掉整条)。 */
+    private fun ByteArray.decodeLenient(): String = String(this, Charsets.UTF_8)
+
+    /** 子消息解析失败只丢弃该子消息并上报,不让外层整份作废。 */
+    private inline fun <T> parseOrDiscard(fieldNumber: Int, noinline onError: ((String) -> Unit)?, parse: () -> T): T? {
+        return try {
+            parse()
+        } catch (e: Exception) {
+            onError?.invoke("字段 $fieldNumber 解析失败已丢弃: ${e.javaClass.simpleName}: ${e.message}")
+            null
+        }
     }
 
     private fun CodedInputStream.readTimeMsByWireType(tag: Int): Long {
@@ -418,9 +441,11 @@ object DmProtoParser {
 
     private fun parseElem(length: Int, input: CodedInputStream): DanmakuElemProto {
         val oldLimit = input.pushLimit(length)
-        val elem = parseElem(input)
-        input.popLimit(oldLimit)
-        return elem
+        return try {
+            parseElem(input)
+        } finally {
+            input.popLimit(oldLimit)
+        }
     }
 
     private fun parseElem(bytes: ByteArray, offset: Int, length: Int): DanmakuElemProto {
@@ -449,21 +474,21 @@ object DmProtoParser {
                 0 -> break
                 else -> {
                     when (tag ushr 3) {
-                        1 -> id = input.readInt64()
-                        2 -> progress = input.readInt32()
-                        3 -> mode = input.readInt32()
-                        4 -> fontSize = input.readInt32()
-                        5 -> color = input.readUInt32().toInt()
-                        24 -> colorful = input.readInt32()
-                        6 -> midHash = input.readString()
-                        7 -> content = input.readString()
-                        8 -> ctime = input.readInt64()
-                        9 -> weight = input.readInt32()
-                        10 -> action = input.readString()
-                        11 -> pool = input.readInt32()
-                        13 -> attr = input.readInt32()
-                        12 -> idStr = input.readString()
-                        14 -> animation = input.readString()
+                        1 -> input.readTypedField(tag, 0) { id = input.readInt64() }
+                        2 -> input.readTypedField(tag, 0) { progress = input.readInt32() }
+                        3 -> input.readTypedField(tag, 0) { mode = input.readInt32() }
+                        4 -> input.readTypedField(tag, 0) { fontSize = input.readInt32() }
+                        5 -> input.readTypedField(tag, 0) { color = input.readUInt32().toInt() }
+                        24 -> input.readTypedField(tag, 0) { colorful = input.readInt32() }
+                        6 -> input.readLengthDelimited(tag) { midHash = it.decodeLenient() }
+                        7 -> input.readLengthDelimited(tag) { content = it.decodeLenient() }
+                        8 -> input.readTypedField(tag, 0) { ctime = input.readInt64() }
+                        9 -> input.readTypedField(tag, 0) { weight = input.readInt32() }
+                        10 -> input.readLengthDelimited(tag) { action = it.decodeLenient() }
+                        11 -> input.readTypedField(tag, 0) { pool = input.readInt32() }
+                        13 -> input.readTypedField(tag, 0) { attr = input.readInt32() }
+                        12 -> input.readLengthDelimited(tag) { idStr = it.decodeLenient() }
+                        14 -> input.readLengthDelimited(tag) { animation = it.decodeLenient() }
                         else -> input.skipField(tag)
                     }
                 }
@@ -499,7 +524,7 @@ object DmProtoParser {
                 0 -> break
                 else -> {
                     when (tag ushr 3) {
-                        2 -> return input.readInt32()
+                        2 -> input.readTypedField(tag, 0) { return input.readInt32() }
                         else -> input.skipField(tag)
                     }
                 }
@@ -524,8 +549,8 @@ object DmProtoParser {
                 0 -> break
                 else -> {
                     when (tag ushr 3) {
-                        1 -> pageSize = input.readInt32()
-                        2 -> totalSegments = input.readInt32()
+                        1 -> input.readTypedField(tag, 0) { pageSize = input.readInt32() }
+                        2 -> input.readTypedField(tag, 0) { totalSegments = input.readInt32() }
                         else -> input.skipField(tag)
                     }
                 }

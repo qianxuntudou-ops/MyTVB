@@ -389,6 +389,126 @@ class DmProtoParserTest {
         assertEquals(100, result.playerConfig.dmArea)
     }
 
+    /** 一条损坏的弹幕:字段 2(progress) 完整可解析,字段 7(content) 声明 200 字节却没有任何内容。 */
+    private fun brokenElemBytes(): ByteArray =
+        byteArrayOf(0x0A, 0x06, 0x10, 0xB8.toByte(), 0x0E, 0x3A, 0xC8.toByte(), 0x01)
+
+    @Test
+    fun forEachScanSkipsBrokenElemWithoutRange() {
+        val bytes = protoMessage(
+            bytesField(1, protoMessage(numberField(2, 1_000L), stringField(7, "a"))),
+            brokenElemBytes(),
+            bytesField(1, protoMessage(numberField(2, 3_000L), stringField(7, "c")))
+        )
+        val collected = mutableListOf<Int>()
+
+        val result = DmProtoParser.forEachSegmentElemWithMetaInProgressRange(bytes, null, null) {
+            collected += it.progress
+        }
+
+        assertEquals(listOf(1000, 3000), collected)
+        assertEquals(3, result.elemCount)
+        assertEquals(1, result.droppedCount)
+    }
+
+    @Test
+    fun forEachScanSkipsBrokenElemInRangeScan() {
+        val bytes = protoMessage(
+            bytesField(1, protoMessage(numberField(2, 1_000L), stringField(7, "a"))),
+            brokenElemBytes(),
+            bytesField(1, protoMessage(numberField(2, 3_000L), stringField(7, "c")))
+        )
+        val collected = mutableListOf<Int>()
+
+        val result = DmProtoParser.forEachSegmentElemWithMetaInProgressRange(bytes, 0L, null) {
+            collected += it.progress
+        }
+
+        assertEquals(listOf(1000, 3000), collected)
+        assertEquals(3, result.elemCount)
+        assertEquals(1, result.droppedCount)
+    }
+
+    @Test
+    fun forEachScanKeepsElemWithWrongWireTypeField() {
+        val bytes = protoMessage(
+            bytesField(1, protoMessage(bytesField(2, "x".toByteArray()), stringField(7, "hello")))
+        )
+        val collected = mutableListOf<DanmakuElemProto>()
+
+        val result = DmProtoParser.forEachSegmentElemWithMetaInProgressRange(bytes, null, null) {
+            collected += it
+        }
+
+        assertEquals(1, collected.size)
+        assertEquals(0, collected.first().progress)
+        assertEquals("hello", collected.first().content)
+        assertEquals(0, result.droppedCount)
+    }
+
+    @Test(expected = java.io.IOException::class)
+    fun forEachScanThrowsWhenTruncated() {
+        val bytes = protoMessage(
+            bytesField(1, protoMessage(numberField(2, 1_000L), stringField(7, "a"))),
+            byteArrayOf(0x0A, 0x7F, 0x10, 0x01)
+        )
+
+        DmProtoParser.forEachSegmentElemWithMetaInProgressRange(bytes, null, null) { }
+    }
+
+    @Test
+    fun parseSegmentSkipsBrokenElem() {
+        val bytes = protoMessage(
+            brokenElemBytes(),
+            bytesField(1, protoMessage(numberField(2, 1_000L), stringField(7, "a"))),
+            bytesField(1, protoMessage(numberField(2, 3_000L), stringField(7, "c")))
+        )
+
+        val result = DmProtoParser.parseSegment(bytes)
+
+        assertEquals(2, result.elems.size)
+    }
+
+    @Test
+    fun parseViewDiscardsBrokenSubmessageAndReports() {
+        val bytes = protoMessage(
+            bytesField(4, protoMessage(numberField(1, 360000L), numberField(2, 3L))),
+            numberField(8, 2474L),
+            bytesField(9, byteArrayOf(0x3A, 0xC8.toByte(), 0x01))
+        )
+        val errors = mutableListOf<String>()
+
+        val result = DmProtoParser.parseView(bytes) { errors += it }
+
+        assertEquals(3, result.totalSegments)
+        assertEquals(2474L, result.totalCount)
+        assertTrue(result.commandDms.isEmpty())
+        assertEquals(1, errors.size)
+        assertTrue(errors.first().contains("9"))
+    }
+
+    @Test
+    fun parseViewIgnoresCountWithWrongWireType() {
+        val bytes = protoMessage(stringField(8, "2474"))
+
+        val result = DmProtoParser.parseView(bytes)
+
+        assertEquals(0L, result.totalCount)
+    }
+
+    @Test
+    fun parseViewDecodesInvalidUtf8Leniently() {
+        val bytes = protoMessage(bytesField(6, byteArrayOf(0x61, 0xFF.toByte(), 0x62)))
+
+        val result = DmProtoParser.parseView(bytes)
+
+        assertEquals(1, result.specialDanmakuUrls.size)
+        val url = result.specialDanmakuUrls.first()
+        assertTrue(url.startsWith("a"))
+        assertTrue(url.endsWith("b"))
+        assertEquals(3, url.length)
+    }
+
     private fun protoMessage(vararg fields: ByteArray): ByteArray {
         return ByteArrayOutputStream().use { output ->
             fields.forEach(output::write)

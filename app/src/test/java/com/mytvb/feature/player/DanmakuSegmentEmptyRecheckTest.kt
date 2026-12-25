@@ -352,6 +352,50 @@ class DanmakuSegmentEmptyRecheckTest {
         verifySegmentRequests(gateway, cid, aid, 2, times(3))
     }
 
+    @Test
+    fun truncatedSegmentBytes_treatedAsRequestFailure() = runTest {
+        val cid = 88021L
+        val aid = 88021L
+        val gateway = Mockito.mock(VideoPlayerPlayInfoGateway::class.java)
+        val context = FakeDanmakuContext(cid, aid)
+        val controller = DanmakuPlaybackController(
+            playInfoGateway = gateway,
+            scope = scope,
+            context = context,
+            ioDispatcher = mainDispatcher
+        )
+        val publishedItems = collectPublishedItems(controller)
+        stubViewRequest(gateway, null)
+        stubSegment(gateway, cid, aid, 1, singleElemSegmentBytes(progressMs = 1_000, content = "seg1"))
+        stubSegment(
+            gateway, cid, aid, 2,
+            truncatedSegmentBytes(),
+            truncatedSegmentBytes(),
+            truncatedSegmentBytes(),
+            truncatedSegmentBytes()
+        )
+
+        controller.loadDanmaku(cid = cid, aid = aid, durationMs = 720_000L)
+        testScheduler.advanceUntilIdle()
+        pumpUntil { controller.danmaku.value.isNotEmpty() }
+
+        controller.onPositionChanged(365_000L)
+        testScheduler.advanceUntilIdle()
+        pumpUntilSettled()
+
+        // 解析扫描中途失败（数据被截断）：按请求失败走退避重试，1 次请求 + 3 次退避重试共 4 次，不发布
+        verifySegmentRequests(gateway, cid, aid, 2, times(4))
+        assertTrue(synchronized(publishedItems) { publishedItems.none { it.progress >= 360_000 } })
+
+        // 未落账：后续位置回调继续重试该段，请求次数继续增长
+        controller.onPositionChanged(366_000L)
+        testScheduler.advanceUntilIdle()
+        controller.onPositionChanged(367_000L)
+        testScheduler.advanceUntilIdle()
+        pumpUntilSettled()
+        verifySegmentRequests(gateway, cid, aid, 2, Mockito.atLeast(5))
+    }
+
     // ===== 测试辅助 =====
 
     /** 收集控制器发布的全部弹幕（danmakuUpdates 的 items 增量合并），供内容断言。 */
@@ -509,4 +553,7 @@ class DanmakuSegmentEmptyRecheckTest {
 
     /** 请求成功但 proto 为空（仅 state 字段）：模拟空段/风控空包。 */
     private fun emptyStateOnlySegmentBytes(): ByteArray = byteArrayOf(0x10, 0x01)
+
+    /** 一份被截断的分段：首条弹幕声明 127 字节却只有 2 字节，解析扫描会中途失败。 */
+    private fun truncatedSegmentBytes(): ByteArray = byteArrayOf(0x0A, 0x7F, 0x10, 0x01)
 }
