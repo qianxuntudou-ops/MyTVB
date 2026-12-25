@@ -1,0 +1,3 @@
+# 测试样本是按原始字节比对的协议数据，禁止行尾转换
+#（autocrlf 会把样本里的 0x0A 改写成 CRLF，重新检出后样本即损坏）
+app/src/test/resources/dmproto/*.bin binary

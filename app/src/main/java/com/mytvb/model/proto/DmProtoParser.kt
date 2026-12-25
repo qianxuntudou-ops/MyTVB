@@ -348,7 +348,7 @@ object DmProtoParser {
                         4 -> command = input.readString()
                         5 -> text = input.readString()
                         6 -> stimeMs = input.readTimeMsByWireType(tag)
-                        10 -> dmid = input.readInt64()
+                        10 -> dmid = input.readDmidByWireType(tag)
                         else -> input.skipField(tag)
                     }
                 }
@@ -389,6 +389,22 @@ object DmProtoParser {
             0 -> readInt64()
             1 -> (readDouble() * 1000L).toLong()
             5 -> (readFloat() * 1000L).toLong()
+            else -> {
+                skipField(tag)
+                0L
+            }
+        }
+    }
+
+    /**
+     * CommandDm 字段 10 是 idStr（弹幕 dmid 的十进制字符串，length-delimited）；旧形态为 int64。
+     * 必须按线型分派：此前无条件 readInt64() 会把字符串长度当数值读走，后续全部错位并抛
+     * InvalidProtocolBufferException，任何带互动弹幕的视频整份 view 元数据都会解析失败。
+     */
+    private fun CodedInputStream.readDmidByWireType(tag: Int): Long {
+        return when (tag and 0x7) {
+            0 -> readInt64()
+            2 -> readString().trim().toLongOrNull() ?: 0L
             else -> {
                 skipField(tag)
                 0L

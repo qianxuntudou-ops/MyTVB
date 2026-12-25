@@ -287,6 +287,108 @@ class DmProtoParserTest {
         assertEquals(listOf("inside"), parsed.map { it.content })
     }
 
+    @Test
+    fun parseView_readsCommandDmIdStrAsString() {
+        val viewBytes = protoMessage(
+            bytesField(
+                4,
+                protoMessage(
+                    numberField(1, 360000L),
+                    numberField(2, 3L)
+                )
+            ),
+            numberField(8, 2474L),
+            bytesField(
+                9,
+                protoMessage(
+                    stringField(4, "#ATTENTION#"),
+                    stringField(5, "关注弹幕"),
+                    numberField(6, 14170L),
+                    stringField(10, "2267622237257339648")
+                )
+            )
+        )
+
+        val result = DmProtoParser.parseView(viewBytes)
+
+        assertEquals(3, result.totalSegments)
+        assertEquals(360000, result.segmentDurationMs)
+        assertEquals(2474L, result.totalCount)
+        assertEquals(1, result.commandDms.size)
+        assertEquals(2267622237257339648L, result.commandDms.first().dmid)
+        assertEquals(14170L, result.commandDms.first().stimeMs)
+        assertEquals("#ATTENTION#", result.commandDms.first().command)
+        assertEquals("关注弹幕", result.commandDms.first().text)
+    }
+
+    @Test
+    fun parseView_acceptsCommandDmIdAsInt64() {
+        val viewBytes = protoMessage(
+            bytesField(
+                4,
+                protoMessage(
+                    numberField(1, 360000L),
+                    numberField(2, 3L)
+                )
+            ),
+            numberField(8, 2474L),
+            bytesField(
+                9,
+                protoMessage(
+                    stringField(4, "#ATTENTION#"),
+                    stringField(5, "关注弹幕"),
+                    numberField(6, 14170L),
+                    numberField(10, 2267622237257339648L)
+                )
+            )
+        )
+
+        val result = DmProtoParser.parseView(viewBytes)
+
+        assertEquals(2267622237257339648L, result.commandDms.first().dmid)
+    }
+
+    @Test
+    fun parseView_realSampleWithCommandDm() {
+        val sampleBytes = javaClass.getResourceAsStream("/dmproto/dm_view_command_dm_sample.bin")
+            ?.use { it.readBytes() }
+            ?: error("测试资源缺失")
+
+        val result = DmProtoParser.parseView(sampleBytes)
+
+        assertEquals(3, result.totalSegments)
+        assertEquals(360000, result.segmentDurationMs)
+        assertEquals(2474L, result.totalCount)
+        assertEquals(3, result.smartFilterConfig.cloudLevel)
+        assertEquals(1, result.commandDms.size)
+        assertEquals(2267622237257339648L, result.commandDms.first().dmid)
+        assertEquals(14170L, result.commandDms.first().stimeMs)
+    }
+
+    @Test
+    fun parseView_realLoggedInSample() {
+        // 真实登录态样本：除互动弹幕外，还含个人弹幕设置(dmSetting)与 App 未处理的顶层字段(高能关键词、字幕列表)。
+        val sampleBytes = javaClass.getResourceAsStream("/dmproto/dm_view_logged_in_sample.bin")
+            ?.use { it.readBytes() }
+            ?: error("测试资源缺失")
+
+        val result = DmProtoParser.parseView(sampleBytes)
+
+        assertEquals(3, result.totalSegments)
+        assertEquals(360000, result.segmentDurationMs)
+        assertEquals(2474L, result.totalCount)
+        assertEquals(3, result.smartFilterConfig.cloudLevel)
+        assertEquals(3, result.smartFilterConfig.playerLevel)
+        assertTrue(result.smartFilterConfig.playerEnabled)
+        assertEquals(1, result.commandDms.size)
+        assertEquals(2267622237257339648L, result.commandDms.first().dmid)
+        assertEquals("#ATTENTION#", result.commandDms.first().command)
+        assertEquals(3, result.playerConfig.aiLevel)
+        assertTrue(result.playerConfig.aiSwitch)
+        assertEquals("opacity", 0.85f, result.playerConfig.opacity, 0.0001f)
+        assertEquals(100, result.playerConfig.dmArea)
+    }
+
     private fun protoMessage(vararg fields: ByteArray): ByteArray {
         return ByteArrayOutputStream().use { output ->
             fields.forEach(output::write)

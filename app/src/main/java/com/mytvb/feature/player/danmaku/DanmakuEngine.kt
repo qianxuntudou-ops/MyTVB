@@ -706,6 +706,12 @@ internal class DanmakuEngine(
     private var drawMissLogRecycled: Int = 0
     private var drawMissLogGenMismatch: Int = 0
 
+    // 过期丢弃聚合日志：skipOld / dropIfLagging 丢弃的条目此前完全无日志（弹幕「变少」的盲区）。
+    private var staleDropLogLastAtMs: Long = 0L
+    private var staleDropLogSkipOld: Int = 0
+    private var staleDropLogLag: Int = 0
+    private var staleDropLogMaxLagMs: Int = 0
+
     /** 烘焙色自带 alpha 按播放透明度缩放（仅供 draw 使用，保留颜色 RGB 与相对 alpha）。 */
     private fun Int.withOpacity(opacityAlpha: Int): Int {
         val alpha = (((this ushr 24) and 0xFF) * opacityAlpha) / 255
@@ -810,6 +816,24 @@ internal class DanmakuEngine(
                 drawMissLogGenMismatch = 0
             }
         }
+    }
+
+    // 过期丢弃聚合日志输出：与 draw miss(agg ...) 同款——AppLog.isEnabled 门控 + uptimeMillis
+    // 时间窗口聚合。门控不可省：AppLog 关闭时字符串拼接仍会在调用点发生（实参先求值）。
+    private fun logStaleDropsIfDue(nowMs: Int) {
+        if (!AppLog.isEnabled) return
+        if (staleDropLogSkipOld == 0 && staleDropLogLag == 0) return
+        val nowUptimeMs = android.os.SystemClock.uptimeMillis()
+        if (staleDropLogLastAtMs != 0L && nowUptimeMs - staleDropLogLastAtMs < STALE_DROP_LOG_INTERVAL_MS) return
+        AppLog.w(
+            TAG,
+            "stale drop(agg ${STALE_DROP_LOG_INTERVAL_MS}ms) skipOld=$staleDropLogSkipOld lag=$staleDropLogLag " +
+                "maxLag=${staleDropLogMaxLagMs}ms now=${nowMs}ms"
+        )
+        staleDropLogLastAtMs = nowUptimeMs
+        staleDropLogSkipOld = 0
+        staleDropLogLag = 0
+        staleDropLogMaxLagMs = 0
     }
 
     override fun setDanmakus(list: List<Danmaku>) {
@@ -1576,6 +1600,7 @@ internal class DanmakuEngine(
     ) {
         skipOld(nowMs, rollingDurationMs)
         dropIfLagging(nowMs)
+        logStaleDropsIfDue(nowMs)
         val onScreenLimit = maxOnScreenLimit(config)
         var spawnAttempts = 0
         var droppedByCap = 0
@@ -2077,6 +2102,7 @@ internal class DanmakuEngine(
             if (!skipped.inActive && skipped.cacheEntry != null) {
                 releaseItemCache(skipped, releaseAtFrameId = releaseAt)
             }
+            staleDropLogSkipOld++
             index++
         }
     }
@@ -2089,6 +2115,9 @@ internal class DanmakuEngine(
             if (!dropped.inActive && dropped.cacheEntry != null) {
                 releaseItemCache(dropped, releaseAtFrameId = releaseAt)
             }
+            staleDropLogLag++
+            val lagMs = nowMs - dropped.timeMs()
+            if (lagMs > staleDropLogMaxLagMs) staleDropLogMaxLagMs = lagMs
             index++
         }
     }
@@ -2313,6 +2342,7 @@ internal class DanmakuEngine(
         private const val ADMIT_LOG_SAMPLE = 8
         private const val ADMISSION_HISTORY_PRUNE_INTERVAL_MS = 1_000
         private const val DRAW_MISS_LOG_INTERVAL_MS = 500L
+        private const val STALE_DROP_LOG_INTERVAL_MS = 5_000L
 
         /** 时间线预取窗口：提前为未来 2 秒内将入场的条目建图。 */
         private const val PREFETCH_WINDOW_MS = 2_000

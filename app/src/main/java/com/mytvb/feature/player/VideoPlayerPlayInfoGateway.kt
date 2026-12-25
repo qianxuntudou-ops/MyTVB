@@ -44,16 +44,39 @@ class VideoPlayerPlayInfoGateway(
     private val logTag: String
 ) {
 
-    private data class DanmakuSegmentProbe(
+    internal data class DanmakuSegmentProbe(
         val bytes: ByteArray,
         val elemCount: Int,
         val state: Int
     )
 
-    private data class DanmakuSegmentExpectation(
+    internal data class DanmakuSegmentExpectation(
         val expectedCount: Int,
         val minimumUsefulCount: Int
     )
+
+    companion object {
+        internal fun buildDanmakuSegmentExpectation(expectedSegmentCount: Int): DanmakuSegmentExpectation? {
+            val expectedCount = expectedSegmentCount.takeIf { it >= 200 } ?: return null
+            return DanmakuSegmentExpectation(
+                expectedCount = expectedCount,
+                minimumUsefulCount = (expectedCount * 3 / 5).coerceAtLeast(120)
+            )
+        }
+
+        internal fun isSuspiciousDanmakuSegment(
+            probe: DanmakuSegmentProbe,
+            expectation: DanmakuSegmentExpectation?
+        ): Boolean {
+            // elemCount<0 = 字节不是合法的弹幕 proto(典型为 HTTP 200 的 JSON 风控体),绝不是真空段,
+            // 必须走兜底;否则会被上层当「该段无弹幕」永久落账(issue#209)。
+            if (probe.elemCount < 0) return true
+            if (probe.bytes.size in 1..64 && probe.elemCount == 0) return true
+            return expectation != null &&
+                probe.elemCount >= 0 &&
+                probe.elemCount < expectation.minimumUsefulCount
+        }
+    }
 
     /**
      * 可疑段触发的 forceUaRefresh 预热节流时间点。真空段（该 6 分钟本来就没弹幕，
@@ -581,8 +604,17 @@ class VideoPlayerPlayInfoGateway(
                     "total=${SystemClock.elapsedRealtime() - rangedStartedAt}ms " +
                     "bytes=$bytesSize"
             )
-            if (rangedBytes != null && rangedBytes.isNotEmpty()) {
-                return rangedBytes
+            val rangedProbe = probeDanmakuSegment(rangedBytes)
+            logDanmakuSegmentProbe(
+                source = "range",
+                cid = cid,
+                aid = aid,
+                segmentIndex = segmentIndex,
+                probe = rangedProbe
+            )
+            val adoptableRangeBytes = rangedProbe.adoptableBytes()
+            if (adoptableRangeBytes != null && adoptableRangeBytes.isNotEmpty()) {
+                return adoptableRangeBytes
             }
         }
         val expectation = buildDanmakuSegmentExpectation(expectedSegmentCount)
@@ -627,7 +659,7 @@ class VideoPlayerPlayInfoGateway(
         ensureWbiKeys()
 
         if (!hasWbiKeys()) {
-            return normalProbe?.bytes
+            return normalProbe.adoptableBytes()
         }
 
         val wbiBytes = requestDanmakuSegmentBytesWbi(
@@ -653,7 +685,7 @@ class VideoPlayerPlayInfoGateway(
                 )
                 return wbiProbe.bytes
             }
-            if (normalProbe == null || wbiProbe.elemCount > normalProbe.elemCount || wbiProbe.bytes.size > normalProbe.bytes.size) {
+            if (wbiProbe.elemCount >= 0 && (normalProbe == null || wbiProbe.elemCount > normalProbe.elemCount || wbiProbe.bytes.size > normalProbe.bytes.size)) {
                 AppLog.w(
                     logTag,
                     "requestDanmakuSegment use larger suspicious wbi payload: cid=$cid, aid=$aid, " +
@@ -663,7 +695,7 @@ class VideoPlayerPlayInfoGateway(
                 return wbiProbe.bytes
             }
         }
-        return normalProbe?.bytes
+        return normalProbe.adoptableBytes()
     }
 
     private suspend fun requestDanmakuSegmentBytesWbi(
@@ -703,23 +735,9 @@ class VideoPlayerPlayInfoGateway(
         )
     }
 
-    private fun buildDanmakuSegmentExpectation(expectedSegmentCount: Int): DanmakuSegmentExpectation? {
-        val expectedCount = expectedSegmentCount.takeIf { it >= 200 } ?: return null
-        return DanmakuSegmentExpectation(
-            expectedCount = expectedCount,
-            minimumUsefulCount = (expectedCount * 3 / 5).coerceAtLeast(120)
-        )
-    }
-
-    private fun isSuspiciousDanmakuSegment(
-        probe: DanmakuSegmentProbe,
-        expectation: DanmakuSegmentExpectation?
-    ): Boolean {
-        if (probe.bytes.size in 1..64 && probe.elemCount == 0) return true
-        return expectation != null &&
-            probe.elemCount >= 0 &&
-            probe.elemCount < expectation.minimumUsefulCount
-    }
+    /** 只有解析成功的包才能作为成功结果返回;elemCount<0 表示字节不是合法的弹幕 proto,按请求失败处理。 */
+    private fun DanmakuSegmentProbe?.adoptableBytes(): ByteArray? =
+        this?.takeIf { elemCount >= 0 }?.bytes
 
     private fun logDanmakuSegmentProbe(
         source: String,
@@ -728,20 +746,50 @@ class VideoPlayerPlayInfoGateway(
         segmentIndex: Int,
         probe: DanmakuSegmentProbe?
     ) {
+        val probeBytes = probe?.bytes
+        // 解析失败（elems=-1）时附响应体前 64 字节的可打印预览，用于辨认风控 JSON 等非 proto 内容。
+        val preview = if (probe != null && probe.elemCount < 0 && probeBytes != null) {
+            " preview=" + String(probeBytes, 0, minOf(probeBytes.size, 64), Charsets.UTF_8)
+                .filter { it.code in 32..126 }
+        } else {
+            ""
+        }
+        AppLog.i(
+            logTag,
+            "danmaku segment probe: source=$source cid=$cid aid=$aid segment=$segmentIndex " +
+                "bytes=${probeBytes?.size ?: -1} elems=${probe?.elemCount ?: -1} state=${probe?.state ?: -1}" +
+                preview
+        )
     }
 
     suspend fun requestDanmakuViewBytes(
         cid: Long,
         aid: Long
     ): ByteArray? {
-        return catchingRequest {
+        val result = catchingRequest {
             apiService.getVideoCommentView(
                 oid = cid,
                 pid = aid
             ).use { responseBody ->
                 responseBody.bytes()
             }
-        }.getOrNull()
+        }
+        val bytes = result.getOrNull()
+        if (bytes == null) {
+            // 本函数只有 normal 一个来源,null 仅由请求异常导致;取消异常在 catchingRequest 内直接上抛,不会走到这里。
+            val error = result.exceptionOrNull()
+            AppLog.w(
+                logTag,
+                "requestDanmakuView failed: cid=$cid aid=$aid reason=exception " +
+                    "error=${error?.javaClass?.simpleName ?: "unknown"} message=${error?.message ?: "none"}"
+            )
+        } else {
+            AppLog.i(
+                logTag,
+                "danmaku view bytes: cid=$cid aid=$aid source=normal bytes=${bytes.size}"
+            )
+        }
+        return bytes
     }
 
     suspend fun requestAbsoluteBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {

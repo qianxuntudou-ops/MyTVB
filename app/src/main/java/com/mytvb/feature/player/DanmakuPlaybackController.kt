@@ -8,6 +8,7 @@ import com.mytvb.model.dm.DmMaskInfo
 import com.mytvb.model.dm.DmModel
 import com.mytvb.model.proto.DmProtoParser
 import com.mytvb.model.proto.DmWebViewReplyProto
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,7 +45,8 @@ internal class DanmakuPlaybackController(
     private val playInfoGateway: VideoPlayerPlayInfoGateway,
     private val scope: CoroutineScope,
     private val context: DanmakuPlaybackContext,
-    private val defaultFilterContext: DanmakuFilterContext = DanmakuFilterContext.EMPTY
+    private val defaultFilterContext: DanmakuFilterContext = DanmakuFilterContext.EMPTY,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
 
     /** 弹幕加载读取的播放上下文，由 ViewModel 实现。 */
@@ -104,6 +106,17 @@ internal class DanmakuPlaybackController(
         private const val DANMAKU_PREFETCH_WINDOW_MS = 120_000L
         // 分段请求失败（gateway 各级兜底全失败返回 null）后的重试间隔，与 on-demand 分段路径一致。
         private const val DANMAKU_SEGMENT_RETRY_DELAY_MS = 2_000L
+        // 时长与弹幕元数据都拿不到时段数未知：不设上限，按播放位置推算段号。
+        private const val DANMAKU_SEGMENT_COUNT_UNBOUNDED = Int.MAX_VALUE
+        // on-demand 分段请求失败的最大尝试次数与重试间隔（递增退避）。
+        private const val DANMAKU_SEGMENT_MAX_ATTEMPTS = 4
+        private val DANMAKU_SEGMENT_RETRY_DELAYS_MS = longArrayOf(2_000L, 4_000L, 8_000L)
+        // 空段重验：高密度视频（平均每段 ≥ 100 条）某段拿到 0 条时，
+        // 多半是风控空包而非真空段，延迟重拉几次仍空才按真空段落账。
+        // 阈值取 100：实测一个 54 分钟近 1900 条弹幕的视频期望密度为 190，按 200 完全不受保护。
+        private const val DANMAKU_EMPTY_SEGMENT_MAX_RECHECKS = 2
+        private const val DANMAKU_EMPTY_SEGMENT_RECHECK_MIN_EXPECTED = 100
+        private val DANMAKU_EMPTY_SEGMENT_RECHECK_DELAYS_MS = longArrayOf(4_000L, 8_000L)
         private val verboseDanmakuCandidateLog =
             java.lang.Boolean.getBoolean("myblbl.verbose_danmaku_candidate_log")
 
@@ -198,6 +211,9 @@ internal class DanmakuPlaybackController(
     private var danmakuPublishGeneration: Long = 0L
     private var currentDanmakuSegmentIndex: Int = -1
     private var danmakuTotalSegments: Int = 0
+    // 当前视频内已落账的非空段中最少的弹幕条数。弹幕元数据缺失或为 0 时（真网实测存在分段元数据
+    // 为 0 的视频）用它判断视频密度；Int.MAX_VALUE 表示还没有任何非空段。
+    private var danmakuLoadedNonEmptySegmentMinSize = Int.MAX_VALUE
     private var currentDanmakuFilterContext: DanmakuFilterContext = defaultFilterContext
 
     // 弹幕 view 预加载：在拿到 cid+aid 后立即启动，与 PlayInfo 并行
@@ -241,7 +257,14 @@ internal class DanmakuPlaybackController(
         // 使首帧/切集判断立即反映本次加载，避免协程启动窗口内被重复触发。
         loadedDanmakuCid = cid
         danmakuLoadJob = scope.launch {
-            val fallbackSegmentCount = maxOf(1, ((durationMs.coerceAtLeast(1L) - 1L) / DANMAKU_SEGMENT_DURATION_MS + 1L).toInt())
+            // 首帧兜底路径可能传入 durationMs=0：先用播放上下文里的时长，仍未知则不设段数上限；
+            // 否则整个视频会被当成 1 段，播过 6 分钟后不再加载后续段（issue#209）。
+            val effectiveDurationMs = durationMs.takeIf { it > 0L } ?: context.durationMs
+            val fallbackSegmentCount = if (effectiveDurationMs > 0L) {
+                ((effectiveDurationMs - 1L) / DANMAKU_SEGMENT_DURATION_MS + 1L).toInt().coerceAtLeast(1)
+            } else {
+                DANMAKU_SEGMENT_COUNT_UNBOUNDED
+            }
             val eagerInitialSegment = ((seekPositionMs.coerceAtLeast(0L) / DANMAKU_SEGMENT_DURATION_MS) + 1L)
                 .toInt()
                 .coerceIn(1, fallbackSegmentCount)
@@ -268,7 +291,28 @@ internal class DanmakuPlaybackController(
                         aid = aid
                     )?.let { bytes ->
                         danmakuViewSource = "network"
-                        runCatching { DmProtoParser.parseView(bytes) }.getOrNull()
+                        runCatching { DmProtoParser.parseView(bytes) }
+                            .onFailure { error ->
+                                // 拿到了字节却解析不出 view：此前完全无日志，无法与「请求失败」区分。
+                                // 附响应体前 64 字节的可打印预览，用于辨认风控 JSON 等非 proto 内容。
+                                val preview = String(bytes, 0, minOf(bytes.size, 64), Charsets.UTF_8)
+                                    .filter { it.code in 32..126 }
+                                AppLog.w(
+                                    "DanmakuMeta",
+                                    "danmaku view parse failed: cid=$cid aid=$aid bytes=${bytes.size} " +
+                                        "preview=$preview " +
+                                        "error=${error.javaClass.simpleName} message=${error.message ?: "none"}"
+                                )
+                                if (com.mytvb.BuildConfig.DEBUG) {
+                                    // debug 包把完整响应体落到日志，便于离线定位是哪个字段解析失败；release 不输出。
+                                    AppLog.d(
+                                        "DanmakuMeta",
+                                        "danmaku view parse failed dump: cid=$cid " +
+                                            "data=${android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)}"
+                                    )
+                                }
+                            }
+                            .getOrNull()
                     }
                 }
             }
@@ -307,6 +351,7 @@ internal class DanmakuPlaybackController(
             danmakuPublishedSegments.clear()
             danmakuPublishPendingSegments.clear()
             danmakuSegmentCoveredUntilMs.clear()
+            danmakuLoadedNonEmptySegmentMinSize = Int.MAX_VALUE
             danmakuTotalSegments = segmentCount
 
             // 2. 计算初始段（根据 seekPosition，使用协程启动前的快照）
@@ -410,6 +455,7 @@ internal class DanmakuPlaybackController(
             // 缓存当前段
             danmakuSegmentPayloads[initialSegment] = currentPayload
             danmakuLoadedSegments.add(initialSegment)
+            recordLoadedDanmakuSegmentSize(currentPayload)
             danmakuSegmentCoveredUntilMs[initialSegment] = initialSegment.toLong() * DANMAKU_SEGMENT_DURATION_MS
             danmakuPublishedSegments.clear()
             danmakuPublishedSegments.add(initialSegment)
@@ -454,7 +500,7 @@ internal class DanmakuPlaybackController(
             return
         }
         danmakuViewPreloadJob?.cancel()
-        danmakuViewPreloadJob = scope.launch(Dispatchers.IO) {
+        danmakuViewPreloadJob = scope.launch(ioDispatcher) {
             if (!context.isActiveVideoLoad(loadGeneration)) return@launch
             val view = playInfoGateway.requestDanmakuViewBytes(cid = cid, aid = aid)
                 ?.let { runCatching { DmProtoParser.parseView(it) }.getOrNull() }
@@ -496,7 +542,7 @@ internal class DanmakuPlaybackController(
             step = "danmaku_segment_preload_started",
             message = "cid=$cid segment=$segmentIndex"
         )
-        danmakuSegmentPreloadJob = scope.launch(Dispatchers.IO) {
+        danmakuSegmentPreloadJob = scope.launch(ioDispatcher) {
             val startedAt = SystemClock.elapsedRealtime()
             val payload = loadDanmakuSegmentPayload(
                 cid = cid,
@@ -535,6 +581,7 @@ internal class DanmakuPlaybackController(
         // 新的 preload 启动时会自行取消旧 job（见 preloadInitialSegment）。
         _danmaku.value = emptyList()
         danmakuSegmentPayloads.clear()
+        danmakuLoadedNonEmptySegmentMinSize = Int.MAX_VALUE
         danmakuLoadedSegments.clear()
         danmakuLoadingSegments.clear()
         danmakuPublishedSegments.clear()
@@ -677,7 +724,7 @@ internal class DanmakuPlaybackController(
         rangeEndMs: Long? = null,
         parseStartMs: Long? = null,
         parseEndMs: Long? = null
-    ): SpecialDanmakuPayload? = withContext(Dispatchers.IO) {
+    ): SpecialDanmakuPayload? = withContext(ioDispatcher) {
         val regularItems = mutableListOf<DmModel>()
         var anySegmentBytesLoaded = false
         segmentIndices.forEach { segmentIndex ->
@@ -785,6 +832,24 @@ internal class DanmakuPlaybackController(
         return ((totalCount + totalSegments - 1L) / totalSegments)
             .coerceAtMost(Int.MAX_VALUE.toLong())
             .toInt()
+    }
+
+    /** 记录一个已落账的非空段的弹幕条数，供元数据缺失时判断视频密度。只在主线程调用。 */
+    private fun recordLoadedDanmakuSegmentSize(payload: SpecialDanmakuPayload) {
+        val size = payload.regularItems.size
+        if (size > 0 && size < danmakuLoadedNonEmptySegmentMinSize) {
+            danmakuLoadedNonEmptySegmentMinSize = size
+        }
+    }
+
+    /** 空段是否值得重验：元数据密度达标；元数据缺失时看已落账的非空段最少条数。 */
+    private fun isEmptySegmentRecheckEligible(expectedSegmentCount: Int): Boolean {
+        if (expectedSegmentCount > 0) {
+            return expectedSegmentCount >= DANMAKU_EMPTY_SEGMENT_RECHECK_MIN_EXPECTED
+        }
+        val minLoadedSize = danmakuLoadedNonEmptySegmentMinSize
+        return minLoadedSize != Int.MAX_VALUE &&
+            minLoadedSize >= DANMAKU_EMPTY_SEGMENT_RECHECK_MIN_EXPECTED
     }
 
     private fun logDanmakuDiagnostics(
@@ -1160,7 +1225,7 @@ internal class DanmakuPlaybackController(
             step = "danmaku_seek_range_load",
             message = "segment=$targetSegment position=$positionMs range=${MediaFormatUtils.formatDanmakuRange(rangeStartMs, rangeEndMs)} covered=$coveredUntil"
         )
-        scope.launch(Dispatchers.IO) {
+        scope.launch(ioDispatcher) {
             val payload = runCatching {
                 loadDanmakuSegmentPayload(
                     cid = cid,
@@ -1188,6 +1253,14 @@ internal class DanmakuPlaybackController(
                     .sortedBy { it.progress }
                 if (rangeItems.isNotEmpty()) {
                     publishDanmaku(rangeItems, replace = false)
+                } else {
+                    // 范围补拉拿到 0 条：不发布，乐观覆盖标记保留（该范围按已覆盖处理）。此前完全无日志。
+                    PlaybackStartupTrace.log(
+                        traceId = context.startupTraceId,
+                        startElapsedMs = context.startupTraceStartElapsedMs,
+                        step = "danmaku_seek_range_empty",
+                        message = "segment=$targetSegment position=$positionMs range=${MediaFormatUtils.formatDanmakuRange(rangeStartMs, rangeEndMs)} elems=${payload.regularItems.size}"
+                    )
                 }
             }
         }
@@ -1222,6 +1295,7 @@ internal class DanmakuPlaybackController(
         if (cid <= 0L || aid <= 0L) return
         danmakuSegmentPayloads[segmentIndex]?.let { cachedPayload ->
             danmakuLoadedSegments.add(segmentIndex)
+            recordLoadedDanmakuSegmentSize(cachedPayload)
             PlaybackStartupTrace.log(
                 traceId = context.startupTraceId,
                 startElapsedMs = context.startupTraceStartElapsedMs,
@@ -1241,11 +1315,14 @@ internal class DanmakuPlaybackController(
             step = "danmaku_segment_load_started",
             message = "cid=$cid segment=$segmentIndex publish=$publishWhenReady"
         )
-        scope.launch(Dispatchers.IO) {
+        scope.launch(ioDispatcher) {
             val expectedSegmentCount = resolveExpectedDanmakuSegmentCount(
                 totalCount = danmakuViewCache[cid]?.first?.totalCount ?: 0L,
                 totalSegments = danmakuTotalSegments
             )
+            // 请求失败重试：间隔递增。失败态不落账、靠位置回调重拉；此前固定 2s 重试 1 次，
+            // 持续失败（风控/断网）时等于每 2~3 秒一轮高频重拉，退避把稳态请求频率压到约三分之一。
+            var attempt = 1
             var payload = runCatching {
                 loadDanmakuSegmentPayload(
                     cid = cid,
@@ -1254,8 +1331,11 @@ internal class DanmakuPlaybackController(
                     expectedSegmentCount = expectedSegmentCount
                 )
             }.getOrNull()
-            if (payload == null) {
-                delay(DANMAKU_SEGMENT_RETRY_DELAY_MS)
+            while (payload == null && attempt < DANMAKU_SEGMENT_MAX_ATTEMPTS &&
+                isActiveDanmakuRequest(loadGeneration) && context.currentCid == cid
+            ) {
+                delay(DANMAKU_SEGMENT_RETRY_DELAYS_MS[attempt - 1])
+                attempt++
                 payload = runCatching {
                     loadDanmakuSegmentPayload(
                         cid = cid,
@@ -1264,6 +1344,35 @@ internal class DanmakuPlaybackController(
                         expectedSegmentCount = expectedSegmentCount
                     )
                 }.getOrNull()
+            }
+            // 空段重验：网关返回的空 proto 既可能是真空段也可能是风控空包，此处无法区分。此前一律
+            // 直接落账，风控空包会让该 6 分钟段永久无弹幕（issue#209）。高密度视频整段 0 条极不正常，
+            // 延迟重拉有限次，仍空才落账；低密度时保持直接落账，不给真空段加请求。
+            // 元数据缺失时用已落账非空段的最少条数判断密度。
+            var emptyRechecks = 0
+            while (payload != null && payload.regularItems.isEmpty() &&
+                emptyRechecks < DANMAKU_EMPTY_SEGMENT_MAX_RECHECKS &&
+                isEmptySegmentRecheckEligible(expectedSegmentCount) &&
+                isActiveDanmakuRequest(loadGeneration) && context.currentCid == cid
+            ) {
+                delay(DANMAKU_EMPTY_SEGMENT_RECHECK_DELAYS_MS[emptyRechecks])
+                emptyRechecks++
+                val recheck = runCatching {
+                    loadDanmakuSegmentPayload(
+                        cid = cid,
+                        aid = aid,
+                        segmentIndices = listOf(segmentIndex),
+                        expectedSegmentCount = expectedSegmentCount
+                    )
+                }.getOrNull()
+                PlaybackStartupTrace.log(
+                    traceId = context.startupTraceId,
+                    startElapsedMs = context.startupTraceStartElapsedMs,
+                    step = "danmaku_segment_empty_recheck",
+                    message = "cid=$cid segment=$segmentIndex attempt=$emptyRechecks expected=$expectedSegmentCount regular=${recheck?.regularItems?.size ?: -1} minLoaded=${danmakuLoadedNonEmptySegmentMinSize.takeIf { it != Int.MAX_VALUE } ?: -1}"
+                )
+                // 重验请求失败时保留原空结果：空段重验失败不转成失败态，避免真空段遇网络抖动进入重拉循环。
+                if (recheck != null) payload = recheck
             }
             withContext(Dispatchers.Main) {
                 danmakuLoadingSegments.remove(segmentIndex)
@@ -1282,7 +1391,7 @@ internal class DanmakuPlaybackController(
                         traceId = context.startupTraceId,
                         startElapsedMs = context.startupTraceStartElapsedMs,
                         step = "danmaku_segment_load_failed",
-                        message = "cid=$cid segment=$segmentIndex attempts=2"
+                        message = "cid=$cid segment=$segmentIndex attempts=$attempt"
                     )
                     return@withContext
                 }
@@ -1293,6 +1402,7 @@ internal class DanmakuPlaybackController(
                     // 刷 UA——高频 UA 抖动本身会触发 B 站风控升级，把"局部真空段"放大成
                     // "全会话弹幕断供"（长视频播着播着全没弹幕的根因之一）。
                     // 空段无数据可发布；也不能走 replace 发布路径（会把已发布快照清空）。
+                    // 高密度视频的空段在此之前已做过有限次重验（见上方 emptyRechecks）。
                     danmakuSegmentPayloads[segmentIndex] = payload
                     danmakuLoadedSegments.add(segmentIndex)
                     danmakuSegmentCoveredUntilMs[segmentIndex] = segmentIndex.toLong() * DANMAKU_SEGMENT_DURATION_MS
@@ -1303,13 +1413,14 @@ internal class DanmakuPlaybackController(
                         traceId = context.startupTraceId,
                         startElapsedMs = context.startupTraceStartElapsedMs,
                         step = "danmaku_segment_empty_finalized",
-                        message = "cid=$cid segment=$segmentIndex publish=$shouldPublish"
+                        message = "cid=$cid segment=$segmentIndex publish=$shouldPublish expected=$expectedSegmentCount rechecks=$emptyRechecks minLoaded=${danmakuLoadedNonEmptySegmentMinSize.takeIf { it != Int.MAX_VALUE } ?: -1}"
                     )
                     return@withContext
                 }
                 danmakuSegmentPayloads[segmentIndex] = payload
                 danmakuLoadedSegments.add(segmentIndex)
                 danmakuSegmentCoveredUntilMs[segmentIndex] = segmentIndex.toLong() * DANMAKU_SEGMENT_DURATION_MS
+                recordLoadedDanmakuSegmentSize(payload)
                 PlaybackStartupTrace.log(
                     traceId = context.startupTraceId,
                     startElapsedMs = context.startupTraceStartElapsedMs,
