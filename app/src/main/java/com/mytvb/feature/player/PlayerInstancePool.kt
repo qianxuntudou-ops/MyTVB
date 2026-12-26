@@ -448,7 +448,7 @@ object PlayerInstancePool {
                     .getOrDefault(emptySet())
                 AppLog.i(
                     TAG,
-                    "renderers_factory built extensionMode=PREFER fallback=true " +
+                    "renderers_factory built extensionMode=ON fallback=true " +
                         "softDecoderPreferred=${VideoCodecSupport.isSoftwareDecoderPreferred()} hwCodecs=$hwCodecs"
                 )
             }

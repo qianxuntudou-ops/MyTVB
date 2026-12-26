@@ -33,6 +33,7 @@ import com.mytvb.feature.cctv.vod.CctvPlayInfo
 import com.mytvb.feature.cctv.vod.CctvVodApi
 import com.mytvb.feature.cctv.vod.CctvVodProgressStore
 import com.mytvb.feature.player.settings.PlayerSettingsStore
+import com.mytvb.feature.player.PlayerInstancePool
 import com.mytvb.feature.player.PlayerPlaybackPolicy
 import com.mytvb.feature.player.session.PlaybackService
 import com.mytvb.feature.player.session.PlaybackSessionCoordinator
@@ -1427,7 +1428,9 @@ class CctvVodPlayerActivity : BaseActivity<ActivityCctvVodPlayerBinding>() {
                     }
                 }
             )
+        // 统一渲染器工厂：软解开关实时生效 + 解码器初始化失败自动回退，与其余播放链路一致
         return ExoPlayer.Builder(this)
+            .setRenderersFactory(PlayerInstancePool.createRenderersFactory(this))
             .setMediaSourceFactory(mediaSourceFactory)
             // 缓冲窗口对齐 BT（反编译 NativePlayerActivity:17089：buffer_max_sec
             // 默认 30s，minBufferMs = max/2 = 15s）。此前没设 LoadControl，走 media3
