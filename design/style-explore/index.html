@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>风格探索 · 三方案对比</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: #1B1B1F;
+    color: #d5d7de;
+    font-family: "PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    font-size: 14px;
+  }
+
+  /* ===== 顶部吸顶控制条 ===== */
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    flex: none;
+    min-height: 64px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 8px 18px;
+    background: #16161A;
+    border-bottom: 1px solid #2b2b32;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: #f2f3f7;
+    white-space: nowrap;
+  }
+  .groups {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 22px;
+    flex-wrap: wrap;
+  }
+  .grp { display: flex; align-items: center; gap: 8px; }
+  .glabel { font-size: 12px; color: #8f93a0; white-space: nowrap; }
+  .seg {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    background: #26262c;
+    border: 1px solid #33333b;
+    border-radius: 8px;
+  }
+  .seg button {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: #b9bcc6;
+    font: 13px/1 sans-serif;
+    font-family: inherit;
+    padding: 6px 12px;
+    border-radius: 5px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .seg button:hover { background: #32323a; color: #e8eaf0; }
+  .seg button[aria-pressed="true"] {
+    background: #3f3f49;
+    color: #ffffff;
+    font-weight: 600;
+  }
+  .seg button:focus-visible { outline: 2px solid #7fb0ff; outline-offset: 1px; }
+  .hint { flex: none; font-size: 12px; color: #777b86; white-space: nowrap; }
+
+  /* ===== 三栏主体 ===== */
+  main {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    padding: 14px;
+  }
+  /* 单栏视图:该栏占满全宽 */
+  main.single { grid-template-columns: 1fr; }
+  .col {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: #1f1f24;
+    border: 1px solid #2e2e35;
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .colhead {
+    flex: none;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    background: #222228;
+    border-bottom: 1px solid #2e2e35;
+  }
+  .colhead h2 { margin: 0; font-size: 14px; font-weight: 600; color: #f2f3f7; }
+  .colhead p  { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: #9296a2; }
+  .colhead a {
+    flex: none;
+    font-size: 12px;
+    color: #7fb0ff;
+    text-decoration: none;
+    white-space: nowrap;
+    padding-top: 1px;
+  }
+  .colhead a:hover { text-decoration: underline; }
+
+  /* 画板外壳:占满栏头以下空间;iframe 内部给足大视口(三稿 fit=1 原大居中),
+     再统一 transform 缩放到栏宽——绕开 b 稿窄容器下 margin:auto+origin:center 的跑偏 bug */
+  .frameshell {
+    position: relative;
+    flex: 1;
+    min-height: 480px;
+    overflow: hidden;
+    background: #101013;
+  }
+  .frameshell iframe {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1950px;   /* 横屏内部视口,JS 按方向切换 */
+    height: 1120px;
+    border: 0;
+    background: #101013;
+    transform-origin: 0 0;
+    transform: scale(var(--fs, 0.33));
+  }
+
+  /* ===== 窄屏:上下堆叠 ===== */
+  @media (max-width: 1279.98px) {
+    body { overflow: auto; height: auto; min-height: 100vh; }
+    main { display: block; padding: 14px; }
+    .col { margin-bottom: 14px; }
+    .frameshell { flex: none; height: 70vh; }
+  }
+</style>
+</head>
+<body>
+
+<header id="bar">
+  <h1>风格探索 · 三方案对比</h1>
+  <div class="groups">
+    <div class="grp" role="group" aria-label="页面">
+      <span class="glabel">页面</span>
+      <div class="seg">
+        <button type="button" data-k="page" data-v="home"    aria-pressed="true">首页</button>
+        <button type="button" data-k="page" data-v="detail"  aria-pressed="false">详情</button>
+        <button type="button" data-k="page" data-v="player"  aria-pressed="false">播放器</button>
+      </div>
+    </div>
+    <div class="grp" role="group" aria-label="方向">
+      <span class="glabel">方向</span>
+      <div class="seg">
+        <button type="button" data-k="orient" data-v="landscape" aria-pressed="true">横屏</button>
+        <button type="button" data-k="orient" data-v="portrait"  aria-pressed="false">竖屏</button>
+      </div>
+    </div>
+    <div class="grp" role="group" aria-label="主题">
+      <span class="glabel">主题</span>
+      <div class="seg">
+        <button type="button" data-k="theme" data-v="dark"  aria-pressed="true">黑</button>
+        <button type="button" data-k="theme" data-v="light" aria-pressed="false">白</button>
+      </div>
+    </div>
+    <div class="grp" role="group" aria-label="强调色">
+      <span class="glabel">强调色</span>
+      <div class="seg">
+        <button type="button" data-k="accent" data-v="default" aria-pressed="true">各方案默认</button>
+        <button type="button" data-k="accent" data-v="violet"  aria-pressed="false">紫</button>
+        <button type="button" data-k="accent" data-v="pink"    aria-pressed="false">粉</button>
+        <button type="button" data-k="accent" data-v="blue"    aria-pressed="false">蓝</button>
+      </div>
+    </div>
+    <div class="grp" role="group" aria-label="视图">
+      <span class="glabel">视图</span>
+      <div class="seg">
+        <button type="button" data-k="view" data-v="all" aria-pressed="true">三栏</button>
+        <button type="button" data-k="view" data-v="a"   aria-pressed="false">A</button>
+        <button type="button" data-k="view" data-v="b"   aria-pressed="false">B</button>
+        <button type="button" data-k="view" data-v="c"   aria-pressed="false">C</button>
+      </div>
+    </div>
+  </div>
+  <div class="hint">[1][2][3] 页面 · [L]/[P] 方向 · [T] 主题 · [Q] 放大</div>
+</header>
+
+<main id="cols">
+  <section class="col" id="col-a">
+    <div class="colhead">
+      <div class="meta">
+        <h2>A · BiliCO 原味</h2>
+        <p>BiliCO 的 COUI/ColorOS 语言原样移植;中性灰底 + 卡片容器 + 悬浮玻璃胶囊栏</p>
+      </div>
+      <a href="a-bilico.html" target="_blank" rel="noopener">单独打开</a>
+    </div>
+    <div class="frameshell"><iframe title="方案 A · BiliCO 原味 画板"></iframe></div>
+  </section>
+
+  <section class="col" id="col-b">
+    <div class="colhead">
+      <div class="meta">
+        <h2>B · BiliCO 皮肤 × 我们的骨架</h2>
+        <p>形状/材质/导航栏用 BiliCO,信息架构保留 B 站 TV 官方形态(封面即卡片)</p>
+      </div>
+      <a href="b-bilico-skin.html" target="_blank" rel="noopener">单独打开</a>
+    </div>
+    <div class="frameshell"><iframe title="方案 B · BiliCO 皮肤 画板"></iframe></div>
+  </section>
+
+  <section class="col" id="col-c">
+    <div class="colhead">
+      <div class="meta">
+        <h2>C · MD3 教科书(PiliNara 式)</h2>
+        <p>Material 3 原味,tonal 表面分层 + 卡片容器化 + M3 组件</p>
+      </div>
+      <a href="c-md3.html" target="_blank" rel="noopener">单独打开</a>
+    </div>
+    <div class="frameshell"><iframe title="方案 C · MD3 画板"></iframe></div>
+  </section>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  var state = { page: 'home', orient: 'landscape', theme: 'dark', accent: 'default', view: 'all' };
+  var lastSingle = 'a'; /* [Q] 在三栏与上次的单栏之间来回切 */
+  /* 「各方案默认」= A 用 blue、B 与 C 用 violet */
+  var DEFAULT_ACCENT = { a: 'blue', b: 'violet', c: 'violet' };
+  var frames = [
+    { key: 'a', file: 'a-bilico.html',      iframe: document.querySelector('#col-a iframe') },
+    { key: 'b', file: 'b-bilico-skin.html', iframe: document.querySelector('#col-b iframe') },
+    { key: 'c', file: 'c-md3.html',         iframe: document.querySelector('#col-c iframe') }
+  ];
+
+  /* 内部视口尺寸:保证三稿 fit 恰为 1:1(画板 1920×1080 / 1080×2400 + 各稿 wrap padding) */
+  var INNER = {
+    landscape: { w: 1950, h: 1120 },
+    portrait:  { w: 1200, h: 2430 }
+  };
+
+  function accentFor(key) {
+    return state.accent === 'default' ? DEFAULT_ACCENT[key] : state.accent;
+  }
+  /* 三稿约定:#<page>-<orient>-<theme>-<accent> */
+  function frameUrl(f) {
+    return f.file + '#' + [state.page, state.orient, state.theme, accentFor(f.key)].join('-');
+  }
+  function overviewHash() {
+    return '#' + [state.page, state.orient, state.theme, state.accent, state.view].join('-');
+  }
+
+  function writeHash() {
+    try { history.replaceState(null, '', overviewHash()); } catch (e) { /* file:// 个别环境不支持,仅状态不落 URL */ }
+  }
+
+  /* 内部视口随方向切换,并按外壳尺寸算外层缩放,缩放后在外壳内居中 */
+  function rescale() {
+    var inner = INNER[state.orient];
+    /* 三栏并排 + 横屏:画板紧贴栏头下方 16px 顶对齐;其余(含竖屏)保持居中 */
+    var pinTop = state.view === 'all' && state.orient === 'landscape';
+    frames.forEach(function (f) {
+      var shell = f.iframe.parentNode;
+      var s = Math.min(shell.clientWidth / inner.w, shell.clientHeight / inner.h);
+      if (!isFinite(s) || s <= 0) s = 1;
+      f.iframe.style.width = inner.w + 'px';
+      f.iframe.style.height = inner.h + 'px';
+      f.iframe.style.setProperty('--fs', s.toFixed(4));
+      f.iframe.style.left = Math.max(0, (shell.clientWidth - inner.w * s) / 2) + 'px';
+      f.iframe.style.top = pinTop
+        ? '16px'
+        : Math.max(0, (shell.clientHeight - inner.h * s) / 2) + 'px';
+    });
+  }
+
+  function syncFrames() {
+    frames.forEach(function (f) {
+      var url = frameUrl(f);
+      var replaced = false;
+      /* 优先 replace 避免历史堆积;file:// 跨 iframe 访问被拒时回退为设 src */
+      try {
+        f.iframe.contentWindow.location.replace(url);
+        replaced = true;
+      } catch (e) { replaced = false; }
+      if (!replaced) f.iframe.src = url;
+      f.url = url;
+    });
+  }
+
+  function apply() {
+    document.querySelectorAll('#bar button[data-k]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(state[b.dataset.k] === b.dataset.v));
+    });
+    /* 单栏视图:隐藏其余栏,选中栏占满全宽 */
+    document.getElementById('cols').classList.toggle('single', state.view !== 'all');
+    frames.forEach(function (f) {
+      f.iframe.parentNode.parentNode.style.display =
+        (state.view === 'all' || state.view === f.key) ? '' : 'none';
+    });
+    syncFrames();
+    rescale();
+    writeHash();
+  }
+
+  function set(k, v) {
+    if (state[k] === v) return;
+    state[k] = v;
+    if (k === 'view' && v !== 'all') lastSingle = v;
+    apply();
+  }
+
+  /* 分段按钮 */
+  document.querySelectorAll('#bar button[data-k]').forEach(function (b) {
+    b.addEventListener('click', function () { set(b.dataset.k, b.dataset.v); });
+  });
+
+  /* 顶层键盘快捷键(方向键不拦截,留给 iframe 内焦点) */
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    switch (e.key) {
+      case '1': set('page', 'home');    return;
+      case '2': set('page', 'detail');  return;
+      case '3': set('page', 'player');  return;
+      case 'l': case 'L': set('orient', 'landscape'); return;
+      case 'p': case 'P': set('orient', 'portrait');  return;
+      case 't': case 'T': set('theme', state.theme === 'dark' ? 'light' : 'dark'); return;
+      case 'q': case 'Q': set('view', state.view === 'all' ? lastSingle : 'all'); return;
+    }
+  });
+
+  window.addEventListener('resize', rescale);
+
+  /* ---- 初始状态:总览页自身 hash 还原(#home-landscape-dark-default[-view]) ---- */
+  var m = (location.hash || '').match(/^#(\w+)-(\w+)-(dark|light)-(default|violet|pink|blue)(?:-(all|[abc]))?$/);
+  if (m) {
+    if (['home', 'detail', 'player'].indexOf(m[1]) >= 0) state.page = m[1];
+    if (['landscape', 'portrait'].indexOf(m[2]) >= 0) state.orient = m[2];
+    state.theme = m[3];
+    state.accent = m[4];
+    if (m[5]) { state.view = m[5]; if (state.view !== 'all') lastSingle = state.view; }
+  }
+  apply();
+})();
+</script>
+
+</body>
+</html>

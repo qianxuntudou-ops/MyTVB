@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-accent="violet">
+<head>
+<meta charset="UTF-8">
+<title>尺寸适配规范 · v3</title>
+<link rel="stylesheet" href="base.css">
+<style>
+/* ================================================================
+   04-adaptive · 尺寸适配规范
+   规范页自身固定基准 1×:不声明 adaptive,--u / --ts 恒为 1(base.css fallback),
+   页内一切像素即基准像素;iframe 嵌 01-home 实况(embed 1:1)另按各分辨率渲染。
+   ================================================================ */
+
+/* ---- 规则页(rules)排版 ---- */
+.rg-wrap{ height:100%; padding:22px 28px; display:flex; flex-direction:column; gap:16px; overflow:hidden; }
+.rg-head{ font-size:19px; line-height:1.5; color:var(--text-2); display:flex; align-items:baseline; gap:14px; flex-wrap:wrap; }
+.rg-head b{ color:var(--text); font-size:22px; flex:none; }
+.rg-grid{ display:grid; gap:16px 20px; align-items:start; }
+.adt-card{
+  border:1px solid var(--outline); border-radius:14px; min-width:0;
+  background:color-mix(in oklab, var(--surface), transparent 70%);
+  padding:18px 22px;
+}
+.adt-card h3{ margin:0 0 12px; font-size:22px; color:var(--text); }
+.adt-card p{ margin:0 0 9px; font-size:20px; line-height:1.5; color:var(--text-2); }
+.adt-card p:last-child{ margin-bottom:0; }
+.adt-card b{ color:var(--text); font-weight:700; }
+.adt-card code{
+  font-family:ui-monospace, Consolas, monospace; font-size:.88em;
+  background:var(--fill); color:var(--text); padding:1px 7px; border-radius:6px;
+}
+.adt-table{ border-collapse:collapse; font-size:19px; color:var(--text-2); }
+.adt-table th, .adt-table td{ border:1px solid var(--outline); padding:8px 14px; text-align:left; vertical-align:top; }
+.adt-table th{ background:var(--fill); color:var(--text); font-weight:700; }
+.adt-table .num{ font-variant-numeric:tabular-nums; }
+
+/* ---- 矩阵页(matrix)/ 极限页(limits)排版 ---- */
+.mx-wrap{ height:100%; padding:16px 28px 20px; display:flex; flex-direction:column; gap:12px; overflow:hidden; }
+.mx-head{ font-size:18px; line-height:1.45; color:var(--text-2); flex:none; }
+.mx-grid{ display:grid; gap:14px 20px; align-items:start; justify-content:start; }
+.mx-cell{ display:flex; flex-direction:column; gap:6px; min-width:0; }
+.mx-cell.rowhead{ align-self:end; padding-bottom:30px; }
+.mx-tag{ display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; font-size:17px; line-height:1.35; color:var(--text-2); }
+.mx-tag b{ font-size:19px; color:var(--text); }
+.mx-tag .hl{ color:var(--text); font-weight:600; }
+.mx-tag .chk{ flex-basis:100%; font-size:16px; opacity:.9; }
+.mx-vp{ position:relative; overflow:hidden; flex:none; border:1px solid var(--outline); border-radius:10px; background:var(--video-bg); }
+.mx-vp iframe{ display:block; border:0; background:#000; }
+.lm-body{ flex:1; min-height:0; display:flex; gap:26px; align-items:flex-start; }
+.lm-grid{ display:grid; grid-template-columns:600px 600px; gap:14px 20px; align-items:start; }
+.lm-grid.lm-side{ grid-template-columns:360px; margin-left:auto; }
+</style>
+</head>
+<body>
+<div id="wrap">
+
+  <!-- ============ rules · 横屏 1920×1080(规则四态,固定基准 1×) ============ -->
+  <section class="board l" data-page="rules" data-orient="landscape">
+    <div class="board-cap"><b>rules</b> · landscape 1920×1080 · 尺寸适配规则(本页固定基准 1×)</div>
+
+    <!-- 密度与列数:两张密度表 + 两张公式说明卡(表体数值由 base.js 公式现算) -->
+    <div class="state-view on" data-state="scale">
+      <div class="rg-wrap">
+        <div class="rg-head"><b>设计基准</b>
+          <span>横屏以 <b>1920×1080</b> 全屏为 1×,竖屏以 <b>1080×2400</b> 为 1×;画板内一切尺寸 = 基准值 × <code>--u</code>,字号再 × <code>--ts</code>(文字系数),与字号联动的尺寸用 em。</span>
+        </div>
+        <div class="rg-grid" style="grid-template-columns:1fr 1fr;">
+          <div class="adt-card">
+            <h3>横屏密度(常用分辨率)</h3>
+            <table class="adt-table" data-tbl="dl">
+              <thead><tr><th>分辨率</th><th>密度 designScale</th><th>相对基准(--u 基数)</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <div class="adt-card">
+            <h3>竖屏密度(常用分辨率)</h3>
+            <table class="adt-table" data-tbl="dp">
+              <thead><tr><th>分辨率</th><th>密度 designScale</th><th>相对基准(--u 基数)</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="rg-grid" style="grid-template-columns:1fr 1fr;">
+          <div class="adt-card">
+            <h3>密度公式(移植自 App <code>UiScale.designScale</code>)</h3>
+            <p>横屏 = <b>max(七档表命中档, min(宽 ÷ 1920, 高 ÷ 1008))</b>;竖屏 = <b>min(宽 ÷ 720, 高 ÷ 1280)</b>,下限 0.45。</p>
+            <p><code>--u</code> = 密度 ÷ 基准密度 × 界面缩放(横屏基准密度 1.0、竖屏基准密度 1.5;基准分辨率 + 100% 缩放时 <code>--u</code> = 1,画面与设计稿 1:1)。</p>
+          </div>
+          <div class="adt-card">
+            <h3>列数公式(移植自 App <code>WideScreenGrid.adaptiveSpanCount</code>)</h3>
+            <p>列数 = <b>max(最少列, round(基准列 ÷ 界面缩放) + 卡片偏移)</b>;横屏基准 4 / 最少 2,竖屏基准 2 / 最少 1;超宽屏(宽 ≥ 高 × 2.8,如 5120×1600)基准 8。</p>
+            <p>1080p 横屏:<b data-cols="l"></b>;竖屏 1080×2400:<b data-cols="p"></b>。(紧凑 / 标准 / 大 / 特大,按下表口径现算)</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 三个设置项:三张档位表 + 交叉关系说明卡 -->
+    <div class="state-view" data-state="settings">
+      <div class="rg-wrap">
+        <div class="rg-head"><b>三个设置项</b><span>与 App 设置页「缩放与图片」组一致;三项叠加决定最终列数与字号。</span></div>
+        <div class="rg-grid" style="grid-template-columns:1fr 1fr;">
+          <div class="adt-card">
+            <h3>视频卡片大小(只影响列数)</h3>
+            <table class="adt-table">
+              <thead><tr><th>显示名</th><th>取值</th><th>繁中</th><th>英文</th><th>影响</th></tr></thead>
+              <tbody>
+                <tr><td>紧凑</td><td class="num">+1 列</td><td>緊湊</td><td>Compact</td><td>列数 +1,卡随列数变小</td></tr>
+                <tr><td><b>标准(默认)</b></td><td class="num">0</td><td>標準</td><td>Standard</td><td>基准列数</td></tr>
+                <tr><td>大</td><td class="num">−1 列</td><td>大</td><td>Large</td><td>列数 −1</td></tr>
+                <tr><td>特大</td><td class="num">−2 列</td><td>特大</td><td>Extra large</td><td>列数 −2</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="adt-card">
+            <h3>界面文字大小(只影响字号)</h3>
+            <table class="adt-table">
+              <thead><tr><th>显示名</th><th>取值</th><th>繁中</th><th>英文</th><th>影响</th></tr></thead>
+              <tbody>
+                <tr><td>小</td><td class="num">90%</td><td>—</td><td>Small</td><td>字号 ×0.9</td></tr>
+                <tr><td><b>标准(默认)</b></td><td class="num">100%</td><td>—</td><td>Standard</td><td>字号 ×1.0</td></tr>
+                <tr><td>大</td><td class="num">115%</td><td>—</td><td>Large</td><td>字号 ×1.15</td></tr>
+                <tr><td>特大</td><td class="num">130%</td><td>—</td><td>XL</td><td>字号 ×1.3</td></tr>
+                <tr><td>超大</td><td class="num">150%</td><td>—</td><td>XXL</td><td>字号 ×1.5</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="adt-card">
+            <h3>界面缩放(整体等比 + 列数)</h3>
+            <table class="adt-table">
+              <thead><tr><th>取值</th><th>繁中</th><th>英文</th><th>影响</th></tr></thead>
+              <tbody>
+                <tr><td class="num">80 / 90 / <b>100(默认)</b> / 110 / 125 / 150%</td><td>—</td><td>—</td><td>整体 × 等比系数(<code>--u</code>),且列数 = round(基准列 ÷ 缩放)</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="adt-card">
+            <h3>交叉关系</h3>
+            <p><b>界面缩放</b>:影响整体(<code>--u</code> 等比)<b>且影响列数</b>(round(基准 ÷ 缩放))。</p>
+            <p><b>视频卡片大小</b>:<b>只影响列数</b>(± 偏移),不改密度与字号。</p>
+            <p><b>界面文字大小</b>:<b>只影响字号</b>(<code>--ts</code>),不改布局尺寸与列数。</p>
+            <p>叠加:最终列数 = round(基准列 ÷ 缩放) + 卡片偏移(不少于最少列);最终字号 = 基准字号 × <code>--u</code> × <code>--ts</code>。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 布局规则:四张说明卡 -->
+    <div class="state-view" data-state="layout">
+      <div class="rg-wrap">
+        <div class="rg-head"><b>布局规则</b><span>文字档与外壳的跟随策略 —— 设计稿与落码共同遵守。</span></div>
+        <div class="rg-grid" style="grid-template-columns:1fr 1fr;">
+          <div class="adt-card">
+            <h3>文字档容器跟随</h3>
+            <p>文字档<b>只放大字号</b>;容器用 <b>min-height</b> 跟随撑开、不截断内容。</p>
+            <p>只有显式省略处允许截断:<b>卡片标题两行</b>(line-clamp:2)与 <b>UP 名</b>(ellipsis)。</p>
+            <p><b>图标尺寸不随文字档变</b>(不乘 <code>--ts</code>)。</p>
+            <p><b>封面角标文字与图标不随文字档</b>(播放/弹幕数、时长、热门/充电角标属封面叠加信息,只随界面密度 <code>--u</code>;封面内空间不足时整体裁切,不与时长相撞)。</p>
+          </div>
+          <div class="adt-card">
+            <h3>弹性外壳</h3>
+            <p>侧栏宽 = <b>max(基准宽, 内容撑开)</b>;主区 <b>flex:1</b> 占剩余宽。</p>
+            <p>页签行可横向滚动;竖屏内容区底部<b>预留悬浮底栏高度</b>。</p>
+            <p>滚动区带 <code>--f-pad</code> 焦点安全边距(横 28 / 竖 0,随 <code>--u</code>)。</p>
+          </div>
+          <div class="adt-card">
+            <h3>可读性参考</h3>
+            <p>1080p 正文 <b>24px</b>、辅助 <b>20px</b>;720p 等比后约 <b>16 / 13px</b>。</p>
+            <p>可读性不足时由用户开<b>界面缩放 110% / 125%</b> 补偿,设计不自动换档。</p>
+          </div>
+          <div class="adt-card">
+            <h3>设计安全区</h3>
+            <p>App 侧横屏设计高度按 <b>1008</b> 留安全区(1080 − 72)。</p>
+            <p>密度公式 min(宽 ÷ 1920, <b>高 ÷ 1008</b>) 中的 1008 即来源于此。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 落码对照:现有机制表 + 三个待改点 -->
+    <div class="state-view" data-state="code">
+      <div class="rg-wrap">
+        <div class="rg-head"><b>落码对照</b><span>左 = App 现有机制(设计稿公式与其一一对应);右 = 待改点。</span></div>
+        <div class="rg-grid" style="grid-template-columns:1fr 1fr;">
+          <div class="adt-card">
+            <h3>App 现有机制</h3>
+            <table class="adt-table">
+              <thead><tr><th>机制</th><th>对应规则</th></tr></thead>
+              <tbody>
+                <tr><td><code>UiScale.designScale</code></td><td>密度公式(横七档表 + min 比;竖 min 比,下限 0.45)</td></tr>
+                <tr><td><code>UiCardSize.offset</code></td><td>卡片档列数偏移:紧凑 +1 / 标准 0 / 大 −1 / 特大 −2</td></tr>
+                <tr><td><code>UiTextScale</code> + <code>ScaledTextView</code></td><td>文字档只放大字号(90~150%),容器跟随撑开</td></tr>
+                <tr><td><code>WideScreenGrid.adaptiveSpanCount</code></td><td>列数公式(round(基准 ÷ 缩放) + 偏移;超宽屏基准 8)</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="adt-card">
+            <h3>待改点</h3>
+            <p><b>① 竖屏半屏推荐列数</b>:竖屏播放器半屏「相关推荐」写死 2 列,不受卡片档控制(<code>PortraitPlayerHalfScreenController.kt:250</code>)→ 应接列数公式。</p>
+            <p><b>② 固定高度容器</b>:文字放大时固定高度容器需改为 <code>wrap_content</code> / <code>min_height</code>,避免截断。</p>
+            <p><b>③ 番剧页卡宽</b>:按 180px 基准卡宽另算,不走列数公式。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ matrix · 横屏(首页实况对照矩阵) ============ -->
+  <section class="board l" data-page="matrix" data-orient="landscape">
+    <div class="board-cap"><b>matrix</b> · landscape · 首页实况对照矩阵(iframe 嵌 01-home,embed 1:1)</div>
+
+    <!-- 按分辨率:一行一档(卡片标准档),格由 JS 生成 -->
+    <div class="state-view" data-state="byRes">
+      <div class="mx-wrap">
+        <div class="mx-head">一行一档分辨率 · 卡片标准档 · 缩放 100% · 文字标准。每格 = 真实分辨率首页的 1:1 嵌入(01-home embed),外层 zoom 等比缩到统一预览宽;卡宽 / 标题字号为按公式估算(约)。</div>
+        <div class="mx-grid" data-mx="by-res"></div>
+      </div>
+    </div>
+
+    <!-- 按卡片档:行 = 卡片 4 档,列 = 720p / 1080p / 4K -->
+    <div class="state-view" data-state="byCard">
+      <div class="mx-wrap">
+        <div class="mx-head">行 = 卡片 4 档 · 列 = 720p / 1080p / 4K · 缩放 100% · 文字标准;格下标注列数与卡宽(约)。</div>
+        <div class="mx-grid" data-mx="by-card"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ matrix · 竖屏 1080×2400(首页实况对照矩阵) ============ -->
+  <section class="board p" data-page="matrix" data-orient="portrait">
+    <div class="board-cap"><b>matrix</b> · portrait 1080×2400 · 对照矩阵(竖屏,iframe 嵌 01-home embed)</div>
+
+    <!-- 竖屏按分辨率:5 档纵排,预览宽 ≈ 画板宽 1/3 -->
+    <div class="state-view" data-state="pByRes">
+      <div class="mx-wrap">
+        <div class="mx-head">竖屏 5 档分辨率 · 卡片标准档 · 缩放 100% · 文字标准;预览宽 ≈ 画板宽 1/3,标注同横屏(约值)。</div>
+        <div class="mx-grid" data-mx="p-by-res"></div>
+      </div>
+    </div>
+
+    <!-- 竖屏按卡片档:4 档卡片 × 2 档分辨率 -->
+    <div class="state-view" data-state="pByCard">
+      <div class="mx-wrap">
+        <div class="mx-head">行 = 卡片 4 档 · 列 = 720×1280 / 1080×2400 · 缩放 100% · 文字标准。</div>
+        <div class="mx-grid" data-mx="p-by-card"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ limits · 横屏(极限组合:缩略 + 标注,不做自动检测) ============ -->
+  <section class="board l" data-page="limits" data-orient="landscape">
+    <div class="board-cap"><b>limits</b> · landscape · 极限组合(缩略 + 人工核对;跨 file:// 父页读不到 iframe 内容,不做自动检测)</div>
+    <div class="state-view" data-state="extremes">
+      <div class="mx-wrap">
+        <div class="mx-head">五个极限组合的首页缩略与标注;每格标预期列数与应检查点(文字不截断 / 侧栏不溢出 / 页签可滚入 / 内容不被底栏遮挡),按检查点人工核对。</div>
+        <div class="lm-body">
+          <div class="lm-grid" data-lm="l"></div>
+          <div class="lm-grid lm-side" data-lm="p"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script src="base.js"></script>
+<script>
+/* ---- 页面脚本:注册审阅框架 + 密度表现算 + 矩阵格生成 + iframe 懒加载 ---- */
+ZUI.init({
+  title: '尺寸适配规范',
+  note: '在首页等页面稿的工具条上切换分辨率 / 缩放 / 文字 / 卡片可看实时效果',
+  pages: [
+    { id:'rules', label:'规则', states:[
+      { id:'scale',    label:'密度与列数' },
+      { id:'settings', label:'三个设置项' },
+      { id:'layout',   label:'布局规则' },
+      { id:'code',     label:'落码对照' },
+    ]},
+    /* state id 不带 -(base.js hash 把 state 固定在第 4 段,带 - 会被拆段),故用驼峰 */
+    { id:'matrix', label:'对照矩阵', states:[
+      { id:'byRes',    label:'横屏·按分辨率' },
+      { id:'byCard',   label:'横屏·按卡片档' },
+      { id:'pByRes',   label:'竖屏·按分辨率' },
+      { id:'pByCard',  label:'竖屏·按卡片档' },
+    ]},
+    { id:'limits', label:'极限组合', states:[
+      { id:'extremes', label:'极限组合' },
+    ]},
+  ],
+  states: [{ id:'content', label:'内容' }],
+});
+(function(){
+  'use strict';
+  const A = ZUI.adapt;                                   /* 档位常量(base.js 尺寸适配段) */
+  const fmt = v => String(parseFloat(v.toFixed(3)));     /* 0.667 / 1 / 1.333 / 1.587 */
+  const isWide = (w, h) => h > 0 && w >= h * 2.8;        /* 超宽屏:宽 ≥ 高 × 2.8 */
+  const BASE = { landscape:[1920, 1080], portrait:[1080, 2400] };
+  const pct = z => (Math.round(z * 1000) / 10) + '%';
+
+  /* 估算一组分辨率 + 三设置项下的实况数值(与 base.js 同一条公式;卡宽按首页外壳估算,标「约」) */
+  function metrics(res, orient, ui, card, text){
+    const pp = res.split('x'), w = +pp[0], h = +pp[1];
+    const ds = ZUI.designScale(w, h);
+    const b = BASE[orient];
+    const u = ds / ZUI.designScale(b[0], b[1]) * (ui / 100);
+    const cols = ZUI.colsFor({ orient:orient, ui:ui, card:card, wide:isWide(w, h) });
+    const por = orient === 'portrait';
+    /* 首页外壳占用:横屏左右合计约 288(侧栏区 234 + 右页边 54)、竖屏左右合计约 64,随 --u 缩放 */
+    const avail = por ? w - 64 * u : w - 288 * u;
+    const gap = por ? 20 : 24;
+    const cw = Math.round((avail - (cols - 1) * gap * u) / cols);
+    const fs = Math.round((por ? 30 : 28) * u * (text / 100));   /* 卡片标题基准字号(横 28 / 竖 30) */
+    return { w:w, h:h, ds:ds, u:u, cols:cols, cw:cw, fs:fs };
+  }
+
+  /* 矩阵格:真实像素 iframe(embed 1:1)+ zoom 缩到统一预览宽 + 标注行 */
+  function buildCell(res, orient, o, showW, tagFn){
+    const m = metrics(res, orient, o.ui, o.card, o.text);
+    const seg = ['r=' + res];
+    if (o.ui !== 100) seg.push('u=' + o.ui);
+    if (o.text !== 100) seg.push('t=' + o.text);
+    if (o.card !== 0) seg.push('c=' + o.card);
+    seg.push('embed=1');
+    const url = '01-home.html#home-content-' + orient + '-dark-violet~' + seg.join('~');
+    const z = showW / m.w, dh = Math.round(m.h * z);
+    return '<div class="mx-cell">'
+      + '<div class="mx-vp" style="width:' + showW + 'px;height:' + dh + 'px">'
+      + '<iframe width="' + m.w + '" height="' + m.h + '" loading="lazy" tabindex="-1"'
+      + ' title="' + res.replace('x', '×') + ' ' + orient + ' 首页预览"'
+      + ' data-src="' + url + '" style="zoom:' + z.toFixed(4) + '"></iframe></div>'
+      + '<div class="mx-tag">' + (tagFn ? tagFn(m, z, res) : '') + '</div></div>';
+  }
+  const tagFull = res => (m, z) =>
+    '<b>' + res.replace('x', '×') + '</b><span>×' + fmt(m.u) + ' 基准</span>'
+    + '<span class="hl">' + m.cols + ' 列</span><span>卡宽约 ' + m.cw + 'px</span>'
+    + '<span>标题约 ' + m.fs + 'px</span><span>预览 ' + pct(z) + '</span>';
+  const tagCols = (m, z) =>
+    '<span class="hl">' + m.cols + ' 列</span><span>卡宽约 ' + m.cw + 'px</span><span>预览 ' + pct(z) + '</span>';
+  const cellHead = t => '<div class="mx-cell colhead"><div class="mx-tag"><b>' + t + '</b></div></div>';
+  const rowHead  = t => '<div class="mx-cell rowhead"><div class="mx-tag"><b>' + t + '</b></div></div>';
+  const DEF = { ui:100, card:0, text:100 };
+
+  /* ---- rules·scale:密度表(数值由 designScale 现算,保证与公式一致) ---- */
+  function densRows(list, orient){
+    const b = BASE[orient], bd = ZUI.designScale(b[0], b[1]);
+    return list.map(res => {
+      const pp = res.split('x'), ds = ZUI.designScale(+pp[0], +pp[1]);
+      return '<tr><td class="num">' + res.replace('x', '×') + '</td>'
+        + '<td class="num">' + fmt(ds) + '</td><td class="num">×' + fmt(ds / bd) + '</td></tr>';
+    }).join('');
+  }
+  const dl = document.querySelector('[data-tbl="dl"] tbody');
+  const dp = document.querySelector('[data-tbl="dp"] tbody');
+  if (dl) dl.innerHTML = densRows(A.res.landscape, 'landscape');
+  if (dp) dp.innerHTML = densRows(A.res.portrait, 'portrait');
+  /* 列数示例(现算):1080p 横屏 与 竖屏 1080×2400 各卡片档 */
+  const cex = orient => A.card.map(x => x[1] + ' ' + ZUI.colsFor({ orient:orient, ui:100, card:x[0] })).join(' / ');
+  document.querySelectorAll('[data-cols="l"]').forEach(el => { el.textContent = cex('landscape'); });
+  document.querySelectorAll('[data-cols="p"]').forEach(el => { el.textContent = cex('portrait'); });
+
+  /* ---- matrix·by-res:横屏 6 档(3 列 × 2 行,预览宽统一 600) ---- */
+  const gByRes = document.querySelector('[data-mx="by-res"]');
+  if (gByRes){
+    gByRes.style.gridTemplateColumns = 'repeat(3, 600px)';
+    gByRes.innerHTML = A.res.landscape.map(res =>
+      buildCell(res, 'landscape', DEF, 600, tagFull(res))).join('');
+  }
+
+  /* ---- matrix·by-card:行 = 卡片 4 档 × 列 = 720p/1080p/4K(预览宽 320) ---- */
+  const CARD_COLS = ['1280x720', '1920x1080', '3840x2160'];
+  const gByCard = document.querySelector('[data-mx="by-card"]');
+  if (gByCard){
+    gByCard.style.gridTemplateColumns = '190px repeat(3, 320px)';
+    let html = '<div class="mx-cell rowhead"></div>'
+      + CARD_COLS.map(r => cellHead(r.replace('x', '×'))).join('');
+    A.card.forEach(x => {
+      const off = (x[0] > 0 ? '+' : '') + x[0];
+      html += rowHead(x[1] + ' ' + off);
+      CARD_COLS.forEach(res => {
+        html += buildCell(res, 'landscape', { ui:100, card:x[0], text:100 }, 320, tagCols);
+      });
+    });
+    gByCard.innerHTML = html;
+  }
+
+  /* ---- matrix·p-by-res:竖屏 5 档(3 列,预览宽 330 ≈ 画板宽 1/3) ---- */
+  const gPRes = document.querySelector('[data-mx="p-by-res"]');
+  if (gPRes){
+    gPRes.style.gridTemplateColumns = 'repeat(3, 330px)';
+    gPRes.style.gap = '14px 16px';
+    gPRes.innerHTML = A.res.portrait.map(res =>
+      buildCell(res, 'portrait', DEF, 330, tagFull(res))).join('');
+  }
+
+  /* ---- matrix·p-by-card:行 = 卡片 4 档 × 列 = 720×1280 / 1080×2400(预览宽 230) ---- */
+  const P_COLS = ['720x1280', '1080x2400'];
+  const gPCard = document.querySelector('[data-mx="p-by-card"]');
+  if (gPCard){
+    gPCard.style.gridTemplateColumns = '190px repeat(2, 230px)';
+    let html = '<div class="mx-cell rowhead"></div>'
+      + P_COLS.map(r => cellHead(r.replace('x', '×'))).join('');
+    A.card.forEach(x => {
+      const off = (x[0] > 0 ? '+' : '') + x[0];
+      html += rowHead(x[1] + ' ' + off);
+      P_COLS.forEach(res => {
+        html += buildCell(res, 'portrait', { ui:100, card:x[0], text:100 }, 230, tagCols);
+      });
+    });
+    gPCard.innerHTML = html;
+  }
+
+  /* ---- limits·extremes:五个极限组合(左 2×2 横屏 + 右 1 竖屏) ---- */
+  const CHK = '<span class="chk">应检查:文字不截断 · 侧栏不溢出 · 页签可滚入 · 内容不被底栏遮挡</span>';
+  const EX_L = [
+    { res:'1280x720',  ui:150, text:150, card:-2, name:'① 720p · 缩放 150% · 文字 150% · 特大卡' },
+    { res:'5120x1600', ui:100, text:100, card:0,  name:'③ 5120×1600 超宽 · 全标准' },
+    { res:'1280x720',  ui:80,  text:90,  card:1,  name:'② 720p · 缩放 80% · 文字 90% · 紧凑卡' },
+    { res:'1024x768',  ui:100, text:100, card:0,  name:'④ 1024×768(4:3)· 全标准' },
+  ];
+  const exTag = it => (m, z) =>
+    '<b>' + it.name + '</b><span class="hl">预期 ' + m.cols + ' 列</span>'
+    + '<span>卡宽约 ' + m.cw + 'px</span><span>标题约 ' + m.fs + 'px</span>' + CHK
+    + (it.note ? '<span class="chk">' + it.note + '</span>' : '');   /* 组合本身的配置约束(非缺陷)附注 */
+  const gEL = document.querySelector('[data-lm="l"]');
+  if (gEL){
+    gEL.innerHTML = EX_L.map(it =>
+      buildCell(it.res, 'landscape', { ui:it.ui, card:it.card, text:it.text }, 600, exTag(it))).join('');
+  }
+  const gEP = document.querySelector('[data-lm="p"]');
+  if (gEP){
+    const it = { res:'720x1280', ui:150, text:150, card:-2, name:'⑤ 竖屏 720×1280 · 缩放 150% · 文字 150% · 特大卡',
+      note:'此组合下底栏物理宽度不足,「第 7 个入口露半」不可满足,属配置约束。' };
+    gEP.innerHTML = buildCell(it.res, 'portrait', { ui:it.ui, card:it.card, text:it.text }, 360, exTag(it));
+  }
+
+  /* ---- iframe 懒加载:src 在所属 state 首次显示时才设置;同一 iframe 不重复加载 ----
+     初始扫描已可见画板的 on 视图;此后由 MutationObserver 盯 class 切换(切 state / 切方向均触发) */
+  const armView = v => {
+    if (v.dataset.armed === '1') return;
+    v.dataset.armed = '1';
+    v.querySelectorAll('iframe[data-src]').forEach(f => { f.src = f.dataset.src; });
+  };
+  const mo = new MutationObserver(muts => muts.forEach(m => {
+    if (m.target.classList.contains('on')) armView(m.target);
+  }));
+  document.querySelectorAll('.state-view[data-state]').forEach(v => {
+    mo.observe(v, { attributes:true, attributeFilter:['class'] });
+  });
+  document.querySelectorAll('section.board.on .state-view.on').forEach(armView);
+})();
+</script>
+</body>
+</html>

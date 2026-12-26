@@ -1,0 +1,1078 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-accent="violet">
+<head>
+<meta charset="UTF-8">
+<title>动效与焦点规范 · v3</title>
+<link rel="stylesheet" href="base.css">
+<style>
+/* ================================================================
+   02-motion-focus · 动效与焦点规范(横屏 TV 1920×1080)
+   公共层 base.css / base.js 只读引用;本页额外样式全部写在此处。
+   焦点规则与交互动效逐条实况演示:每个演示格 = 标题 + 参数胶囊 + 舞台,
+   舞台带 data-demo 与 .f(ZUI.demo 循环播放,聚焦 Enter 重播)。
+   ================================================================ */
+
+/* ---- 布局:state 内网格 / 参数胶囊 / 注解 ---- */
+.dgrid{ height:100%; display:grid; gap:16px 28px; padding:20px 54px 34px; align-content:start; }
+.spec-tag{ flex-wrap:wrap; }                    /* chip 多时自然换行,标题不被压缩逐字折行 */
+.spec-tag > b, .spec-tag > span{ flex:none; }
+.dgrid.c2{ grid-template-columns:1fr 1fr; }
+.dgrid.c3{ grid-template-columns:repeat(3,1fr); }
+.chip{ display:inline-flex; align-items:center; flex:none; padding:3px 12px; border-radius:999px;
+  border:1px solid var(--outline); color:var(--text-2); font-size:14px; line-height:1.4; white-space:nowrap; }
+.demo-note{ font-size:20px; color:var(--text-2); line-height:1.5; }
+.demo-note b{ color:var(--text); font-weight:600; }
+
+/* ---- 舞台:overflow 视框内衬 --f-pad(横屏 28px)+ 负 margin 抵消,贴边聚焦描边/glow 不被裁 ---- */
+.stage{ position:relative; overflow:hidden; flex:none;
+  border:1px solid var(--outline); border-radius:14px; background:var(--page);
+  padding:var(--f-pad); }
+.stage-in{ position:relative; margin:calc(var(--f-pad) * -1); height:calc(100% + var(--f-pad) * 2); }
+
+/* ---- 模拟焦点类(静态陈列用;样式复刻 base.css .f:focus 三件套,不依赖真 :focus)
+   .mfz = 基座(常态过渡 80ms + 10% 状态层占位,::before 避开开关把手等组件自身 ::after)
+   .fz = 聚焦态(110ms accent 描边 + 22px glow + scale 1.05 + 10% 状态层)
+   .fz.pressed = 按下(scale .97,130ms) ---- */
+.mfz{ position:relative; cursor:default; border-radius:14px;
+  transition:transform var(--dur-focus-out) var(--ease-std), box-shadow var(--dur-focus-out) var(--ease-std); }
+.mfz::before{ content:""; position:absolute; inset:0; border-radius:inherit; background:transparent; pointer-events:none;
+  transition:background-color var(--dur-focus-out) var(--ease-std); }
+.fz{ outline:3px solid var(--accent); outline-offset:2px; box-shadow:0 0 22px 2px var(--acc-glow);
+  transform:scale(1.05); z-index:3;
+  transition-duration:var(--dur-focus-in); }
+.fz::before{ background:color-mix(in oklab, var(--text), transparent 90%); transition-duration:var(--dur-focus-in); }
+.fz.pressed{ transform:scale(.97); transition-duration:var(--dur-press); }
+
+/* ---- vcard 卡片字级复用(独立容器,不套 .cards-l 时用 .vcl) ---- */
+.vcl .cover{ height:173px; border-radius:19px; }
+.vcl .ct{ font-size:28px; line-height:1.35; height:76px; }
+.vcl .cm{ font-size:24px; }
+
+/* ---- focus-anatomy:放大卡 + 引线标注 + 时间轴 ---- */
+.an-grid{ grid-template-columns:11fr 9fr; }
+.an-zone{ position:absolute; left:50%; top:50%; width:440px; height:443px; margin:-222px 0 0 -220px; }
+.an-co{ position:absolute; font-size:18px; color:var(--text-2); white-space:nowrap; }
+.an-co b{ color:var(--text); font-weight:600; }
+.an-co::before{ content:""; position:absolute; background:var(--outline); }
+.an-co-1{ left:-206px; top:4px; }   .an-co-1::before{ left:calc(100% + 6px); top:15px; width:70px; height:2px; }
+.an-co-2{ right:-214px; top:4px; }  .an-co-2::before{ right:calc(100% + 6px); top:15px; width:70px; height:2px; }
+.an-co-3{ left:-206px; bottom:4px; } .an-co-3::before{ left:calc(100% + 6px); bottom:15px; width:70px; height:2px; }
+.an-co-4{ right:-214px; bottom:4px; } .an-co-4::before{ right:calc(100% + 6px); bottom:15px; width:70px; height:2px; }
+.tl{ display:flex; flex-direction:column; gap:14px; padding:4px 2px; }
+.tl-row{ display:flex; align-items:center; gap:14px; }
+.tl-n{ width:118px; flex:none; font-size:20px; font-weight:600; color:var(--text); }
+.tl-bar{ height:12px; border-radius:6px; flex:none; background:linear-gradient(90deg, var(--acc-fade), var(--accent)); }
+
+/* ---- focus-matrix:组件 × 状态矩阵(缩小陈列 zoom .55) ---- */
+.mx{ zoom:.55; display:grid; grid-template-columns:150px repeat(6,1fr); gap:10px 12px; align-items:center; justify-items:center; }
+.mx-hd{ font-size:22px; font-weight:600; color:var(--text-2); white-space:nowrap; }
+.mx-name{ justify-self:start; font-size:22px; font-weight:600; color:var(--text); white-space:nowrap; }
+.mx-cell{ display:flex; align-items:center; justify-content:center; min-height:56px; }
+.mx-dis{ opacity:.4; filter:saturate(.5); pointer-events:none; }
+.mx-load{ position:relative; display:flex; align-items:center; justify-content:center; }
+.mx-load > .mfz{ opacity:.35; }
+.mx-load .spin{ position:absolute; left:50%; top:50%; margin:-24px 0 0 -24px; }
+.mx-check{ position:absolute; top:10px; right:10px; width:36px; height:36px; border-radius:50%; background:var(--accent);
+  color:var(--on-accent); display:flex; align-items:center; justify-content:center; }
+.mx-check .ic{ width:20px; height:20px; }
+/* 矩阵组件:导航项 / 页签 / 设置行 / 开关 / 列表行(结构与 01-home / base.css 同套) */
+.mx-navitem{ width:120px; height:96px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; color:var(--text-2); }
+.mx-navitem .ic{ font-size:48px; }
+.mx-navitem .lb{ font-size:20px; line-height:1; }
+.mx-navitem.sel{ color:var(--accent); }
+.mx-navitem.sel .lb{ font-weight:700; }
+.mx-tab{ height:64px; padding:0 32px; font-size:26px; }
+.mx-row{ display:flex; align-items:center; gap:16px; width:340px; height:88px; padding:0 24px; border-radius:16px;
+  background:color-mix(in oklab, var(--surface), transparent 40%); color:var(--text); }
+.mx-row .ric{ width:34px; height:34px; flex:none; color:var(--text-2); }
+.mx-row .ric .ic{ width:34px; height:34px; }
+.mx-row .rlb{ flex:1; font-size:24px; }
+.mx-row .rarr{ width:26px; height:26px; flex:none; color:var(--text-2); }
+.mx-row.sel{ background:var(--acc-soft); }
+.mx-row.sel .ric, .mx-row.sel .rarr{ color:var(--accent); }
+.mx-vrow{ display:flex; align-items:center; gap:20px; width:470px; padding:10px; border-radius:16px; }
+.mx-vrow .cover{ position:relative; width:240px; height:135px; border-radius:13px; overflow:hidden; flex:none; }
+.mx-vrow .bd{ flex:1; min-width:0; }
+.mx-vrow .t2{ font-size:24px; line-height:1.4; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.mx-vrow .m2{ margin-top:8px; font-size:20px; color:var(--text-2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mx-vrow.sel{ background:var(--acc-soft); }
+.sw{ position:relative; width:84px; height:46px; border-radius:999px; background:var(--fill); flex:none;
+  transition:background var(--dur-base) var(--ease-in-out); }
+.sw::after{ content:""; position:absolute; left:5px; top:5px; width:36px; height:36px; border-radius:50%; background:var(--text);
+  transition:transform var(--spring-cancel-dur) var(--spring-cancel), background var(--dur-base) var(--ease-in-out); }
+.sw.on{ background:var(--accent); }
+.sw.on::after{ transform:translateX(38px); background:var(--on-accent); }
+.msel.btn--ghost{ border-color:var(--accent); color:var(--accent); }
+.msel.ibtn{ color:var(--accent); background:var(--acc-soft); }
+
+/* ---- focus-move / focus-scroll:全屏实况迷你首页 ---- */
+.mv-wrap, .sv-wrap{ position:absolute; inset:0; }
+.mv-wrap.f:focus, .sv-wrap.f:focus{ transform:none; }        /* 全屏舞台不放大,保留描边/glow */
+.mv-wrap.f:focus::after, .sv-wrap.f:focus::after{ background:transparent; }
+.mv-main, .sv-main{ position:absolute; left:234px; right:54px; top:54px; bottom:28px; display:flex; flex-direction:column; }
+.mv-tabsrow{ flex:none; display:flex; align-items:center; gap:16px; height:64px; }
+.mv-tabsrow .pill{ height:64px; padding:0 32px; font-size:26px; flex:none; }
+.mv-hint{ margin-left:auto; font-size:20px; color:var(--text-2); }
+.mv-body{ flex:1; min-height:0; margin-top:24px; display:flex; justify-content:center; align-items:flex-start; }
+.cards-l.mv4{ grid-template-columns:repeat(4,minmax(0,1fr)); }
+.mv-wrap .rail .nav{ height:auto; }                          /* 迷你首页 6 入口不满格,高度自适应 */
+.sv-tip{ flex:none; display:flex; align-items:center; gap:14px; height:44px; font-size:20px; color:var(--text-2); }
+.sv-scroll{ flex:1; min-height:0; margin-top:10px; overflow-y:auto; scrollbar-width:none;
+  padding:var(--f-pad); margin:calc(var(--f-pad) * -1); }     /* 焦点安全边距:描边/glow 不被滚动容器裁 */
+.sv-scroll::-webkit-scrollbar{ display:none; }
+
+/* ---- focus-rules:规则说明卡 ---- */
+.rule-card{ display:flex; gap:18px; padding:22px 26px; border:1px solid var(--outline); border-radius:16px;
+  background:color-mix(in oklab, var(--surface), transparent 55%); }
+.rc-no{ flex:none; width:44px; height:44px; border-radius:50%; background:var(--acc-fade); color:var(--accent);
+  display:flex; align-items:center; justify-content:center; font-size:22px; font-weight:700; }
+.rc-t{ font-size:24px; font-weight:700; color:var(--text); }
+.rc-d{ margin-top:8px; font-size:20px; line-height:1.55; color:var(--text-2); }
+.rc-d b{ color:var(--text); font-weight:600; }
+.rc-flow{ display:flex; align-items:center; gap:8px; margin-top:12px; flex-wrap:wrap; }
+.rc-flow .chip{ font-size:15px; }
+.rc-arrow{ color:var(--text-2); font-size:16px; }
+.rc-demo{ display:flex; align-items:center; gap:14px; margin-top:14px; }
+
+/* ---- motion-nav:矮版 rail 演示 ---- */
+.demo-rail2{ position:relative; left:0; top:0; height:auto; padding:14px 0; }
+.demo-rail2 .nav{ height:auto; }
+.mn-tabs .pill{ height:64px; padding:0 32px; font-size:26px; flex:none; }
+
+/* ---- motion-transition ---- */
+.pv-page{ position:absolute; inset:14px; border-radius:20px; overflow:hidden; background:var(--surface); }
+.pv-a{ z-index:1; padding:24px; }
+.pv-b{ z-index:2; padding:24px; }
+.pv-tabs{ display:flex; gap:12px; margin-bottom:18px; }
+.pv-tabs .pill{ height:52px; padding:0 24px; font-size:22px; flex:none; }
+.mt-grid{ display:grid; grid-template-columns:repeat(4,1fr); gap:16px; }
+.mt-grid .vcard .cover{ height:110px; border-radius:14px; }
+.mt-grid .vcard .ct{ font-size:20px; line-height:1.35; height:56px; margin-top:6px; }
+.mt-grid .vcard .cm{ font-size:18px; margin-top:6px; }
+.mt-cardzone{ position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:300px; }
+.mt-detail{ position:absolute; inset:14px; border-radius:24px; overflow:hidden; z-index:2; padding:26px 30px; }
+.mt-detail .big{ position:relative; height:270px; border-radius:20px; overflow:hidden; }
+.mt-detail .bt{ font-size:30px; font-weight:700; margin-top:18px; }
+.mt-detail .bm{ margin-top:10px; font-size:22px; color:var(--text-2); }
+.mt-acts{ display:flex; gap:14px; margin-top:20px; }
+
+/* ---- motion-loading ---- */
+.ld-grid{ grid-template-columns:1.75fr 1fr; }
+#ml-main{ zoom:.72; width:139%; }
+.ml-cell2{ display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; padding:0 30px; }
+.ml-ft{ transition:opacity 150ms var(--ease-out); }
+.ml-st{ height:100%; display:flex; align-items:center; justify-content:center; }
+.ml-st .st{ min-height:0; }
+
+/* ---- motion-overlay ---- */
+.ov-under{ position:absolute; inset:0; padding:34px 38px; display:flex; flex-direction:column; gap:18px; }
+.ov-sheet{ height:236px; padding:24px 32px; border-radius:24px 24px 0 0; }
+.ov-sh-t{ font-size:26px; font-weight:700; }
+.ov-sh-list{ margin-top:14px; display:flex; flex-direction:column; }
+.ov-sh-row{ height:52px; display:flex; align-items:center; font-size:22px; color:var(--text-2); }
+.ov-dlg{ width:460px; padding:32px 36px; border-radius:24px; }
+.ov-d-t{ font-size:28px; font-weight:700; }
+.ov-d-d{ margin-top:10px; font-size:22px; color:var(--text-2); }
+.ov-d-acts{ display:flex; justify-content:flex-end; gap:14px; margin-top:26px; }
+
+/* ---- motion-player ---- */
+.pl-stage .stage-in{ display:flex; align-items:center; justify-content:center; }
+.pl-demo .ctrl-top{ height:96px; display:flex; align-items:center; gap:12px; padding:0 26px; }
+.pl-demo .ctrl-top .t{ font-size:26px; font-weight:600; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pl-demo .ctrl-top .ic{ font-size:30px; }
+.pl-demo .ctrl-bottom{ height:150px; padding:14px 26px 16px; display:flex; flex-direction:column; gap:8px; }
+.pl-prog{ position:relative; height:8px; border-radius:4px; background:color-mix(in oklab, var(--text), transparent 82%); flex:none; }
+.pl-prog .fill{ position:absolute; left:0; top:0; bottom:0; width:38%; border-radius:4px; background:var(--accent); }
+.pl-tip{ position:absolute; bottom:20px; left:38%; transform:translateX(-50%); padding:8px 16px; border-radius:12px;
+  background:color-mix(in oklab, var(--surface), transparent 8%); color:var(--text); font-size:20px; font-weight:600;
+  opacity:0; transition:opacity 150ms var(--ease-out); pointer-events:none; white-space:nowrap; }
+.pl-tip.is-open{ opacity:1; }
+.pl-btns{ display:flex; align-items:center; gap:6px; flex:1; min-height:0; }
+.pl-btns .grow{ flex:1; }
+.pl-btns .tm{ font-size:22px; color:var(--text-2); }
+.pl-btns .ibtn .ic{ font-size:30px; }
+.hud.pl-hud-b{ left:22%; top:46%; }
+.hud.pl-hud-v{ left:78%; top:54%; }
+.pl-hud-in{ width:120px; padding:18px 0; border-radius:16px; display:flex; flex-direction:column; align-items:center; gap:14px; }
+.pl-hud-in .ic{ width:36px; height:36px; }
+.pl-bar{ width:10px; height:150px; border-radius:5px; background:color-mix(in oklab, var(--text), transparent 82%); position:relative; overflow:hidden; }
+.pl-bar i{ position:absolute; left:0; right:0; bottom:0; background:var(--text); }
+
+/* ---- motion-feedback ---- */
+.fb-grid{ grid-template-columns:repeat(5,1fr); }
+.fb-grid .stage-in{ display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; }
+.fb-cap{ font-size:17px; color:var(--text-2); text-align:center; line-height:1.4; }
+.follow-btn{ border:2px solid var(--accent); color:var(--accent);
+  transition:background var(--dur-base) var(--ease-in-out), color var(--dur-base) var(--ease-in-out), border-color var(--dur-base) var(--ease-in-out); }
+.follow-btn.on{ background:var(--fill); border-color:transparent; color:var(--text-2); }
+.fb-like.sel{ color:var(--accent); }
+#fb-rows .mx-row{ width:280px; height:72px; }
+
+/* ---- motion-spec:参数速查表 ---- */
+.spec-table{ width:100%; border-collapse:collapse; font-size:19px; }
+.spec-table th{ text-align:left; padding:10px 14px; color:var(--text-2); font-weight:600;
+  border-bottom:1px solid var(--outline); white-space:nowrap; }
+.spec-table td{ padding:8px 14px; vertical-align:middle;
+  border-bottom:1px solid color-mix(in oklab, var(--outline), transparent 55%); }
+.spec-table td.mono{ font-family:ui-monospace, Consolas, monospace; font-size:17px; color:var(--text); white-space:nowrap; }
+.spec-grp td{ color:var(--text-2); font-size:17px; letter-spacing:2px; padding-top:16px; border-bottom:none; }
+
+/* ---- 占位 state-view(属于另一页的状态) ---- */
+.ph-note{ height:100%; display:flex; align-items:center; justify-content:center; color:var(--text-2); font-size:24px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+
+  <!-- ============ focus · 横屏 1920×1080 ============ -->
+  <section class="board l" data-page="focus" data-orient="landscape" data-w="1920" data-h="1080">
+    <div class="board-cap"><b>focus</b> · landscape 1920×1080 · 焦点规范</div>
+
+    <!-- anatomy 焦点态解剖 -->
+    <div class="state-view on" data-state="anatomy">
+      <div class="dgrid an-grid">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>① 焦点态解剖</b><span>.f 三件套:3px accent 描边 + 22px glow + scale 1.05 + 10% 状态层</span></div>
+          <div class="stage" data-demo tabindex="0" style="height:600px">
+            <div class="stage-in">
+              <div class="an-zone" id="an-zone">
+                <div class="an-co an-co-1">放大 <b>1.05</b></div>
+                <div class="an-co an-co-2">描边 <b>3px · accent</b></div>
+                <div class="an-co an-co-3">状态层 <b>10%</b></div>
+                <div class="an-co an-co-4">外发光 <b>22px</b></div>
+              </div>
+            </div>
+          </div>
+          <div class="demo-note"><b>聚焦比失焦慢一点是为了跟手清晰、离场快是为了不拖影。</b></div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>② 三条时间轴</b><span>条长按 110 : 80 : 130 比例</span><span class="chip">cubic-bezier(.2,0,0,1) · --ease-std</span></div>
+          <div class="tl">
+            <div class="tl-row"><span class="tl-n">聚焦进场</span><span class="chip">110ms · --ease-std</span><span class="tl-bar" style="width:169px"></span></div>
+            <div class="tl-row"><span class="tl-n">失焦复位</span><span class="chip">80ms · --ease-std</span><span class="tl-bar" style="width:123px"></span></div>
+            <div class="tl-row"><span class="tl-n">按下确认</span><span class="chip">130ms · scale .97</span><span class="tl-bar" style="width:200px"></span></div>
+          </div>
+          <div class="spec-tag" style="margin-top:16px"><b>③ 循环演示</b><span>聚焦 → 按下 → 失焦</span><span class="chip">110 / 130 / 80ms · Enter 重播</span></div>
+          <div class="stage" data-demo tabindex="0" id="fa-stage" style="height:356px">
+            <div class="stage-in" style="display:flex;align-items:center;justify-content:center">
+              <div id="fa-card" style="width:300px" tabindex="-1"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- matrix 组件 × 状态矩阵 -->
+    <div class="state-view" data-state="matrix">
+      <div class="dgrid" style="grid-template-columns:1fr">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>组件 × 状态矩阵</b><span>9 组件 × 6 状态 · 静态陈列,聚焦态用模拟类呈现(禁用不落焦)</span><span>· 示例缩放 55%</span></div>
+          <div class="mx" id="mx"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- move 焦点移动(实况) -->
+    <div class="state-view" data-state="move">
+      <div class="mv-wrap f" data-demo tabindex="0" id="mv-wrap">
+        <aside class="rail glass">
+          <div class="item f" tabindex="0" role="button" aria-label="搜索"><span data-ic="search"></span><span class="lb">搜索</span></div>
+          <div class="nav" data-rail6></div>
+          <div class="sep"></div>
+          <div class="item f" tabindex="0" role="button" aria-label="设置"><span data-ic="gear"></span><span class="lb">设置</span></div>
+          <div class="act f" tabindex="0" role="button" aria-label="头像,进入我的"><span class="avatar" style="width:44px;height:44px;font-size:20px;background:hsl(30 18% 52%)">我</span></div>
+        </aside>
+        <div class="mv-main">
+          <div class="mv-tabsrow">
+            <div class="tabs hscroll" id="mv-tabs">
+              <div class="pill f sel" tabindex="0">推荐</div>
+              <div class="pill f unsel" tabindex="0">热门</div>
+              <div class="pill f unsel" tabindex="0">历史</div>
+              <div class="pill f unsel" tabindex="0">稍后观看</div>
+              <div class="pill f unsel" tabindex="0">收藏</div>
+            </div>
+            <div class="mv-hint">方向键移动焦点 · Enter 按压 · 自动演示中(按方向键即停)</div>
+          </div>
+          <div class="mv-body"><div class="cards-l mv4" id="mv-grid" style="zoom:.9"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- scroll 焦点带入滚动 -->
+    <div class="state-view" data-state="scroll">
+      <div class="sv-wrap f" data-demo tabindex="0" id="sv-wrap">
+        <aside class="rail glass">
+          <div class="item f" tabindex="0" role="button" aria-label="搜索"><span data-ic="search"></span><span class="lb">搜索</span></div>
+          <div class="nav" data-rail10 data-mask-y></div>
+          <div class="sep"></div>
+          <div class="item f" tabindex="0" role="button" aria-label="设置"><span data-ic="gear"></span><span class="lb">设置</span></div>
+          <div class="act f" tabindex="0" role="button" aria-label="头像,进入我的"><span class="avatar" style="width:44px;height:44px;font-size:20px;background:hsl(30 18% 52%)">我</span></div>
+        </aside>
+        <div class="sv-main">
+          <div class="sv-tip"><b style="color:var(--text)">9 入口侧栏(上下渐隐)+ 6 行长网格</b><span class="chip">带入 200ms · --ease-out · 每 2s 自动 ↓</span><span>方向键手动试,按方向键即停自动演示</span></div>
+          <div class="sv-scroll"><div class="cards-l mv4" id="sv-grid"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- rules 焦点规则速查 -->
+    <div class="state-view" data-state="rules">
+      <div class="dgrid" style="grid-template-columns:1fr 1fr; gap:16px 24px;">
+        <div class="rule-card">
+          <div class="rc-no">1</div>
+          <div class="rc-bd">
+            <div class="rc-t">落焦四层回退</div>
+            <div class="rc-d">切页 / 切状态后按四级顺序找落点,找到即停:</div>
+            <div class="rc-flow"><span class="chip">视图内 [data-autofocus]</span><span class="rc-arrow">→</span><span class="chip">画板 [data-autofocus]</span><span class="rc-arrow">→</span><span class="chip">视图首个 .f</span><span class="rc-arrow">→</span><span class="chip">画板首个 .f</span></div>
+          </div>
+        </div>
+        <div class="rule-card">
+          <div class="rc-no">2</div>
+          <div class="rc-bd">
+            <div class="rc-t">上下移动须有水平投影重叠</div>
+            <div class="rc-d">上 / 下的候选必须与当前元素<b>有水平投影重叠(overlap &gt; 0)</b>,避免纵向跨栏误跳左侧导航;该方向完全不存在重叠候选时,才放宽为全部候选。</div>
+          </div>
+        </div>
+        <div class="rule-card">
+          <div class="rc-no">3</div>
+          <div class="rc-bd">
+            <div class="rc-t">左右进出导航栏</div>
+            <div class="rc-d">只有<b>向左</b>才进入左侧导航栏,<b>从导航向右</b>才回到内容区;左 / 右移动不做投影约束,允许跨栏。</div>
+          </div>
+        </div>
+        <div class="rule-card">
+          <div class="rc-no">4</div>
+          <div class="rc-bd">
+            <div class="rc-t">向上进入页签行优先落选中项</div>
+            <div class="rc-d">向上进入页签行时,优先落在<b>带选中态的页签</b>(.sel / aria-selected);页签行无选中项才维持几何落点。</div>
+          </div>
+        </div>
+        <div class="rule-card">
+          <div class="rc-no">5</div>
+          <div class="rc-bd">
+            <div class="rc-t">竖屏不落焦</div>
+            <div class="rc-d">竖屏是触屏形态:<b>无焦点圈、方向键不接管</b>、--f-pad 为 0(不需要安全边距)。</div>
+          </div>
+        </div>
+        <div class="rule-card">
+          <div class="rc-no">6</div>
+          <div class="rc-bd">
+            <div class="rc-t">含焦点的滚动容器必须带 --f-pad</div>
+            <div class="rc-d">overflow 容器内含 .f 时:<b>padding: var(--f-pad) + 负 margin 抵消</b>(横屏 28px),否则聚焦描边 / glow 会被裁切边界吃掉。</div>
+          </div>
+        </div>
+        <div class="rule-card">
+          <div class="rc-no">7</div>
+          <div class="rc-bd">
+            <div class="rc-t">选中 ≠ 聚焦</div>
+            <div class="rc-d"><b>焦点描边 accent</b> 表示「你在这」;<b>选中指示器</b>(页签胶囊 / 侧栏弱 accent 底)表示「这是当前页」,两者可同时出现在不同元素上。</div>
+            <div class="rc-demo">
+              <div class="pill mx-tab sel">推荐(选中)</div>
+              <div class="pill mx-tab unsel mfz fz">历史(聚焦)</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 以下为「动效」页的状态占位 -->
+    <div class="state-view" data-state="nav"><div class="ph-note">「指示器」演示在「动效」页 —— 工具条切到「动效」页查看(快捷键 2)</div></div>
+    <div class="state-view" data-state="transition"><div class="ph-note">「页面转场」演示在「动效」页 —— 工具条切到「动效」页查看(快捷键 2)</div></div>
+    <div class="state-view" data-state="loading"><div class="ph-note">「加载进场」演示在「动效」页 —— 工具条切到「动效」页查看(快捷键 2)</div></div>
+    <div class="state-view" data-state="overlay"><div class="ph-note">「弹层」演示在「动效」页 —— 工具条切到「动效」页查看(快捷键 2)</div></div>
+    <div class="state-view" data-state="player"><div class="ph-note">「播放器」演示在「动效」页 —— 工具条切到「动效」页查看(快捷键 2)</div></div>
+    <div class="state-view" data-state="feedback"><div class="ph-note">「控件反馈」演示在「动效」页 —— 工具条切到「动效」页查看(快捷键 2)</div></div>
+    <div class="state-view" data-state="spec"><div class="ph-note">「参数速查表」在「动效」页 —— 工具条切到「动效」页查看(快捷键 2)</div></div>
+  </section>
+
+  <!-- ============ motion · 横屏 1920×1080 ============ -->
+  <section class="board l" data-page="motion" data-orient="landscape" data-w="1920" data-h="1080">
+    <div class="board-cap"><b>motion</b> · landscape 1920×1080 · 动效规范</div>
+
+    <!-- nav 导航与页签指示器 -->
+    <div class="state-view on" data-state="nav">
+      <div class="dgrid c2">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>① 侧栏导航指示器</b><span>.nav-ind 竖向 translateY</span><span class="chip">--spring-cancel spring(.88, 280)</span><span class="chip">每 1.6s 切换 · Enter 重播</span></div>
+          <div class="stage" data-demo tabindex="0" id="mn-stage-l" style="height:530px">
+            <div class="stage-in" style="display:flex;align-items:center;justify-content:center">
+              <div class="rail glass demo-rail2"><div class="nav" id="mn-nav"></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>② 页签胶囊指示器</b><span>.tab-ind</span><span class="chip">位置 spring(.9, 246.7)</span><span class="chip">宽度 spring(.7, 195)</span><span class="chip">高度 spring(.5, 195) · 挤压拉伸</span><span>· 示例缩放 80%</span></div>
+          <div class="stage" data-demo tabindex="0" id="mn-stage-r" style="height:530px">
+            <div class="stage-in" style="display:flex;align-items:center;justify-content:center">
+              <div class="tabs mn-tabs" id="mn-tabs" style="zoom:.8">
+                <div class="pill sel">推荐</div>
+                <div class="pill unsel">热门</div>
+                <div class="pill unsel">历史</div>
+                <div class="pill unsel">稍后观看</div>
+                <div class="pill unsel">收藏</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- transition 页面转场 -->
+    <div class="state-view" data-state="transition">
+      <div class="dgrid c2">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>① 卡片展开成详情页</b><span>ZUI.flip 共享元素</span><span class="chip">420ms · --ease-expand</span><span class="chip">返回 spring(.78, 160)</span><span class="chip">停 800ms · Enter 重播</span></div>
+          <div class="stage" data-demo tabindex="0" id="mt-stage1" style="height:540px">
+            <div class="stage-in">
+              <div class="mt-cardzone" id="mt-card"></div>
+              <div class="mt-detail" id="mt-ghost" style="visibility:hidden">
+                <div class="big"><div class="ph ph-9"></div><div class="cover-scrim"></div><div class="cover-dur">12:09</div></div>
+                <div class="bt">深夜厨房:一锅咖喱牛腩的耐心</div>
+                <div class="bm">阿飞的厨房 · 52.1万播放 · 7312 弹幕</div>
+                <div class="mt-acts"><button class="btn btn--primary btn--sm">立即播放</button><button class="btn btn--ghost btn--sm">收藏</button></div>
+              </div>
+            </div>
+          </div>
+          <div class="demo-note">圆角随动画线性插值(19px → 24px);返回时改走返回弹簧,收尾带回弹。</div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>② 页面滑入 + 视差</b><span>ZUI.pagePush / pagePop</span><span class="chip">320ms · --ease-move</span><span class="chip">旧页 -25% + 压暗 .45</span><span class="chip">Enter 重播</span></div>
+          <div class="stage" data-demo tabindex="0" id="mt-stage2" style="height:540px">
+            <div class="stage-in">
+              <div class="pv-page pv-a" id="mt-pa">
+                <div class="pv-tabs">
+                  <div class="pill sel mx-tab" style="height:52px;padding:0 24px;font-size:22px">推荐</div>
+                  <div class="pill unsel mx-tab" style="height:52px;padding:0 24px;font-size:22px">热门</div>
+                  <div class="pill unsel mx-tab" style="height:52px;padding:0 24px;font-size:22px">影视</div>
+                </div>
+                <div class="mt-grid" id="mt-pagrid"></div>
+              </div>
+              <div class="pv-page pv-b" id="mt-pb" style="transform:translateX(100%)">
+                <div class="big" style="position:relative;height:250px;border-radius:20px;overflow:hidden">
+                  <div class="ph ph-7"></div><div class="cover-scrim"></div><div class="cover-dur">31:05</div>
+                </div>
+                <div class="bt" style="font-size:28px;font-weight:700;margin-top:16px">手作木工:给女儿做一张不会摇晃的书桌</div>
+                <div class="bm" style="margin-top:8px;font-size:20px;color:var(--text-2)">木头与工具 · 15.2万播放 · 2103 弹幕</div>
+                <div class="mt-acts"><button class="btn btn--primary btn--sm">立即播放</button><button class="btn btn--ghost btn--sm">收藏</button></div>
+              </div>
+            </div>
+          </div>
+          <div class="demo-note">新页从右滑入,下层页反向平移 25% 并压暗;返回反向播放(pagePop)。</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- loading 加载与内容进场 -->
+    <div class="state-view" data-state="loading">
+      <div class="dgrid ld-grid">
+        <div class="spec-cell" style="grid-row:span 2">
+          <div class="spec-tag"><b>① 骨架 → 内容溶解 → 依次进场</b><span>循环 4s 一轮 · Enter 重播</span><span class="chip">光带 1250ms linear</span><span class="chip">溶解 260ms scale .975→1 + 10px→0</span><span class="chip">stagger 220ms / 步进 40ms</span></div>
+          <div class="stage" data-demo tabindex="0" id="ml-stage1" style="height:560px">
+            <div class="stage-in" style="display:flex;align-items:center;justify-content:center;overflow:hidden">
+              <div class="cards-l" id="ml-main"></div>
+            </div>
+          </div>
+          <div class="demo-note">骨架光带宽度 = 容器 100%,行程 translateX <b>-100% → +100%</b>(两倍宽,1250ms 线性循环);内容进场为展开型溶解 + 列表逐项上浮 12px。</div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>② 列表尾部</b><span>加载中 → 没有更多了</span><span class="chip">150ms 淡切</span></div>
+          <div class="stage" data-demo tabindex="0" id="ml-stage2" style="height:220px">
+            <div class="stage-in ml-cell2">
+              <div class="ft ml-ft" id="ml-ft"></div>
+            </div>
+          </div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>③ 全页加载</b><span>.st.st--loading(静态陈列)</span><span class="chip">spinner 900ms linear</span></div>
+          <div class="stage" style="height:220px">
+            <div class="stage-in ml-st">
+              <div class="st st--loading"><div class="spin spin--m"></div><div class="st-desc">加载中…</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- overlay 弹层 -->
+    <div class="state-view" data-state="overlay">
+      <div class="dgrid c3">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>① 底部面板</b><span>.sheet</span><span class="chip">上滑 250ms · --ease-move</span><span class="chip">出 150ms · --ease-in</span><span class="chip">错开 0ms</span></div>
+          <div class="stage" data-demo tabindex="0" id="mo-stage1" style="height:440px">
+            <div class="stage-in">
+              <div class="ov-under">
+                <div class="sk sk-line sk-line--t w55"></div>
+                <div class="sk sk-line w90"></div>
+                <div class="sk sk-line w70"></div>
+                <div class="sk sk-line w90"></div>
+                <div class="sk sk-line w40"></div>
+              </div>
+              <div class="sheet ov-sheet glass" id="mo-sheet">
+                <div class="ov-sh-t">选集(共 12 集)</div>
+                <div class="ov-sh-list">
+                  <div class="ov-sh-row">第 1 集 · 开工量尺</div>
+                  <div class="ov-sh-row">第 2 集 · 装订龙骨</div>
+                  <div class="ov-sh-row">第 3 集 · 上漆与收边</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>② 居中对话框 + 遮罩</b><span>.dlg + .mask</span><span class="chip">scale .96→1 + 淡入 200ms</span><span class="chip">遮罩不透明度 .6 · 200ms</span><span class="chip">错开 400ms</span></div>
+          <div class="stage" data-demo tabindex="0" id="mo-stage2" style="height:440px">
+            <div class="stage-in">
+              <div class="ov-under">
+                <div class="sk sk-line sk-line--t w55"></div>
+                <div class="sk sk-line w90"></div>
+                <div class="sk sk-line w70"></div>
+                <div class="sk sk-line w90"></div>
+                <div class="sk sk-line w40"></div>
+              </div>
+              <div class="mask" id="mo-mask"></div>
+              <div class="dlg ov-dlg glass" id="mo-dlg">
+                <div class="ov-d-t">清空播放记录?</div>
+                <div class="ov-d-d">清空后不可恢复,确定继续吗?</div>
+                <div class="ov-d-acts"><button class="btn btn--ghost btn--sm">取消</button><button class="btn btn--primary btn--sm">清空</button></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>③ Toast</b><span>.toast</span><span class="chip">淡入 200ms</span><span class="chip">停留 2200ms</span><span class="chip">淡出 150ms</span><span class="chip">错开 800ms</span></div>
+          <div class="stage" data-demo tabindex="0" id="mo-stage3" style="height:440px">
+            <div class="stage-in">
+              <div class="ov-under">
+                <div class="sk sk-line sk-line--t w55"></div>
+                <div class="sk sk-line w90"></div>
+                <div class="sk sk-line w70"></div>
+                <div class="sk sk-line w90"></div>
+                <div class="sk sk-line w40"></div>
+              </div>
+              <div class="toast" id="mo-toast">已加入稍后再看</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- player 播放器 -->
+    <div class="state-view" data-state="player">
+      <div class="dgrid" style="grid-template-columns:1fr">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>播放器控制层</b><span>上下控制条 + HUD + 三键爆发 + 进度气泡</span><span class="chip">控制条 200ms · --ease-move / 出 150ms · 平移 1/3 自身高</span><span class="chip">HUD 140 / 220ms</span><span class="chip">burst 460ms 错峰 0 / 75 / 150ms</span><span class="chip">循环:显示 → 停 1.2s → 隐藏</span></div>
+          <div class="stage pl-stage" data-demo tabindex="0" id="mp-stage" style="height:660px">
+            <div class="stage-in">
+              <div class="demo-video pl-demo">
+                <div class="ph-video"></div>
+                <div class="ctrl-top glass" id="mp-top">
+                  <span class="t">深夜厨房:一锅咖喱牛腩的耐心</span>
+                  <button class="ibtn" tabindex="-1" data-ic="lock"></button>
+                  <button class="ibtn" tabindex="-1" data-ic="gear"></button>
+                </div>
+                <div class="ctrl-bottom glass" id="mp-bot">
+                  <div class="pl-prog"><div class="fill"></div><div class="pl-tip num" id="mp-tip">12:36 / 24:36</div></div>
+                  <div class="pl-btns">
+                    <button class="ibtn" tabindex="-1" data-ic="prev"></button>
+                    <button class="ibtn" tabindex="-1" data-icf="play"></button>
+                    <button class="ibtn" tabindex="-1" data-ic="next"></button>
+                    <span class="tm num">12:36 / 24:36</span>
+                    <span class="grow"></span>
+                    <button class="ibtn" tabindex="-1" id="mp-like" data-ic="like"></button>
+                    <button class="ibtn burst-2" tabindex="-1" id="mp-coin" data-ic="coin"></button>
+                    <button class="ibtn burst-3" tabindex="-1" id="mp-star" data-ic="star"></button>
+                    <button class="ibtn" tabindex="-1" data-ic="full2"></button>
+                  </div>
+                </div>
+                <div class="hud glass pl-hud-b pl-hud-in" id="mp-hudb">
+                  <span data-ic="sun"></span><div class="pl-bar"><i style="height:62%"></i></div>
+                </div>
+                <div class="hud glass pl-hud-v pl-hud-in" id="mp-hudv">
+                  <span data-ic="vol"></span><div class="pl-bar"><i style="height:45%"></i></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="demo-note">顶部控制条下滑、底部上滑,均伴随自身高度 1/3 的平移视差(--peek 默认 33%);进度条为直线,拖动时上方浮出时间气泡。</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- feedback 控件反馈 -->
+    <div class="state-view" data-state="feedback">
+      <div class="dgrid fb-grid">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>① 按压缩放</b></div>
+          <div class="stage" data-demo tabindex="0" id="fb-s1" style="height:300px">
+            <div class="stage-in">
+              <button class="btn btn--primary mfz" id="fb-press" tabindex="-1">确认播放</button>
+              <div class="fb-cap">scale .97 · 130ms<br>--dur-press</div>
+            </div>
+          </div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>② 开关把手</b></div>
+          <div class="stage" data-demo tabindex="0" id="fb-s2" style="height:300px">
+            <div class="stage-in">
+              <div class="sw" id="fb-sw"></div>
+              <div class="fb-cap">把手 translateX<br>--spring-cancel spring(.88, 280)</div>
+            </div>
+          </div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>③ 关注按钮</b></div>
+          <div class="stage" data-demo tabindex="0" id="fb-s3" style="height:300px">
+            <div class="stage-in">
+              <button class="btn follow-btn" id="fb-follow" tabindex="-1">+ 关注</button>
+              <div class="fb-cap">底色 / 文字 / 描边 220ms<br>--dur-base · --ease-in-out</div>
+            </div>
+          </div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>④ 列表项选中</b></div>
+          <div class="stage" data-demo tabindex="0" id="fb-s4" style="height:300px">
+            <div class="stage-in" id="fb-rows">
+              <div class="mx-row sel" tabindex="-1"><span class="ric" data-ic="gear"></span><span class="rlb">播放设置</span><span class="rarr" data-ic="arr"></span></div>
+              <div class="mx-row" tabindex="-1"><span class="ric" data-ic="dm"></span><span class="rlb">弹幕设置</span><span class="rarr" data-ic="arr"></span></div>
+              <div class="fb-cap">选中 acc-soft 底 · 220ms</div>
+            </div>
+          </div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑤ 图标按钮点赞</b></div>
+          <div class="stage" data-demo tabindex="0" id="fb-s5" style="height:300px">
+            <div class="stage-in">
+              <button class="ibtn fb-like" id="fb-like" tabindex="-1" data-ic="like"></button>
+              <div class="fb-cap">光圈爆发 460ms<br>scale .4→1.8 · --ease-out</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- spec 参数速查表 -->
+    <div class="state-view" data-state="spec">
+      <div class="dgrid" style="grid-template-columns:1fr">
+        <div class="spec-tag"><b>参数速查表</b><span>时长全部 calc(Xms / var(--speed)) 受工具条「速度」全局缩放;弹簧由 ZUI.spring 按阻尼弹簧方程采样为 linear()</span></div>
+        <table class="spec-table" id="spec"></table>
+      </div>
+    </div>
+
+    <!-- 以下为「焦点」页的状态占位 -->
+    <div class="state-view" data-state="anatomy"><div class="ph-note">「焦点解剖」演示在「焦点」页 —— 工具条切到「焦点」页查看(快捷键 1)</div></div>
+    <div class="state-view" data-state="matrix"><div class="ph-note">「状态矩阵」在「焦点」页 —— 工具条切到「焦点」页查看(快捷键 1)</div></div>
+    <div class="state-view" data-state="move"><div class="ph-note">「焦点移动」实况在「焦点」页 —— 工具条切到「焦点」页查看(快捷键 1)</div></div>
+    <div class="state-view" data-state="scroll"><div class="ph-note">「带入滚动」实况在「焦点」页 —— 工具条切到「焦点」页查看(快捷键 1)</div></div>
+    <div class="state-view" data-state="rules"><div class="ph-note">「规则速查」在「焦点」页 —— 工具条切到「焦点」页查看(快捷键 1)</div></div>
+  </section>
+
+</div>
+
+<script src="base.js"></script>
+<script>
+/* ---- 页面脚本:注册审阅框架 + 生成演示内容 + 注册循环演示 ---- */
+ZUI.init({
+  title: '动效与焦点规范',
+  note: '方向键移动焦点,Enter 重播当前演示;工具条「速度」可慢放看细节',
+  pages: [
+    { id:'focus', label:'焦点', states: [
+      { id:'anatomy',  label:'焦点解剖' },
+      { id:'matrix',   label:'状态矩阵' },
+      { id:'move',     label:'焦点移动' },
+      { id:'scroll',   label:'带入滚动' },
+      { id:'rules',    label:'规则速查' },
+    ]},
+    { id:'motion', label:'动效', states: [
+      { id:'nav',        label:'指示器' },
+      { id:'transition', label:'页面转场' },
+      { id:'loading',    label:'加载进场' },
+      { id:'overlay',    label:'弹层' },
+      { id:'player',     label:'播放器' },
+      { id:'feedback',   label:'控件反馈' },
+      { id:'spec',       label:'参数速查表' },
+    ]},
+  ],
+});
+(function(){
+  'use strict';
+  const I = ZUI.icon, IF = ZUI.iconF;
+  const D = ZUI.duration;                       /* token → 当前速度下毫秒 */
+  const ms = v => Math.round(v / ZUI.speed());  /* 非 token 固定值也随速度缩放 */
+  const $ = s => document.querySelector(s);
+
+  /* 内联线性图标(公共库没有的三个) */
+  const SVG = (p, w) => '<svg class="ic" style="width:' + (w || 24) + 'px;height:' + (w || 24) + 'px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>';
+  const CHK20 = SVG('<path d="m5 12.5 4.6 4.6L19 7.4"/>', 22);
+  const ARR   = SVG('<path d="m9 5 7 7-7 7"/>');
+  const SUN   = SVG('<circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.2 5.2l1.7 1.7M17.1 17.1l1.7 1.7M18.8 5.2l-1.7 1.7M6.9 17.1l-1.7 1.7"/>');
+  const VOL   = SVG('<path d="M4 9.4v5.2h3.4L12 18.6V5.4L7.4 9.4z"/><path d="M15.5 9a4.4 4.4 0 0 1 0 6M18 6.6a8 8 0 0 1 0 10.8"/>');
+
+  /* ---- mock 数据:与 01-home 同一批(12 张) ---- */
+  const CARDS = [
+    { t:'深度拆解国产 3A 的战斗系统:从闪避判定到韧性条', u:'老戴在此', v:'128.6万', d:'1.2万', dur:'24:36' },
+    { t:'一个人把 30 平米老破小改成全能工作室(全记录)', u:'一只宅千代', v:'46.8万', d:'3866', dur:'16:02' },
+    { t:'【4K】川西雪山星空延时摄影·秋季篇', u:'风光像素', v:'8.9万', d:'1024', dur:'08:15' },
+    { t:'用三个月学会了滑板,这是我能做到的动作', u:'滑板小林', v:'23.4万', d:'5420', dur:'11:48' },
+    { t:'经济学人:为什么物价上涨时你的工资没涨', u:'财经简读', v:'301万', d:'4.8万', dur:'19:27' },
+    { t:'手作木工:给女儿做一张不会摇晃的书桌', u:'木头与工具', v:'15.2万', d:'2103', dur:'31:05' },
+    { t:'街拍上海:武康路的一个下午', u:'城市漫游指南', v:'9.6万', d:'877', dur:'06:42' },
+    { t:'从零写一个数据库引擎 EP.07:B+树插入与分裂', u:'程序员老张', v:'18.3万', d:'2960', dur:'42:18' },
+    { t:'深夜厨房:一锅咖喱牛腩的耐心', u:'阿飞的厨房', v:'52.1万', d:'7312', dur:'12:09' },
+    { t:'猫咪观察日记:三只猫的领地战争', u:'橘座本座', v:'88.4万', d:'1.5万', dur:'07:33' },
+    { t:'骑行台湾环岛 D-3:苏花公路的雨', u:'在路上', v:'6.3万', d:'512', dur:'14:51' },
+    { t:'AI 能写出合格的高考作文吗?实测 6 个模型', u:'科技临界点', v:'210万', d:'3.2万', dur:'22:44' },
+  ];
+  /* App 侧栏真实入口(与 01-home 同源) */
+  const NAV = [
+    ['首页','home'], ['分区','cat'], ['动态','dyn'], ['直播','live'],
+    ['电视直播','cctv-live'], ['影视','cctv-vod'], ['广播','radio'], ['红果短剧','fruit'],
+    ['我的','me'],
+  ];
+  const navItemHTML = ([n, k], i) =>
+    '<div class="item f' + (i === 0 ? ' sel' : '') + '" tabindex="0">' + I(k) + '<span class="lb">' + n + '</span></div>';
+
+  /* ---- 视频卡(封面即卡片,结构照 01-home cardHTML) ---- */
+  function cardHTML(c, i, focus){
+    return '<div class="vcard' + (focus ? ' f" tabindex="0"' : '"') + '>'
+      + '<div class="cover"><div class="ph ph-' + (i % 12 + 1) + '"></div>'
+      + '<div class="cover-scrim"></div>'
+      + '<div class="cover-meta"><span>' + I('play-f') + c.v + '</span><span>' + I('dm') + c.d + '</span></div>'
+      + '<div class="cover-dur">' + c.dur + '</div></div>'
+      + '<div class="ct">' + c.t + '</div>'
+      + '<div class="cm"><span class="ava">' + c.u[0] + '</span><span class="upn">' + c.u + '</span></div></div>';
+  }
+  /* 任意宽高演示卡(cover 16:9 由调用方定) */
+  function demoCard(i, w, coverH, r, cls){
+    const c = CARDS[i];
+    return '<div class="vcard vcl ' + (cls || '') + '" style="width:' + w + 'px">'
+      + '<div class="cover" style="height:' + coverH + 'px;border-radius:' + r + 'px"><div class="ph ph-' + (i % 12 + 1) + '"></div>'
+      + '<div class="cover-scrim"></div>'
+      + '<div class="cover-meta"><span>' + I('play-f') + c.v + '</span><span>' + I('dm') + c.d + '</span></div>'
+      + '<div class="cover-dur">' + c.dur + '</div></div>'
+      + '<div class="ct">' + c.t + '</div>'
+      + '<div class="cm"><span class="ava">' + c.u[0] + '</span><span class="upn">' + c.u + '</span></div></div>';
+  }
+  function miniCard(i){
+    const c = CARDS[i];
+    return '<div class="vcard"><div class="cover"><div class="ph ph-' + (i % 12 + 1) + '"></div><div class="cover-dur">' + c.dur + '</div></div>'
+      + '<div class="ct">' + c.t + '</div><div class="cm"><span class="upn">' + c.u + '</span></div></div>';
+  }
+  const skCard = '<div class="sk-card">'
+    + '<div class="sk sk-cover"></div>'
+    + '<div class="sk sk-line sk-line--t w90"></div>'
+    + '<div class="sk sk-line w55"></div>'
+    + '<div class="sk-meta"><div class="sk sk-ava"></div><div class="sk sk-line w40"></div></div>'
+    + '</div>';
+
+  /* ---- data-ic / data-icf 图标占位 ---- */
+  document.querySelectorAll('[data-ic]').forEach(el => { el.innerHTML = el.dataset.ic === 'sun' ? SUN : el.dataset.ic === 'vol' ? VOL : el.dataset.ic === 'arr' ? ARR : I(el.dataset.ic); });
+  document.querySelectorAll('[data-icf]').forEach(el => { el.innerHTML = IF(el.dataset.icf); });
+
+  /* ================= focus · anatomy ================= */
+  $('#an-zone').insertAdjacentHTML('beforeend', demoCard(8, 440, 247, 28, 'mfz fz'));
+  const anCard = $('#an-zone .vcard');
+  anCard.setAttribute('tabindex', '-1');
+  const faCardBox = $('#fa-card');
+  faCardBox.innerHTML = demoCard(2, 300, 173, 19, 'mfz');
+  const faCard = faCardBox.querySelector('.vcard');
+  /* 左大卡:每 3s 重播一次「聚焦进场」(移除 → 900ms 后恢复 fz) */
+  ZUI.demo($('#an-zone').closest('.stage'), () => {
+    anCard.classList.remove('fz');
+    setTimeout(() => anCard.classList.add('fz'), ms(900));
+  }, { interval: 3000 });
+  /* 右小卡:聚焦 → 按下 → 失焦 */
+  ZUI.demo($('#fa-stage'), () => {
+    faCard.classList.add('fz');
+    setTimeout(() => faCard.classList.add('pressed'), D('--dur-focus-in') + ms(500));
+    setTimeout(() => faCard.classList.remove('fz', 'pressed'), D('--dur-focus-in') + ms(500) + D('--dur-press') + ms(420));
+  }, { interval: 2300 });
+
+  /* ================= focus · matrix ================= */
+  function vcardM(cls, sel){
+    return '<div class="vcard vcl mfz ' + cls + '" tabindex="-1">'
+      + '<div class="cover"><div class="ph ph-1"></div>' + (sel ? '<div class="mx-check">' + CHK20 + '</div>' : '') + '<div class="cover-dur">24:36</div></div>'
+      + '<div class="ct">' + CARDS[0].t + '</div>'
+      + '<div class="cm"><span class="ava">老</span><span class="upn">老戴在此</span><span class="dt">· 12-24</span></div></div>';
+  }
+  function navM(cls, sel){
+    return '<div class="mx-navitem mfz ' + cls + (sel ? ' sel' : '') + '" tabindex="-1">' + I('home') + '<span class="lb">首页</span></div>';
+  }
+  function tabM(cls, sel){
+    return '<div class="pill mfz mx-tab ' + cls + (sel ? ' sel' : ' unsel') + '" tabindex="-1">热门</div>';
+  }
+  function btnP(cls, sel){
+    return '<button class="btn btn--primary mfz ' + cls + '" tabindex="-1">' + (sel ? CHK20 + '确认播放' : '确认播放') + '</button>';
+  }
+  function btnG(cls, sel){
+    return '<button class="btn btn--ghost mfz ' + cls + (sel ? ' msel' : '') + '" tabindex="-1">' + (sel ? CHK20 + '已选择' : '取消') + '</button>';
+  }
+  function ibtnM(cls, sel){
+    return '<button class="ibtn mfz ' + cls + (sel ? ' msel' : '') + '" tabindex="-1">' + I('like') + '</button>';
+  }
+  function rowM(cls, sel){
+    return '<div class="mx-row mfz ' + cls + (sel ? ' sel' : '') + '" tabindex="-1"><span class="ric">' + I('gear') + '</span><span class="rlb">播放设置</span><span class="rarr">' + ARR + '</span></div>';
+  }
+  function swM(cls, sel){
+    return '<div class="sw mfz ' + cls + (sel ? ' on' : '') + '" tabindex="-1"></div>';
+  }
+  function vrowM(cls, sel){
+    return '<div class="mx-vrow mfz ' + cls + (sel ? ' sel' : '') + '" tabindex="-1">'
+      + '<div class="cover"><div class="ph ph-3"></div><div class="cover-dur">08:15</div></div>'
+      + '<div class="bd"><div class="t2">【4K】川西雪山星空延时摄影·秋季篇</div><div class="m2">风光像素 · 8.9万播放 · 1024 弹幕</div></div></div>';
+  }
+  function cellOf(fn, st){
+    const sel = st === 'selfocus';
+    let cls = '', wrap = '';
+    if (st === 'focus') cls = 'fz';
+    else if (st === 'pressed') cls = 'fz pressed';
+    else if (st === 'disabled') wrap = 'mx-dis';
+    else if (st === 'loading') wrap = 'mx-load';
+    let inner = fn(cls, sel);
+    if (wrap === 'mx-dis') inner = '<div class="mx-dis">' + inner + '</div>';
+    else if (wrap === 'mx-load') inner = '<div class="mx-load">' + inner + '<div class="spin spin--m"></div></div>';
+    return '<div class="mx-cell">' + inner + '</div>';
+  }
+  const ROWS = [
+    ['视频卡片', vcardM], ['导航项', navM], ['页签', tabM], ['主按钮', btnP], ['次按钮', btnG],
+    ['图标按钮', ibtnM], ['设置行', rowM], ['开关', swM], ['列表行', vrowM],
+  ];
+  const HEADS = ['默认', '聚焦', '按下', '选中 + 聚焦', '禁用', '加载中'];
+  let mxh = '<div class="mx-hd"></div>' + HEADS.map(x => '<div class="mx-hd">' + x + '</div>').join('');
+  ROWS.forEach(r => {
+    mxh += '<div class="mx-name">' + r[0] + '</div>';
+    ['default', 'focus', 'pressed', 'selfocus', 'disabled', 'loading'].forEach(st => { mxh += cellOf(r[1], st); });
+  });
+  $('#mx').innerHTML = mxh;
+
+  /* ================= focus · move / scroll(生成 rail 入口与卡片) ================= */
+  document.querySelectorAll('[data-rail6]').forEach(el => { el.innerHTML = NAV.slice(0, 6).map(navItemHTML).join(''); });
+  document.querySelectorAll('[data-rail10]').forEach(el => { el.innerHTML = NAV.map(navItemHTML).join(''); });
+  const mvGrid = $('#mv-grid');
+  mvGrid.innerHTML = CARDS.map((c, i) => cardHTML(c, i, true)).join('');
+  mvGrid.querySelector('.vcard').setAttribute('data-autofocus', '');
+  const mvCards = Array.from(mvGrid.querySelectorAll('.vcard'));
+  const svGrid = $('#sv-grid');
+  svGrid.innerHTML = Array.from({ length: 24 }, (_, i) => cardHTML(CARDS[i % 12], i % 12, true)).join('');
+  svGrid.querySelector('.vcard').setAttribute('data-autofocus', '');
+  const svCards = [0, 4, 8, 12, 16, 20].map(i => svGrid.querySelectorAll('.vcard')[i]);
+
+  /* 滚动容器溢出渐隐(与 01-home 同规则) */
+  document.querySelectorAll('[data-mask-y]').forEach(el => {
+    const update = () => el.classList.toggle('mask-y', el.scrollHeight > el.clientHeight + 2);
+    update();
+    el.addEventListener('scroll', update, { passive: true });
+  });
+
+  /* move 自动演示:真焦点蛇形游走,每 3 步按压一次;用户按方向键即停 */
+  const SNAKE = [0, 1, 2, 3, 7, 6, 5, 4, 8, 9, 10, 11];
+  let mi = 0;
+  const mvWrap = $('#mv-wrap');
+  const mvItem = ZUI.demo(mvWrap, () => {
+    if (!mvWrap.getClientRects().length) return;
+    const el = mvCards[SNAKE[mi]];
+    mi = (mi + 1) % 12;
+    try { el.focus({ preventScroll: true }); } catch (e){}
+    if (mi % 3 === 0){
+      setTimeout(() => {
+        el.classList.add('pressed');
+        setTimeout(() => el.classList.remove('pressed'), ms(240));
+      }, ms(320));
+    }
+  }, { interval: 1000 });
+  ZUI.tabs($('#mv-tabs'));
+
+  /* scroll 自动演示:每 2s 真焦点沿第一列下行,ZUI.scrollTo 200ms 带入;到底回顶;用户按方向键即停 */
+  const svWrap = $('#sv-wrap');
+  let si = 0;
+  const svItem = ZUI.demo(svWrap, () => {
+    if (!svWrap.getClientRects().length) return;
+    const el = svCards[si];
+    si = (si + 1) % svCards.length;
+    try { el.focus({ preventScroll: true }); } catch (e){}
+    ZUI.scrollTo(el, { margin: 10 });
+  }, { interval: 2000 });
+  document.addEventListener('keydown', e => {
+    if (e.key && e.key.indexOf('Arrow') === 0){
+      if (mvItem && mvItem.timer){ clearTimeout(mvItem.timer); mvItem.timer = null; }
+      if (svItem && svItem.timer){ clearTimeout(svItem.timer); svItem.timer = null; }
+    }
+  }, true);
+
+  /* ================= motion · nav ================= */
+  const mnNav = $('#mn-nav');
+  mnNav.innerHTML = NAV.slice(0, 4).map(navItemHTML).join('');
+  const mnItems = Array.from(mnNav.querySelectorAll('.item'));
+  const navCtx = ZUI.navInd(mnNav);
+  let ni = 0;
+  ZUI.demo($('#mn-stage-l'), () => {
+    ni = ni ? 0 : 2;
+    mnItems.forEach((it, j) => it.classList.toggle('sel', j === ni));
+    navCtx.update();
+  }, { interval: 1600 });
+  const mnTabs = $('#mn-tabs');
+  const mnTabsCtx = ZUI.tabs(mnTabs);
+  let ti = 0;
+  ZUI.demo($('#mn-stage-r'), () => {
+    ti = ti ? 0 : 3;
+    ZUI.tabs.select(mnTabs, ti);
+  }, { interval: 1600 });
+  /* state 切回时刷新指示器定位(隐藏期间 offset 尺寸为 0) */
+  const navView = document.querySelector('[data-state="nav"]');
+  new MutationObserver(() => {
+    if (navView.classList.contains('on')){
+      navCtx.update();
+      if (mnTabsCtx) mnTabsCtx.refresh();
+    }
+  }).observe(navView, { attributes: true, attributeFilter: ['class'] });
+
+  /* ================= motion · transition ================= */
+  $('#mt-card').innerHTML = demoCard(8, 300, 173, 19);
+  const mtCard = $('#mt-card .vcard');
+  const mtGhost = $('#mt-ghost');
+  const expandMs = () => D('--dur-expand');
+  const backMs = () => D('--spring-return-dur');
+  ZUI.demo($('#mt-stage1'), () => {
+    if (!$('#mt-stage1').getClientRects().length) return;
+    mtGhost.style.visibility = '';
+    ZUI.flip(mtCard, mtGhost);
+    setTimeout(() => { mtCard.style.visibility = 'hidden'; }, expandMs() + 80);
+    setTimeout(() => {
+      mtCard.style.visibility = '';
+      ZUI.flip(mtGhost, mtCard, { back: true });
+      setTimeout(() => { mtGhost.style.visibility = 'hidden'; }, backMs() + 90);
+    }, expandMs() + 900);
+  }, { interval: 3400 });
+
+  $('#mt-pagrid').innerHTML = Array.from({ length: 8 }, (_, i) => miniCard(i)).join('');
+  const mtPa = $('#mt-pa'), mtPb = $('#mt-pb');
+  ZUI.demo($('#mt-stage2'), () => {
+    if (!$('#mt-stage2').getClientRects().length) return;
+    ZUI.pagePush(mtPb, mtPa);
+    setTimeout(() => ZUI.pagePop(mtPa, mtPb), D('--dur-slide') + ms(950));
+  }, { interval: 3000 });
+
+  /* ================= motion · loading ================= */
+  const mlMain = $('#ml-main');
+  const ldReal = () => {
+    mlMain.innerHTML = CARDS.slice(0, 10).map((c, i) => cardHTML(c, i, false)).join('');
+    ZUI.stagger(mlMain);
+  };
+  ZUI.demo($('#ml-stage1'), () => {
+    if (!$('#ml-stage1').getClientRects().length) return;
+    mlMain.innerHTML = skCard.repeat(10);
+    setTimeout(() => ZUI.swap(mlMain, () => ldReal(), { expand: true }), ms(1800));
+  }, { interval: 4000 });
+
+  const mlFt = $('#ml-ft');
+  ZUI.demo($('#ml-stage2'), () => {
+    mlFt.classList.remove('ft--end');
+    mlFt.innerHTML = '<div class="spin spin--s"></div><span>加载中…</span>';
+    mlFt.style.opacity = '1';
+    setTimeout(() => {
+      mlFt.style.opacity = '0';
+      setTimeout(() => {
+        mlFt.innerHTML = '<span>— 没有更多了 —</span>';
+        mlFt.classList.add('ft--end');
+        mlFt.style.opacity = '1';
+      }, ms(160));
+    }, ms(1600));
+  }, { interval: 3300 });
+
+  /* ================= motion · overlay(三格错开循环) ================= */
+  const shE = $('#mo-sheet'), mkE = $('#mo-mask'), dgE = $('#mo-dlg'), tsE = $('#mo-toast');
+  ZUI.demo($('#mo-stage1'), () => {
+    shE.classList.add('is-open');
+    setTimeout(() => shE.classList.remove('is-open'), ms(250 + 1250));
+  }, { interval: 3000 });
+  ZUI.demo($('#mo-stage2'), () => setTimeout(() => {
+    mkE.classList.add('is-open');
+    dgE.classList.add('is-open');
+    setTimeout(() => {
+      mkE.classList.remove('is-open');
+      dgE.classList.remove('is-open');
+    }, ms(200 + 1300));
+  }, ms(400)), { interval: 3000 });
+  ZUI.demo($('#mo-stage3'), () => setTimeout(() => {
+    tsE.classList.add('is-open');
+    setTimeout(() => tsE.classList.remove('is-open'), D('--dur-toast-hold'));
+  }, ms(800)), { interval: 3000 });
+
+  /* ================= motion · player ================= */
+  const mpEls = ['#mp-top', '#mp-bot', '#mp-hudb', '#mp-hudv', '#mp-tip'].map(s => $(s));
+  ZUI.demo($('#mp-stage'), () => {
+    if (!$('#mp-stage').getClientRects().length) return;
+    mpEls.forEach(el => el.classList.add('is-open'));
+    ZUI.burst($('#mp-like'));
+    ZUI.burst($('#mp-coin'));
+    ZUI.burst($('#mp-star'));
+    setTimeout(() => mpEls.forEach(el => el.classList.remove('is-open')), ms(1200));
+  }, { interval: 1900 });   /* 进 200 + 停 1200 + 出 150 + 短间歇,开启窗口占比 ~82%,间歇期控制层不可见时间极短 */
+
+  /* ================= motion · feedback ================= */
+  const fbP = $('#fb-press');
+  ZUI.demo($('#fb-s1'), () => {
+    fbP.classList.add('fz');
+    setTimeout(() => fbP.classList.add('pressed'), D('--dur-focus-in') + ms(320));
+    setTimeout(() => fbP.classList.remove('fz', 'pressed'), D('--dur-focus-in') + ms(320) + D('--dur-press') + ms(300));
+  }, { interval: 2000 });
+  const fbS = $('#fb-sw');
+  let sOn = false;
+  ZUI.demo($('#fb-s2'), () => { sOn = !sOn; fbS.classList.toggle('on', sOn); }, { interval: 1400 });
+  const fbF = $('#fb-follow');
+  let fOn = false;
+  ZUI.demo($('#fb-s3'), () => {
+    fOn = !fOn;
+    fbF.classList.toggle('on', fOn);
+    fbF.innerHTML = fOn ? CHK20 + ' 已关注' : '+ 关注';
+  }, { interval: 1800 });
+  const fbRows = Array.from(document.querySelectorAll('#fb-rows .mx-row'));
+  let rI = 0;
+  ZUI.demo($('#fb-s4'), () => {
+    rI = 1 - rI;
+    fbRows.forEach((r, j) => r.classList.toggle('sel', j === rI));
+  }, { interval: 1500 });
+  const fbL = $('#fb-like');
+  let lOn = false;
+  ZUI.demo($('#fb-s5'), () => {
+    lOn = !lOn;
+    if (lOn){
+      fbL.classList.add('sel');
+      ZUI.burst(fbL);
+      setTimeout(() => fbL.classList.remove('sel'), ms(1100));
+    }
+  }, { interval: 1600 });
+
+  /* ================= motion · spec 参数速查表 ================= */
+  const SPEC = [
+    ['grp', '时长 token(全部 calc(Xms / var(--speed)) 受「速度」全局缩放)'],
+    ['--dur-focus-in', '110ms', '--ease-std', '焦点聚焦:3px 描边 / 22px glow / scale 1.05 / 10% 状态层', 'tween(110, cubic-bezier(.2,0,0,1))'],
+    ['--dur-focus-out', '80ms', '--ease-std', '焦点失焦复位', 'tween(80, cubic-bezier(.2,0,0,1))'],
+    ['--dur-press', '130ms', '--ease-std', '焦点按下确认 scale(.97)', 'tween(130, cubic-bezier(.2,0,0,1))'],
+    ['--dur-tap', '70ms', '--ease-std', '触摸按压按下段(.press :active)', 'tween(70, cubic-bezier(.2,0,0,1))'],
+    ['--dur-fast', '150ms', '--ease-in / --ease-out', '快速过渡:弹层 / 控制条 / Toast 出场', 'tween(150, FastOutLinearIn)'],
+    ['--dur-base', '220ms', '--ease-out / --ease-in-out', '常规过渡:内容溶解 / stagger 进场 / 开关底色', 'tween(220, LinearOutSlowIn)'],
+    ['--dur-slide', '320ms', '--ease-move', '页面滑入推栈 / 旧页 -25% 视差压暗', 'tween(320, ColorOSMoveEase)'],
+    ['--dur-expand', '420ms', '--ease-expand', '卡片展开成整页 / 共享元素 flip', 'tween(420, ExpandInEasing)'],
+    ['--dur-shimmer', '1250ms', 'linear(循环)', '骨架屏光带:宽度 100%,行程 -100% → +100%', 'infinite linear'],
+    ['--dur-toast-hold', '2200ms', '—', 'Toast 停留(JS 到时移除 .is-open)', 'hold(2200)'],
+    ['--dur-hud-in', '140ms', '--ease-out', '播放器 HUD 进', 'tween(140, LinearOutSlowIn)'],
+    ['--dur-hud-out', '220ms', '--ease-in', '播放器 HUD 出', 'tween(220, FastOutLinearIn)'],
+    ['--dur-burst', '460ms', '--ease-out', '点赞 / 投币 / 收藏光圈爆发 scale .4→1.8(错峰 75 / 150ms)', 'tween(460, LinearOutSlowIn)'],
+    ['--dur-stagger-step', '40ms', '—', '列表依次进场的逐项延迟步长', 'step(40)'],
+    ['grp', '弹簧(ZUI.spring 采样;fallback 见 base.css token 区)'],
+    ['--spring-return', '.78 / 160', '--spring-return', 'flip 返回收起回弹', 'spring(damping = .78, stiffness = 160)'],
+    ['--spring-cancel', '.88 / 280', '--spring-cancel', '返回取消 / 开关把手 / 侧栏导航指示器', 'spring(.88, 280)'],
+    ['--spring-ind-x', '.9 / 246.7', '--spring-ind-x', '页签胶囊指示器位置', 'spring(.9, 246.7)'],
+    ['--spring-ind-w', '.7 / 195', '--spring-ind-w', '页签胶囊指示器宽度', 'spring(.7, 195)'],
+    ['--spring-ind-h', '.5 / 195', '--spring-ind-h', '页签胶囊指示器高度 / 挤压拉伸', 'spring(.5, 195)'],
+    ['--spring-press', '.35 / 1500', '--spring-press', '触摸按压松开回弹(.press 常态)', 'spring(.35, 1500)'],
+  ];
+  $('#spec').innerHTML =
+    '<tr><th>名称</th><th>时长 / 参数</th><th>曲线 / 弹簧</th><th>用在哪</th><th>参考来源参数</th></tr>'
+    + SPEC.map(r => r[0] === 'grp'
+      ? '<tr class="spec-grp"><td colspan="5">' + r[1] + '</td></tr>'
+      : '<tr><td class="mono">' + r[0] + '</td><td class="mono">' + r[1] + '</td><td>' + r[2] + '</td><td>' + r[3] + '</td><td class="mono">' + r[4] + '</td></tr>').join('');
+})();
+</script>
+</body>
+</html>

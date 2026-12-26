@@ -1,0 +1,783 @@
+/* ================================================================
+   v3 公共层 · base.css —— 方案 B(BiliCO 皮)定稿抽取
+   来源:design/style-explore/b-bilico-skin.html(只抽不改值,
+   新增段:方向尺寸变量 / 通用状态组件 / 示例格审阅辅助)
+   顺序:1 token(主题/方向/动效) → 2 方向尺寸变量 → 3 reset 与审阅框
+        → 4 组件(含通用动效组件) → 5 通用状态组件 → 6 动效降级
+   ================================================================ */
+
+/* ---- 1. token:主题作用域(内容用色全部走变量;深色为默认) ---- */
+:root,
+:root[data-theme="dark"]{
+  --page:#303030;            /* BiliCO 深色页面底 */
+  --text:#EDEDED;            /* 正文,不用纯白 */
+  --text-2:#A6A6A6;          /* 次级文字 */
+  --surface:#3A3A3A;         /* 玻璃基色 = 实色降级值(深) */
+  --likes:#E8762A;           /* 点赞标签橙(固定,不随 accent) */
+  --likes-bg:color-mix(in oklab, var(--likes), transparent 84%);    /* 点赞标签淡底 */
+  --acc-soft:color-mix(in oklab, var(--accent), transparent 75%);   /* accent 25% 高透容器(深) */
+  --acc-glow:color-mix(in oklab, var(--accent), transparent 70%);   /* 焦点 glow */
+  --acc-fade:color-mix(in oklab, var(--accent), transparent 86%);   /* 弱 accent 底 */
+  --outline:color-mix(in oklab, var(--text), transparent 72%);      /* 描边/分隔 */
+  --fill:color-mix(in oklab, var(--text), transparent 92%);         /* 中性弱底 */
+  --video-bg:#0B0B0D;        /* 播放器画板固定黑场 */
+  --scrim:rgba(0,0,0,.50);   /* 封面/视频上的压暗层(媒体表面,不随主题) */
+  --sk-bg:rgba(255,255,255,.08);     /* 骨架底(BiliCO Skeleton.kt 深色) */
+  --sk-shine:rgba(255,255,255,.165); /* 骨架光带(深色) */
+}
+:root[data-theme="light"]{
+  --page:#F0F1F2;            /* BiliCO 浅色页面底 */
+  --text:#1A1A1A;
+  --text-2:#6B6B6B;          /* 规格写 #7A7A7A 级;对 #F0F1F2 仅 3.9:1,收深到 #6B6B6B 达 4.7:1 */
+  --surface:#FFFFFF;         /* 玻璃基色 = 实色降级值(浅) */
+  --likes:#A34D00;           /* 点赞标签橙(固定,不随 accent) */
+  --likes-bg:color-mix(in oklab, var(--likes), transparent 84%);
+  --acc-soft:color-mix(in oklab, var(--accent), transparent 85%);   /* accent 15% 高透容器(浅) */
+  --acc-glow:color-mix(in oklab, var(--accent), transparent 74%);
+  --acc-fade:color-mix(in oklab, var(--accent), transparent 90%);
+  --outline:color-mix(in oklab, var(--text), transparent 68%);
+  --fill:color-mix(in oklab, var(--text), transparent 93%);
+  --video-bg:#0B0B0D;
+  --scrim:rgba(0,0,0,.42);
+  --sk-bg:rgba(0,0,0,.065);          /* 骨架底(BiliCO Skeleton.kt 浅色) */
+  --sk-shine:rgba(0,0,0,.025);       /* 骨架光带(浅色) */
+}
+/* ---- 1. token:强调色作用域(单一强调色,整站仅此一色) ---- */
+:root{ --accent:#bb86fc; --on-accent:#ffffff; }   /* 默认 violet;on-accent 由 JS 按 Theme.kt:136 复算 */
+:root[data-accent="violet"]{ --accent:#bb86fc; }
+:root[data-accent="pink"]  { --accent:#FB7299; }
+:root[data-accent="blue"]  { --accent:#0080FF; }
+
+/* ---- 1. token:稿外审阅框架(中性深灰,不属于任何主题) ---- */
+:root{
+  --ui-bg:#1B1B1F; --ui-panel:#26262c; --ui-line:#3a3a44; --ui-text:#d6d6dd; --ui-dim:#8f8f9c;
+}
+
+/* ---- 1. token:动效(横竖通用;时长统一 calc(Xms / var(--speed,1)) 受全局演示速度缩放;
+        曲线来源 BiliCO 实测(Compose tween easing);弹簧由 base.js ZUI.spring 按阻尼弹簧方程
+        采样 linear() 写入根变量(--spring-* / --spring-*-dur),此处只给 JS 未跑时的退化 fallback ---- */
+:root{
+  --speed:1;                 /* 全局演示速度:ZUI.init 工具条「速度」写 1 / 0.5 / 0.25 / 0.1 */
+  --dur-focus-in:calc(110ms / var(--speed, 1));    /* 焦点聚焦 */
+  --dur-focus-out:calc(80ms / var(--speed, 1));    /* 焦点失焦 */
+  --dur-press:calc(130ms / var(--speed, 1));       /* 焦点按下 scale .97 */
+  --dur-tap:calc(70ms / var(--speed, 1));          /* 控件按压按下段 */
+  --dur-fast:calc(150ms / var(--speed, 1));        /* 快速过渡/淡入淡出 */
+  --dur-base:calc(220ms / var(--speed, 1));        /* 常规过渡/内容溶解 */
+  --dur-slide:calc(320ms / var(--speed, 1));       /* 页面滑入/侧栏指示 */
+  --dur-expand:calc(420ms / var(--speed, 1));      /* 卡片展开成整页/共享元素 */
+  --dur-shimmer:calc(1250ms / var(--speed, 1));    /* 骨架光带循环 */
+  --dur-toast-hold:calc(2200ms / var(--speed, 1)); /* Toast 停留(JS 取值控制移除 .is-open) */
+  --dur-hud-in:calc(140ms / var(--speed, 1));      /* HUD 进 */
+  --dur-hud-out:calc(220ms / var(--speed, 1));     /* HUD 出 */
+  --dur-burst:calc(460ms / var(--speed, 1));       /* 点赞爆发光圈 */
+  --dur-stagger-step:calc(40ms / var(--speed, 1)); /* 列表进场逐项延迟步长 */
+  --ease-move:cubic-bezier(.3,0,.1,1);       /* ColorOSMoveEase 主曲线 */
+  --ease-expand:cubic-bezier(.32,.08,.18,1); /* ExpandInEasing 展开入场 */
+  --ease-out:cubic-bezier(0,0,.2,1);         /* LinearOutSlowIn */
+  --ease-in-out:cubic-bezier(.4,0,.2,1);     /* FastOutSlowIn */
+  --ease-in:cubic-bezier(.4,0,1,1);          /* FastOutLinearIn / 弹层出场 */
+  --ease-std:cubic-bezier(.2,0,0,1);         /* 原焦点三件套曲线(数值不变) */
+  /* 弹簧 fallback(JS 未跑/未 init 时退化为缓动曲线;init 后被 linear() 采样覆写) */
+  --spring-return:var(--ease-move);   --spring-return-dur:var(--dur-slide);  /* 返回收起回弹 spring(.78/160) */
+  --spring-cancel:var(--ease-out);    --spring-cancel-dur:var(--dur-base);   /* 返回取消 spring(.88/280) */
+  --spring-ind-x:var(--ease-move);    --spring-ind-x-dur:var(--dur-base);    /* 页签胶囊位置 spring(.9/246.7) */
+  --spring-ind-w:var(--ease-move);    --spring-ind-w-dur:var(--dur-base);    /* 页签胶囊宽度 spring(.7/195) */
+  --spring-ind-h:var(--ease-move);    --spring-ind-h-dur:var(--dur-base);    /* 页签胶囊高度/挤压 spring(.5/195) */
+  --spring-press:var(--ease-move);    --spring-press-dur:var(--dur-base);    /* 按压回弹 spring(.35/1500) */
+}
+
+/* ---- 1. token:尺寸适配(尺寸适配系统:--u/--ts 由 base.js 按分辨率·界面缩放·文字档写入;
+        非 adaptive 页不写,恒为 1 → 画板内 calc(N * var(--u-px)) 全部还原为 Npx,画面与历史一致 ---- */
+:root{
+  --u:1;                       /* 设计倍率 × 界面缩放系数(基准分辨率 + 100% 时 = 1) */
+  --u-px:calc(var(--u) * 1px); /* 长度换算:calc(N * var(--u-px)) = 设计稿 N px */
+  --ts:1;                      /* 文字档系数(90/100/115/130/150% → .9~1.5),只进字号与 em 联动尺寸 */
+}
+
+/* ---- 2. 方向尺寸变量:横屏(TV)= B 稿硬编码尺寸收拢;竖屏(手机)同则 ---- */
+:root[data-orient="landscape"]{
+  --pg-pad:calc(54 * var(--u-px));         /* 页边距(d-main inset / rail left) */
+  --fs-body:calc(24 * var(--u-px) * var(--ts));        /* 正文(vcard cm) */
+  --fs-title:calc(28 * var(--u-px) * var(--ts));       /* 标题(vcard ct) */
+  --fs-sub:calc(20 * var(--u-px) * var(--ts));         /* 辅助(d-up fnum / rel cm) */
+  --btn-h:calc(72 * var(--u-px));          /* 按钮高度(状态组件契约) */
+  --btn-fs:calc(26 * var(--u-px) * var(--ts));         /* 按钮字号 */
+  --icon-btn:calc(56 * var(--u-px));       /* 图标钮尺寸(p-btn) */
+  --card-gap:calc(24 * var(--u-px));       /* 卡片横向间距(grid-l) */
+  --card-gap-y:calc(36 * var(--u-px));     /* 卡片纵向间距(grid-l) */
+  --st-min-h:calc(560 * var(--u-px));      /* 状态容器最小高 */
+  --st-ico:calc(128 * var(--u-px));        /* 状态图标容器 */
+  --st-title:calc(40 * var(--u-px) * var(--ts));       /* 状态主文案 */
+  --st-desc:calc(26 * var(--u-px) * var(--ts));        /* 状态说明 */
+  --st-steps:calc(20 * var(--u-px) * var(--ts));       /* 状态小字步骤 */
+  --sk-t:calc(28 * var(--u-px));           /* 骨架条·标题 */
+  --sk-m:calc(22 * var(--u-px));           /* 骨架条·正文 */
+  --sk-s:calc(16 * var(--u-px));           /* 骨架条·辅助 */
+  --sk-radius:calc(19 * var(--u-px));      /* 骨架封面圆角(≈真实卡片) */
+  --sk-row-w:calc(320 * var(--u-px));      /* 行骨架封面(真实行卡 320×180) */
+  --sk-row-h:calc(180 * var(--u-px));
+  --sk-row-r:calc(18 * var(--u-px));       /* 行骨架封面圆角 */
+  --sk-row-gap:calc(20 * var(--u-px));     /* 行间距 */
+  --spin:calc(72 * var(--u-px));           /* spinner 默认(大)直径 */
+  --f-pad:calc(28 * var(--u-px));          /* 焦点外扩安全边距:overflow 容器内衬,保 3px 描边/glow 不被裁 */
+}
+:root[data-orient="portrait"]{
+  --pg-pad:calc(32 * var(--u-px));         /* 页边距(p-topbar / p-flow) */
+  --fs-body:calc(24 * var(--u-px) * var(--ts));        /* 正文(grid-p cm) */
+  --fs-title:calc(30 * var(--u-px) * var(--ts));       /* 标题(grid-p ct) */
+  --fs-sub:calc(22 * var(--u-px) * var(--ts));         /* 辅助(底栏 lb / pv ct2) */
+  --btn-h:calc(88 * var(--u-px));          /* 按钮高度(状态组件契约) */
+  --btn-fs:calc(28 * var(--u-px) * var(--ts));         /* 按钮字号 */
+  --icon-btn:calc(56 * var(--u-px));       /* 图标钮尺寸(pv pbtn) */
+  --card-gap:calc(20 * var(--u-px));       /* 卡片间距(p-flow) */
+  --card-gap-y:calc(20 * var(--u-px));
+  --st-min-h:calc(720 * var(--u-px));      /* 状态容器最小高 */
+  --st-ico:calc(112 * var(--u-px));
+  --st-title:calc(34 * var(--u-px) * var(--ts));
+  --st-desc:calc(26 * var(--u-px) * var(--ts));
+  --st-steps:calc(20 * var(--u-px) * var(--ts));
+  --sk-t:calc(28 * var(--u-px));
+  --sk-m:calc(22 * var(--u-px));
+  --sk-s:calc(16 * var(--u-px));
+  --sk-radius:calc(26 * var(--u-px));      /* 骨架封面圆角(≈真实卡片 26) */
+  --sk-row-w:calc(240 * var(--u-px));      /* 行骨架封面(真实行卡 240×135) */
+  --sk-row-h:calc(135 * var(--u-px));
+  --sk-row-r:calc(13 * var(--u-px));
+  --sk-row-gap:calc(24 * var(--u-px));
+  --spin:calc(64 * var(--u-px));
+  --f-pad:0;             /* 竖屏为触屏形态,无 TV 焦点圈,不需要安全边距 */
+}
+
+/* ---- 3. reset 与字体 ---- */
+html,body{ margin:0; padding:0; background:var(--ui-bg); }
+body{ font-family:"PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei",system-ui,sans-serif;
+  display:flex; flex-direction:column; height:100vh; overflow:hidden; }
+*{ box-sizing:border-box; }
+.ic{ width:1em; height:1em; display:block; flex:none; }
+.num{ font-variant-numeric:tabular-nums; }
+
+/* ---- 3. 稿外 chrome(顶部工具条,ZUI.init 渲染) ---- */
+#chrome{
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px;
+  padding:10px 16px; background:var(--ui-bg); color:var(--ui-text);
+  border-bottom:1px solid var(--ui-line); position:relative; z-index:9;
+}
+#chrome .name{ font-size:15px; font-weight:700; color:#fff; }
+#chrome .pos{ font-size:12px; color:var(--ui-dim); }
+#chrome .grp{ display:flex; align-items:center; gap:5px; }
+#chrome .grp i{ font-style:normal; font-size:12px; color:var(--ui-dim); }
+#chrome button{
+  border:1px solid var(--ui-line); background:transparent; color:var(--ui-text);
+  padding:5px 14px; border-radius:999px; cursor:pointer; font-size:13px; line-height:1.4;
+  transition:background 120ms cubic-bezier(.2,0,0,1), color 120ms cubic-bezier(.2,0,0,1), border-color 120ms cubic-bezier(.2,0,0,1);
+}
+#chrome button:hover{ background:var(--ui-panel); }
+#chrome button.on{ background:#3d3d49; color:#fff; border-color:#5a5a6a; }
+#chrome .gap{ flex:1; }
+#chrome .hint{ font-size:12px; color:var(--ui-dim); }
+
+/* ---- 3. 画板容器(fit 缩放方案:外层 flex 居中 + holder 占位 + top left 缩放) ---- */
+#wrap{ position:relative; overflow:hidden; display:flex; align-items:center; justify-content:center; padding:14px; flex:1; min-height:0; background:#141419; }
+#wrap.free{ overflow:auto; }
+.holder{ flex:none; margin:auto; position:relative; }   /* 占位元素:布局尺寸 = 画板尺寸 × zoom */
+.board{
+  position:relative; display:none; flex-direction:column;
+  transform-origin:top left; transform:scale(var(--zoom,1));
+  background:var(--page); color:var(--text); overflow:hidden;
+  box-shadow:0 0 0 1px #34343e, 0 18px 50px rgba(0,0,0,.55);
+}
+.board.on{ display:flex; }
+/* 画板真实尺寸由所选分辨率决定(--bw/--bh 由 base.js 写;未写时回落基准尺寸) */
+.board.l{ width:var(--bw,1920px); height:var(--bh,1080px); }
+.board.p{ width:var(--bw,1080px); height:var(--bh,2400px); }
+/* 嵌入模式(hash ~embed=1):隐藏工具条与审阅边距,画板 1:1 贴左上角真实像素渲染 */
+body.embed #chrome{ display:none; }
+body.embed #wrap{ padding:0; align-items:flex-start; justify-content:flex-start; }
+body.embed .holder{ margin:0; }
+/* 画板内薄说明条(写画板名) */
+.board-cap{
+  flex:none; height:40px; display:flex; align-items:center; gap:16px;
+  padding:0 24px; font-size:17px; color:var(--text-2);
+  background:var(--acc-fade); border-bottom:1px solid var(--outline);
+}
+.board-cap b{ font-weight:700; color:var(--text); }
+/* 画板内按状态切视图:无匹配 state 时由 JS 回落 content */
+.state-view{ display:none; flex:1; min-height:0; position:relative; }
+.state-view.on{
+  display:block;
+  /* 焦点外扩安全边距(见 --f-pad 注释):padding 内衬 + 负 margin 抵消,内容占位不变,
+     裁切边界(padding box)外扩 --f-pad,贴边聚焦元素的描边/glow 不被裁 */
+  padding:var(--f-pad); margin:calc(var(--f-pad) * -1);
+}
+
+/* ---- 3. 审阅示例格(spec-cell:上标签 + 真实比例示例容器) ---- */
+.spec-grid{ height:100%; display:grid; grid-template-columns:1fr 1fr; gap:14px 24px; padding:14px 24px; align-content:start; }
+.board[data-orient="portrait"] .spec-grid{ grid-template-columns:1fr; }
+.spec-cell{ display:flex; flex-direction:column; gap:8px; min-width:0; }
+.spec-tag{ display:flex; align-items:baseline; gap:10px; font-size:17px; color:var(--text-2); }
+.spec-tag b{ font-size:18px; font-weight:700; color:var(--text); }
+/* 焦点安全边距:overflow 裁切边界 = border 内缘,padding 内衬出焦点安全区(固定 border-box 高,
+   padding 不改占位、不加负 margin,格标签与行距不动);内容视觉位由子项负 margin 回位 */
+.spec-vp{ position:relative; overflow:hidden; display:flex; justify-content:center;
+  border:1px solid var(--outline); border-radius:14px; background:var(--page);
+  padding:var(--f-pad); }
+.spec-vp.s1{ height:294px; }   /* 横屏·列表状态 */
+.spec-vp.s2{ height:208px; }   /* 横屏·空错状态 */
+.spec-vp.s3{ height:421px; }   /* 竖屏·列表状态 */
+.spec-vp.s4{ height:251px; }   /* 竖屏·空错状态 */
+.spec-scale{ flex:none; display:flex; flex-direction:column; }   /* zoom:布局与视觉同步缩放,flex 居中不偏移 */
+/* 子项负 margin 回原视觉位;spec-scale 自带 zoom(zoom 会缩放自身 margin),补偿量除以各自倍率,
+   竖屏 --f-pad 为 0 时自然归零 */
+.spec-scale.ga{ width:1632px; height:880px; zoom:.334; margin:calc(var(--f-pad) / 0.334 * -1); }   /* 横屏真实内容区 */
+.spec-scale.ea{ width:1632px; height:560px; zoom:.376; margin:calc(var(--f-pad) / 0.376 * -1); }
+.spec-scale.pa{ width:1016px; height:1320px; zoom:.318; margin:calc(var(--f-pad) / 0.318 * -1); }  /* 竖屏真实内容区 */
+.spec-scale.pb{ width:1016px; height:720px; zoom:.349; margin:calc(var(--f-pad) / 0.349 * -1); }
+.spec-scale>.st{ margin:auto 0; width:100%; }   /* 状态容器在示例盒内垂直居中 */
+.spec-scale.dark{ background:var(--video-bg); } /* 播放器示例盒黑场 */
+
+/* ---- 4. 组件:玻璃胶囊(backdrop-filter 不可用降级 --surface 实色,Theme.kt:252) ---- */
+.glass{
+  background:color-mix(in oklab, var(--surface), transparent 22%);
+  backdrop-filter:blur(calc(28 * var(--u-px))) saturate(1.5);
+  -webkit-backdrop-filter:blur(calc(28 * var(--u-px))) saturate(1.5);
+}
+@supports not (backdrop-filter: blur(calc(1 * var(--u-px)))){ .glass{ background:var(--surface); } }
+
+/* ---- 4. 组件:胶囊页签/按钮(选中 accent 实底,未选 calc(2 * var(--u-px)) 描边) ---- */
+.pill{
+  display:inline-flex; align-items:center; justify-content:center; gap:calc(8 * var(--u-px));
+  border-radius:calc(999 * var(--u-px)); white-space:nowrap; user-select:none;
+}
+.pill.sel{ background:var(--accent); color:var(--on-accent); }
+.pill.unsel{ border:calc(2 * var(--u-px)) solid var(--outline); color:var(--text); }
+.pill.acc{ background:var(--accent); color:var(--on-accent); }
+
+/* ---- 4. 组件:横屏页签行 + 时钟 ----
+   焦点外扩安全边距约定:任何 overflow 为 hidden/auto/scroll 的容器,内部若含 .f,
+   必须写 padding: var(--f-pad) 并用 margin: calc(var(--f-pad) * -1) 抵消——
+   overflow 的裁切边界是 padding box,padding 之内的描边/glow 不被裁;
+   画板根 .board 的 overflow:hidden 是屏幕边界,保留不衬。 */
+.hscroll{ overflow-x:auto; overflow-y:hidden; scrollbar-width:none; padding:var(--f-pad); margin:calc(var(--f-pad) * -1); }
+.hscroll::-webkit-scrollbar{ display:none; }
+.tabs{ display:flex; gap:calc(14 * var(--u-px)); overflow-x:auto; scrollbar-width:none; padding:calc(8 * var(--u-px)) var(--f-pad); margin:calc(-8 * var(--u-px)) calc(var(--f-pad) * -1); }
+.tabs::-webkit-scrollbar{ display:none; }
+.clock{ margin-left:auto; font-size:calc(28 * var(--u-px) * var(--ts)); color:var(--text-2); }
+
+/* ---- 4. 组件:横屏悬浮玻璃导航栏(左窄栏,Squircle 胶囊) ----
+   结构:搜索(固定顶)→ .nav 入口区(可纵滚,溢出时上下 calc(32 * var(--u-px)) 渐隐)→ 分隔线
+   → 设置 + 头像(固定底)。入口 9 个,高度不足自然溢出。 */
+.rail{
+  position:absolute; left:calc(54 * var(--u-px)); top:calc(54 * var(--u-px)); width:calc(144 * var(--u-px)); height:calc(972 * var(--u-px));
+  border-radius:calc(72 * var(--u-px));                        /* 落码:SquircleShape 胶囊 */
+  display:flex; flex-direction:column; align-items:center; padding:calc(16 * var(--u-px)) 0 calc(20 * var(--u-px)); z-index:5;
+}
+.rail .nav{
+  flex:none; height:calc(96 * var(--u-px) * 6.5 + var(--f-pad) * 2); width:100%;   /* 可视 6.5 项(96 = 入口项基准高):下一入口露上半截,示意可纵滚 */
+  display:flex; flex-direction:column; align-items:center;
+  overflow-y:auto; scrollbar-width:none;
+  padding:var(--f-pad); margin:calc(var(--f-pad) * -1);   /* 焦点外扩安全边距 */
+}
+.rail .nav::-webkit-scrollbar{ display:none; }
+.rail .nav.mask-y{                            /* 溢出时上下 calc(32 * var(--u-px)) 渐隐(JS 检测溢出后加);不透明端 92%,加深到一眼可见 */
+  -webkit-mask-image:linear-gradient(180deg, rgba(0,0,0,.08) 0, #000 calc(32 * var(--u-px)), #000 calc(100% - calc(32 * var(--u-px))), rgba(0,0,0,.08) 100%);
+  mask-image:linear-gradient(180deg, rgba(0,0,0,.08) 0, #000 calc(32 * var(--u-px)), #000 calc(100% - calc(32 * var(--u-px))), rgba(0,0,0,.08) 100%);
+}
+.rail .item{ width:calc(120 * var(--u-px)); min-height:calc(96 * var(--u-px)); border:none; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:calc(5 * var(--u-px)); color:var(--text-2); flex:none; }   /* min-height:文字档放大时随内容撑开 */
+.rail .item .ic{ font-size:calc(48 * var(--u-px)); }
+.rail .item .lb{ font-size:calc(20 * var(--u-px) * var(--ts)); line-height:1; }
+.rail .item.sel{ color:var(--accent); }      /* 选中 = accent 色图标文字,无胶囊底 */
+.rail .item.sel .lb{ font-weight:700; }
+.rail .sep{ width:calc(56 * var(--u-px)); height:calc(2 * var(--u-px)); border-radius:calc(1 * var(--u-px)); background:var(--outline); margin:auto 0 calc(10 * var(--u-px)); }   /* margin-top:auto:分隔线以下(设置+头像)贴栏底 */
+.rail .act{ width:calc(96 * var(--u-px)); min-height:calc(80 * var(--u-px)); border:none; display:flex; align-items:center; justify-content:center; color:var(--text-2); }
+.rail .act .ic{ font-size:calc(44 * var(--u-px)); }
+.rail .act .avatar{ width:2.2em; height:2.2em; font-size:calc(20 * var(--u-px) * var(--ts)); }   /* 宽高 em 联动字号(44/20=2.2) */
+
+/* ---- 4. 组件:竖屏悬浮玻璃胶囊底栏(入口多于容量时横向滑动,右端 calc(48 * var(--u-px)) 渐隐示意) ---- */
+.p-bottombar{
+  position:absolute; left:calc(24 * var(--u-px)); right:calc(24 * var(--u-px)); bottom:calc(32 * var(--u-px)); height:calc(120 * var(--u-px)); border-radius:calc(60 * var(--u-px));  /* 落码:SquircleShape */
+  display:flex; align-items:center; padding:0 calc(12 * var(--u-px)); z-index:5;
+}
+.p-bottombar .inner{ display:flex; align-items:center; gap:calc(2 * var(--u-px)); overflow-x:auto; scrollbar-width:none; padding:calc(6 * var(--u-px)) 0; margin:0; }
+.p-bottombar .inner::-webkit-scrollbar{ display:none; }
+.p-bottombar .inner.mask-r{                   /* 溢出时右端 calc(48 * var(--u-px)) 渐隐(JS 检测溢出后加);不透明端 92%,加深到一眼可见 */
+  -webkit-mask-image:linear-gradient(90deg, #000 calc(100% - calc(48 * var(--u-px))), rgba(0,0,0,.08) 100%);
+  mask-image:linear-gradient(90deg, #000 calc(100% - calc(48 * var(--u-px))), rgba(0,0,0,.08) 100%);
+}
+.p-bottombar .item{ flex:1 1 0; min-width:calc(152 * var(--u-px)); border:none; background:transparent; color:var(--text-2);   /* 152:第 7 项图标露约一半入渐隐带(156 时内容居中致图标整被裁,看不出后面还有) */
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:calc(6 * var(--u-px)); border-radius:calc(20 * var(--u-px)); }
+.p-bottombar .item .ic{ font-size:calc(44 * var(--u-px)); }
+.p-bottombar .item .lb{ font-size:calc(22 * var(--u-px) * var(--ts)); line-height:1; }
+.p-bottombar .item.sel{ color:var(--accent); }
+.p-bottombar .item.sel .lb{ font-weight:700; }
+
+/* ---- 4. 组件:竖屏搜索胶囊(细描边 + 透明底,所有竖屏页通用;.searchbar--focus 描边转 accent) ---- */
+.searchbar{
+  display:flex; align-items:center; gap:calc(16 * var(--u-px)); min-height:calc(72 * var(--u-px));   /* min-height:文字档放大时随内容撑开 */
+  padding:0 calc(28 * var(--u-px)); border-radius:calc(999 * var(--u-px));
+  border:calc(3 * var(--u-px)) solid color-mix(in oklab, var(--text) 45%, transparent);          /* 细描边,不随 accent */
+  background:color-mix(in oklab, var(--text) 4%, transparent);                 /* 极淡底,无阴影 */
+}
+.searchbar .ic{ font-size:calc(30 * var(--u-px)); width:calc(30 * var(--u-px)); height:calc(30 * var(--u-px)); flex:none; color:color-mix(in oklab, var(--text) 88%, transparent); }
+.searchbar .kw{ font-size:calc(30 * var(--u-px) * var(--ts)); color:var(--text); }              /* 关键词:on-surface 实色 */
+.searchbar .pc{ font-size:calc(30 * var(--u-px) * var(--ts)); color:var(--text-2); }            /* 占位:on-surface-variant(类名用 .pc,避开封面占位块 .ph 的 position:absolute;inset:0) */
+.searchbar--focus{ border-color:var(--accent); }
+
+/* ---- 4. 组件:封面即卡片(封面/角标/标题两行/UP 行/点赞标签/时长裸字) ---- */
+.vcard{ display:block; }
+.vcard .cover{ position:relative; width:100%; overflow:hidden;
+  --cover-dur-w:calc(6ch + 12 * var(--u-px));   /* 右下时长估宽(6ch ≈ 最长 1:02:36;ch 在使用处按该元素字号解析,与 .cover-dur/.cover-meta 同字号)+ 右缘 12;cover-meta 预留防撞用 */
+}
+.vcard .ct{                  /* 标题固定两行高:单行也占两行,UP 行横向对齐 */
+  margin-top:calc(10 * var(--u-px)); overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+}
+.vcard .cm{ display:flex; align-items:center; margin-top:calc(8 * var(--u-px)); min-width:0; white-space:nowrap; }
+.vcard .cm .upn{ color:var(--text-2); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.vcard .cm .dt{ color:var(--text-2); opacity:.85; white-space:nowrap; flex:none; }
+.vcard .cm .ava{ width:2em; height:2em; font-size:calc(14 * var(--u-px) * var(--ts)); }   /* UP 行小头像(照 B 稿 avatarHTML 28/14):宽高 em 联动字号(28/14=2) */
+
+.likes-tag{                  /* 「N万点赞」橙标:橙字 + 淡橙底 + 圆角 12,固定不随 accent */
+  display:inline-flex; align-items:center; min-height:calc(28 * var(--u-px)); padding:0 calc(10 * var(--u-px)); flex:none;   /* min-height:文字档放大时随内容撑开 */
+  border-radius:calc(12 * var(--u-px)); font-size:calc(20 * var(--u-px) * var(--ts)); font-weight:600; white-space:nowrap;
+  color:var(--likes); background:var(--likes-bg);
+}
+.charge-badge{               /* 充电专属:橙,右上角,媒体表面固定白字 */
+  position:absolute; top:calc(10 * var(--u-px)); right:calc(10 * var(--u-px)); min-height:calc(32 * var(--u-px)); padding:0 calc(12 * var(--u-px));   /* min-height:文字档放大时随内容撑开 */
+  display:inline-flex; align-items:center; border-radius:calc(999 * var(--u-px));
+  font-size:calc(18 * var(--u-px)); font-weight:600; color:#fff;   /* 封面角标:媒体表面叠加信息,只随界面密度,不随文字档 */
+  background:color-mix(in oklab, var(--likes), transparent 12%);
+}
+.hot-badge{                  /* 左上「热门」类淡底角标(媒体表面) */
+  position:absolute; top:calc(10 * var(--u-px)); left:calc(10 * var(--u-px)); min-height:calc(32 * var(--u-px)); padding:0 calc(12 * var(--u-px));   /* min-height:文字档放大时随内容撑开 */
+  display:inline-flex; align-items:center; border-radius:calc(999 * var(--u-px));
+  font-size:calc(18 * var(--u-px)); font-weight:600; color:#fff;   /* 封面角标:媒体表面叠加信息,只随界面密度,不随文字档 */
+  background:color-mix(in oklab, #000, transparent 45%);
+}
+.cover-dur{                  /* 右下时长:裸字(无底板);只随界面密度不随文字档;min-width = 估宽变量,text-align 保右贴边视觉不变 */
+  position:absolute; right:calc(12 * var(--u-px)); bottom:calc(8 * var(--u-px)); font-size:calc(20 * var(--u-px)); font-weight:600; color:#fff;
+  min-width:var(--cover-dur-w, calc(66 * var(--u-px))); text-align:right;
+  text-shadow:0 calc(1 * var(--u-px)) calc(6 * var(--u-px)) rgba(0,0,0,.55); font-variant-numeric:tabular-nums;
+}
+.cover-scrim{                /* 封面底部渐暗 scrim(极淡,非实底):保左下播放/弹幕与右下时长可读(旧稿 .cover .scrim 同款做法) */
+  position:absolute; left:0; right:0; bottom:0; height:calc(64 * var(--u-px)); pointer-events:none;
+  background:linear-gradient(to top, rgba(0,0,0,.62), transparent);
+}
+.cover-meta{                 /* 左下播放/弹幕:裸字,与右下 cover-dur 同基线(bottom:8)同字号同色,左右内边距对称(12/12);只随界面密度不随文字档;
+                                max-width 封死右界 = 封面宽 − 左 12 − 时长估宽(--cover-dur-w 含右缘 12)− 间距 14,空间不足整体裁切,不与 .cover-dur 相撞 */
+  position:absolute; left:calc(12 * var(--u-px)); bottom:calc(8 * var(--u-px)); display:flex; align-items:center; gap:calc(14 * var(--u-px));
+  max-width:calc(100% - calc(12 * var(--u-px)) - var(--cover-dur-w, calc(66 * var(--u-px))) - calc(14 * var(--u-px)));
+  min-width:0; overflow:hidden;
+  font-size:calc(20 * var(--u-px)); font-weight:600; color:#fff;
+  text-shadow:0 calc(1 * var(--u-px)) calc(6 * var(--u-px)) rgba(0,0,0,.55);
+}
+.cover-meta span{ display:inline-flex; align-items:center; gap:calc(5 * var(--u-px)); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.cover-meta .ic{ font-size:calc(20 * var(--u-px)); }
+.avatar{                     /* 头像 = 纯色圆 + 单字 */
+  border-radius:50%; display:flex; align-items:center; justify-content:center;
+  color:#fff; font-weight:600; flex:none;
+}
+/* 画板内按钮形态重置(去 Chromium 默认 ButtonFace 底/边框) */
+:where(.board) button{ background:transparent; border:none; color:inherit; font:inherit; padding:0; cursor:pointer; }
+.artbg{ position:absolute; inset:0; }        /* 封面/视频抽象占位通用铺满 */
+.scrim{ position:absolute; inset:0; background:var(--scrim); }   /* 封面压暗层 */
+
+/* ---- 4. 组件:封面/视频占位工具类(固定莫兰迪色板,来源 B 稿 ART 12 组) ---- */
+.ph{ position:absolute; inset:0; }
+.ph-1 { background:linear-gradient(135deg,#8C9BA6 0 55%,#B7C3C8 55% 78%,#5F7280 78% 100%); }
+.ph-2 { background:linear-gradient(135deg,#A99680 0 55%,#CBBDA5 55% 78%,#847259 78% 100%); }
+.ph-3 { background:linear-gradient(135deg,#7E8BA2 0 55%,#AEBCD3 55% 78%,#54607B 78% 100%); }
+.ph-4 { background:linear-gradient(135deg,#9C90AA 0 55%,#C2B8CE 55% 78%,#736886 78% 100%); }
+.ph-5 { background:linear-gradient(135deg,#A79A8B 0 55%,#8D8274 55% 78%,#C3B7A6 78% 100%); }
+.ph-6 { background:linear-gradient(135deg,#93A087 0 55%,#B3BEA3 55% 78%,#6F7C64 78% 100%); }
+.ph-7 { background:linear-gradient(135deg,#A99285 0 55%,#C7B2A1 55% 78%,#826E5F 78% 100%); }
+.ph-8 { background:linear-gradient(135deg,#8894A7 0 55%,#67758E 55% 78%,#AEBACB 78% 100%); }
+.ph-9 { background:linear-gradient(135deg,#A88F7E 0 55%,#C8AA91 55% 78%,#826757 78% 100%); }
+.ph-10{ background:linear-gradient(135deg,#AFA29F 0 55%,#CEC2BF 55% 78%,#8A7B78 78% 100%); }
+.ph-11{ background:linear-gradient(135deg,#8DA0A0 0 55%,#6B8282 55% 78%,#B2C3C3 78% 100%); }
+.ph-12{ background:linear-gradient(135deg,#95A2B3 0 55%,#B4BFCF 55% 78%,#717D90 78% 100%); }
+.ph-video{ position:absolute; inset:0; background:linear-gradient(118deg,#5E7186 0 26%,#8CA0B2 26% 52%,#44566C 52% 76%,#2E3D50 76% 100%); }
+.ava{                        /* 头像占位:莫兰迪纯色圆,单字由页面填 */
+  width:2.4em; height:2.4em; font-size:calc(30 * var(--u-px) * var(--ts));   /* 宽高 em 联动字号(72/30=2.4) */
+  border-radius:50%; display:flex; align-items:center; justify-content:center;
+  color:#fff; font-weight:600; flex:none; background:hsl(30 18% 52%);
+}
+
+/* ---- 4. 组件:按钮(状态组件契约用;实底/描边两形态) ---- */
+.btn{
+  display:inline-flex; align-items:center; justify-content:center; gap:calc(10 * var(--u-px));
+  min-height:var(--btn-h); padding:0 calc(34 * var(--u-px)); border-radius:calc(999 * var(--u-px));   /* min-height:文字档放大时随内容撑开 */
+  font-size:var(--btn-fs); font-weight:600; white-space:nowrap; user-select:none;
+}
+.btn--primary{ background:var(--accent); color:var(--on-accent); }
+.btn--ghost{ border:calc(2 * var(--u-px)) solid var(--outline); color:var(--text); }
+.btn--sm{ min-height:calc(56 * var(--u-px)); padding:0 calc(26 * var(--u-px)); font-size:calc(20 * var(--u-px) * var(--ts)); }   /* 小卡内紧凑钮(qr 过期刷新等) */
+
+/* ---- 4. 组件:图标钮(圆形透明,p-btn 形态) ---- */
+.ibtn{
+  width:var(--icon-btn); height:var(--icon-btn); border:none; border-radius:50%;
+  background:transparent; color:inherit;
+  display:flex; align-items:center; justify-content:center; flex:none;
+}
+.ibtn .ic{ font-size:calc(32 * var(--u-px)); }
+
+/* ---- 4. 组件:卡片网格规格(列数随尺寸适配:--cols 由 base.js 按界面缩放/卡片档/超宽屏写入;
+        默认横 4 列(原 5 列为有意变更,对齐 App 首页基准 4)/竖 2 列) ---- */
+.cards-l{ display:grid; grid-template-columns:repeat(var(--cols, 4),minmax(0,1fr)); gap:calc(36 * var(--u-px)) calc(24 * var(--u-px)); }
+.cards-l .vcard .cover{ aspect-ratio:16 / 9; min-width:0; border-radius:calc(19 * var(--u-px)); }   /* 19 ≈ 11% × 短边 172;封面高随列宽 16:9(原写死 173px) */
+.cards-l .vcard .ct{ font-size:calc(28 * var(--u-px) * var(--ts)); line-height:1.35; height:calc(2 * 1.35em); }   /* 两行高随字号 em 联动 */
+.cards-l .vcard .cm{ font-size:calc(24 * var(--u-px) * var(--ts)); }
+.cards-l .vcard .cm .upn{ flex:1 1 0; }
+.cards-p{ display:grid; grid-template-columns:repeat(var(--cols, 2),minmax(0,1fr)); gap:calc(20 * var(--u-px)); }
+.cards-p .vcard .cover{ aspect-ratio:16 / 9; min-width:0; border-radius:calc(26 * var(--u-px)); }   /* 26 ≈ 9.3% × 短边 280;封面高随列宽 16:9(原写死 280px) */
+.cards-p .vcard .ct{ font-size:calc(30 * var(--u-px) * var(--ts)); line-height:1.4; height:calc(2 * 1.4em); margin-top:calc(12 * var(--u-px)); }   /* 两行高随字号 em 联动 */
+.cards-p .vcard .cm{ font-size:calc(24 * var(--u-px) * var(--ts)); margin-top:calc(8 * var(--u-px)); }
+.cards-p .vcard .cover-dur{ font-size:calc(22 * var(--u-px)); }   /* 竖屏倍率:与 cover-meta 同步 20 → 22;封面角标只随界面密度 */
+.cards-p .vcard .cover-scrim{ height:calc(88 * var(--u-px)); }        /* 竖屏封面高 280,scrim 相应加高 */
+.cards-p .vcard .cover-meta{ font-size:calc(22 * var(--u-px)); }      /* 竖屏倍率:与 cover-dur 同步 20 → 22;只随界面密度 */
+.cards-p .vcard .cover-meta .ic{ font-size:calc(22 * var(--u-px)); }
+
+/* ---- 4. 组件:焦点态三件套(accent 描边 calc(3 * var(--u-px)) + 弱 glow + scale 1.05 + 10% 状态层;
+        聚焦 110ms / 失焦 80ms / 按下 scale(.97) 130ms;cubic-bezier(.2,0,0,1)) ---- */
+/* :where() 特性度 0,组件类圆角不受焦点兜底样式压制;仅横屏生效(竖屏为触屏形态,无焦点圈) */
+:where([data-orient="landscape"]) .f{
+  cursor:pointer; outline:none; position:relative; border-radius:calc(14 * var(--u-px));
+  transition:transform var(--dur-focus-out) var(--ease-std), box-shadow var(--dur-focus-out) var(--ease-std), outline-color var(--dur-focus-out) var(--ease-std);
+}
+:where([data-orient="landscape"]) .f::after{   /* 10% 状态层 */
+  content:""; position:absolute; inset:0; border-radius:inherit; background:transparent; pointer-events:none;
+  transition:background-color var(--dur-focus-out) var(--ease-std);
+}
+:where([data-orient="landscape"]) .f:focus{
+  outline:calc(3 * var(--u-px)) solid var(--accent); outline-offset:calc(2 * var(--u-px));
+  box-shadow:0 0 calc(22 * var(--u-px)) calc(2 * var(--u-px)) var(--acc-glow);
+  transform:scale(1.05); z-index:3;
+  transition-duration:var(--dur-focus-in);
+}
+:where([data-orient="landscape"]) .f:focus::after{ background:color-mix(in oklab, var(--text), transparent 90%); transition-duration:var(--dur-focus-in); }
+:where([data-orient="landscape"]) .f.pressed{ transform:scale(.97); transition-duration:var(--dur-press); }
+
+/* ================================================================
+   4. 组件:通用动效(时长/曲线/弹簧一律引用 token 区;数值来源 BiliCO 实测,
+      配套 JS 见 base.js:ZUI.tabs/navInd/swap/stagger/flip/pagePush/pagePop/scrollTo/burst/demo)
+   ================================================================ */
+
+/* 按压(竖屏触摸卡片/按钮):按下 70ms 缩到 .92,松开走 --spring-press(spring .35/1500)回弹;
+   常态 transition 是回弹段,:active/.is-pressed 时切换为快按段 */
+.press{
+  transition:transform var(--spring-press-dur, var(--dur-base)) var(--spring-press, var(--ease-move));
+}
+.press:active, .press.is-pressed{
+  transform:scale(.92);
+  transition:transform var(--dur-tap) var(--ease-std);
+}
+
+/* 涟漪(竖屏):base.js pointerdown 委托把按压点写入 --rx/--ry(覆盖直径 --rd)并加 .rippling,
+   450ms 后移除类;圆形从按压点扩散,on-surface(--text)12% 状态层;
+   :where() 降特异性,宿主自身圆角/定位不被覆盖 */
+:where(.ripple){ position:relative; overflow:hidden; border-radius:inherit; -webkit-tap-highlight-color:transparent; }
+.ripple::after{
+  content:""; position:absolute; left:var(--rx,50%); top:var(--ry,50%);
+  width:var(--rd,calc(240 * var(--u-px))); height:var(--rd,calc(240 * var(--u-px))); border-radius:50%; pointer-events:none;
+  background:color-mix(in oklab, var(--text) 12%, transparent);
+  transform:translate(-50%,-50%) scale(0); opacity:0;
+}
+.ripple.rippling::after{ animation:z-ripple calc(450ms / var(--speed, 1)) var(--ease-out) forwards; }
+@keyframes z-ripple{
+  0%  { transform:translate(-50%,-50%) scale(0); opacity:1; }
+  100%{ transform:translate(-50%,-50%) scale(1); opacity:0; }
+}
+
+/* 页签滑动胶囊指示器:.tabs 相对定位,ZUI.tabs(tabsEl) 创建 .tab-ind(内层 .i 承载挤压变换,
+   JS 同步页签同高同圆角);位置 --spring-ind-x(.9/246.7)· 宽 --spring-ind-w(.7/195)·
+   高/挤压 --spring-ind-h(.5/195);背景 = 页签选中底(--accent);z-index:-1 垫在页签文字下 */
+.tabs{ position:relative; }
+.tab-ind{
+  position:absolute; left:0; top:0; width:0; height:0; z-index:-1; pointer-events:none;
+  transition:transform var(--spring-ind-x-dur, var(--dur-base)) var(--spring-ind-x, var(--ease-move)),
+              width var(--spring-ind-w-dur, var(--dur-base)) var(--spring-ind-w, var(--ease-move)),
+              height var(--spring-ind-h-dur, var(--dur-base)) var(--spring-ind-h, var(--ease-move)),
+              scale var(--dur-focus-out) var(--ease-std);
+}
+/* 选中页签持键盘焦点时按焦点规则放大 1.05(.f:focus):指示器用独立 CSS scale 属性同步放大,
+   不动 JS 写的 transform(位移/宽高);transform-origin 默认中心与焦点缩放一致;
+   聚焦进 scale 走 --dur-focus-in、失焦回走 --dur-focus-out;transform/width/height 三段弹簧原样重写保留,
+   聚焦态下 Enter 切选中时滑动动画时长/曲线不变 */
+.tabs:has(> .sel:focus) > .tab-ind{
+  scale:1.05;
+  transition:transform var(--spring-ind-x-dur, var(--dur-base)) var(--spring-ind-x, var(--ease-move)),
+              width var(--spring-ind-w-dur, var(--dur-base)) var(--spring-ind-w, var(--ease-move)),
+              height var(--spring-ind-h-dur, var(--dur-base)) var(--spring-ind-h, var(--ease-move)),
+              scale var(--dur-focus-in) var(--ease-std);
+}
+.tab-ind .i{
+  display:block; width:100%; height:100%; border-radius:inherit; background:var(--accent);
+  transition:transform var(--spring-ind-h-dur, var(--dur-base)) var(--spring-ind-h, var(--ease-move));
+}
+.tab-ind.sq .i{ transform:scaleX(1.06) scaleY(.9); }   /* 切换瞬间挤压:宽×1.06 高×.9 再弹回 */
+
+/* 侧栏导航指示器:ZUI.navInd(railEl) 创建,竖向 translateY(--spring-cancel .88/280);
+   默认弱 accent 底,页面可整体覆盖外观 */
+.nav-ind{
+  position:absolute; left:0; right:0; top:0; height:0; z-index:-1; pointer-events:none;
+  border-radius:calc(16 * var(--u-px)); background:var(--acc-soft);
+  transition:transform var(--spring-cancel-dur, var(--dur-base)) var(--spring-cancel, var(--ease-move)),
+              scale var(--dur-focus-out) var(--ease-std);
+}
+/* 选中侧栏项持焦放大时指示器同步(同 .tab-ind:独立 scale 属性、中心原点、进 focus-in / 出 focus-out) */
+.rail .nav:has(> .sel:focus) > .nav-ind{
+  scale:1.05;
+  transition:transform var(--spring-cancel-dur, var(--dur-base)) var(--spring-cancel, var(--ease-move)),
+              scale var(--dur-focus-in) var(--ease-std);
+}
+
+/* 内容溶解:骨架淡出 110ms(ZUI.swap 配套;swap 内联驱动新内容淡入 150ms /
+   expand 型 260ms + scale .975→1 + translateY(10px→0) --ease-out) */
+.sk-out{ opacity:0; transition:opacity calc(110ms / var(--speed, 1)) var(--ease-in-out); }
+
+/* 列表依次进场:ZUI.stagger(container) 给子项写 --i 并加 .stagger/.in;
+   220ms --ease-out 上浮 12px,延迟 = 序号 × --dur-stagger-step(40ms);
+   forwards 落到 opacity 1 无残留;未加 .in 前子项保持可见(JS 未跑不吞内容) */
+.stagger.in > *{
+  opacity:0; transform:translateY(12px);
+  animation:z-stagger-in var(--dur-base) var(--ease-out) forwards;
+  animation-delay:calc(var(--i, 0) * var(--dur-stagger-step));
+}
+@keyframes z-stagger-in{ to{ opacity:1; transform:none; } }
+
+/* 状态切换进场:.state-view.on 换显时内容区一次进场(opacity 0→1 + translateY(10px→0) +
+   scale .975→1),base.js apply() 加 .st-enter 触发、animationend 后移除类;
+   目标或来源为骨架屏(loading)的状态加 .st-enter--slow 用 260ms(骨架→内容展开型溶解
+   ZUI.swap({expand:true}) 同款表现);外壳(导航栏/页签行)在 .state-view 外,不参与不跟随 */
+.st-enter{ animation:z-view-in calc(220ms / var(--speed, 1)) var(--ease-out) both; }
+.st-enter--slow{ animation-duration:calc(260ms / var(--speed, 1)); }
+@keyframes z-view-in{
+  from{ opacity:0; transform:translateY(10px) scale(.975); }
+  to  { opacity:1; transform:none; }
+}
+
+/* 弹层:统一 .is-open 表示打开态;关态保留在 DOM,visibility:hidden 不可见且不可聚焦,
+   离场过渡播完再藏(visibility 0s 延迟 = 离场时长) */
+.sheet{
+  position:absolute; left:0; right:0; bottom:0; z-index:7;
+  transform:translateY(100%); visibility:hidden;
+  transition:transform var(--dur-fast) var(--ease-in), visibility 0s linear var(--dur-fast);
+}
+.sheet.is-open{
+  transform:none; visibility:visible;
+  transition:transform calc(250ms / var(--speed, 1)) var(--ease-move), visibility 0s;   /* 进 250ms --ease-move */
+}
+.dlg{
+  position:absolute; left:50%; top:50%; z-index:7;
+  transform:translate(-50%,-50%) scale(.96); opacity:0; visibility:hidden;
+  transition:opacity var(--dur-fast) var(--ease-in), transform var(--dur-fast) var(--ease-in),
+              visibility 0s linear var(--dur-fast);
+}
+.dlg.is-open{   /* 进 200ms --ease-out(scale .96→1) */
+  transform:translate(-50%,-50%); opacity:1; visibility:visible;
+  transition:opacity calc(200ms / var(--speed, 1)) var(--ease-out),
+              transform calc(200ms / var(--speed, 1)) var(--ease-out), visibility 0s;
+}
+/* 弹层遮罩:旧 .scrim 名已被「封面压暗层」占用,弹层遮罩改用 .mask(opacity 0→.6,200ms) */
+.mask{
+  position:absolute; inset:0; z-index:6; background:#000; opacity:0; visibility:hidden; pointer-events:none;
+  transition:opacity calc(200ms / var(--speed, 1)) var(--ease-out),
+              visibility 0s linear calc(200ms / var(--speed, 1));
+}
+.mask.is-open{
+  opacity:.6; visibility:visible; pointer-events:auto;
+  transition:opacity calc(200ms / var(--speed, 1)) var(--ease-out), visibility 0s;
+}
+.toast{   /* 底部居中胶囊:淡入 200ms,停留 --dur-toast-hold(JS 取值后移除 .is-open),淡出 150ms */
+  position:absolute; left:50%; bottom:calc(56 * var(--u-px)); z-index:8;
+  padding:calc(18 * var(--u-px)) calc(36 * var(--u-px)); border-radius:calc(999 * var(--u-px)); white-space:nowrap;
+  background:color-mix(in oklab, var(--surface), transparent 6%); color:var(--text);
+  font-size:var(--fs-sub);
+  transform:translate(-50%,14px); opacity:0; visibility:hidden; pointer-events:none;
+  transition:opacity var(--dur-fast) var(--ease-in), transform var(--dur-fast) var(--ease-in),
+              visibility 0s linear var(--dur-fast);
+}
+.toast.is-open{
+  transform:translate(-50%,0); opacity:1; visibility:visible;
+  transition:opacity calc(200ms / var(--speed, 1)) var(--ease-out),
+              transform calc(200ms / var(--speed, 1)) var(--ease-out), visibility 0s;
+}
+
+/* 播放器控制条:进 200ms --ease-move / 出 150ms,伴随自身高度 1/3 的平移视差
+   (--peek 可调:默认 33% = 1/3 自身高;--peek:100% 完全滑出;--peek:0 纯淡出) */
+.ctrl-top, .ctrl-bottom{
+  position:absolute; left:0; right:0; z-index:6; opacity:0; visibility:hidden; pointer-events:none;
+  transition:transform var(--dur-fast) var(--ease-in), opacity var(--dur-fast) var(--ease-in),
+              visibility 0s linear var(--dur-fast);
+}
+.ctrl-top{ top:0; transform:translateY(calc(var(--peek, 33%) * -1)); }
+.ctrl-bottom{ bottom:0; transform:translateY(var(--peek, 33%)); }
+.ctrl-top.is-open, .ctrl-bottom.is-open{
+  transform:translateY(0); opacity:1; visibility:visible; pointer-events:auto;
+  transition:transform calc(200ms / var(--speed, 1)) var(--ease-move),
+              opacity calc(200ms / var(--speed, 1)) var(--ease-move), visibility 0s;
+}
+/* 播放器 HUD:进 140ms(--dur-hud-in)--ease-out / 出 220ms(--dur-hud-out)--ease-in */
+.hud{
+  position:absolute; left:50%; top:50%; z-index:8;
+  transform:translate(-50%,-50%); opacity:0; visibility:hidden; pointer-events:none;
+  transition:opacity var(--dur-hud-out) var(--ease-in), visibility 0s linear var(--dur-hud-out);
+}
+.hud.is-open{
+  opacity:1; visibility:visible;
+  transition:opacity var(--dur-hud-in) var(--ease-out), visibility 0s;
+}
+
+/* 点赞爆发光圈:scale .4→1.8 + opacity 1→0,460ms --ease-out;
+   三键错峰:.burst-2 / .burst-3 动画延迟 75 / 150ms(ZUI.burst(el) 触发 .go) */
+.burst{ position:relative; }
+.burst::after{
+  content:""; position:absolute; left:50%; top:50%; width:130%; height:130%;
+  border-radius:50%; border:calc(3 * var(--u-px)) solid var(--accent); pointer-events:none;
+  transform:translate(-50%,-50%) scale(.4); opacity:0;
+}
+.burst.go::after{ animation:z-burst var(--dur-burst) var(--ease-out) forwards; }
+.burst-2.go::after{ animation-delay:calc(75ms / var(--speed, 1)); }
+.burst-3.go::after{ animation-delay:calc(150ms / var(--speed, 1)); }
+@keyframes z-burst{
+  0%  { transform:translate(-50%,-50%) scale(.4); opacity:1; }
+  100%{ transform:translate(-50%,-50%) scale(1.8); opacity:0; }
+}
+
+/* 页面推入/返回的旧页压暗层(ZUI.pagePush/pagePop 挂到旧页;宿主需为定位上下文,static 时 JS 自动补) */
+.page-dim{
+  position:absolute; inset:0; z-index:9; background:#000; opacity:0; pointer-events:none;
+  transition:opacity var(--dur-slide) var(--ease-move);
+}
+.page-dim.on{ opacity:.45; }
+
+/* ---- 5. 通用状态组件:状态容器(契约类名,后续页面稿照此写,不得改名) ---- */
+.st{
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  text-align:center; min-height:var(--st-min-h); padding:0 calc(60 * var(--u-px)); gap:calc(14 * var(--u-px));
+}
+.board[data-orient="portrait"] .st{ padding:0 calc(40 * var(--u-px)); }
+.st-ico{                     /* 圆形淡底 + 默认线性图标(mask,修饰类决定) */
+  width:var(--st-ico); height:var(--st-ico); border-radius:50%; flex:none;
+  background:color-mix(in oklab, var(--surface), transparent 88%);   /* 12% 淡底,浅色主题下也可见 */
+  color:var(--text-2);
+  display:flex; align-items:center; justify-content:center;
+}
+.st-ico::after{
+  content:""; width:50%; height:50%; background:currentColor;
+  -webkit-mask:var(--st-ico-img, none) center/contain no-repeat;
+  mask:var(--st-ico-img, none) center/contain no-repeat;
+}
+.st--empty .st-ico{ --st-ico-img:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 7h15v12.5h-15z'/%3E%3Cpath d='M4.5 13.5h4l1.8 2.6h5.4l1.8-2.6h4'/%3E%3C/svg%3E"); }
+.st--guest .st-ico{ --st-ico-img:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8.2' r='3.4'/%3E%3Cpath d='M5 20c1.2-3.4 4-5 7-5s5.8 1.6 7 5'/%3E%3C/svg%3E"); }
+.st--offline .st-ico{ --st-ico-img:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.6 10.8a11 11 0 0 1 14.8 0'/%3E%3Cpath d='M7.8 14a6.4 6.4 0 0 1 8.4 0'/%3E%3Cpath d='M12 17.6v.2'/%3E%3Cpath d='M4 4.5 20 19.5'/%3E%3C/svg%3E"); }
+.st--noresult .st-ico{ --st-ico-img:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='6.2'/%3E%3Cpath d='m15.6 15.6 4.2 4.2'/%3E%3Cpath d='M8.4 11h5.2'/%3E%3C/svg%3E"); }
+.st--error .st-ico{ --st-ico-img:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4.2 20.8 19.3H3.2z'/%3E%3Cpath d='M12 10v3.8'/%3E%3Cpath d='M12 16.4v.2'/%3E%3C/svg%3E"); }
+.st--loading .st-ico{ display:none; }   /* 加载态只用 spinner */
+.st-title{ font-size:var(--st-title); font-weight:700; color:var(--text); }
+.st-desc{ font-size:var(--st-desc); color:var(--text-2); line-height:1.5; }
+.st-steps{ font-size:var(--st-steps); color:var(--text-2); opacity:.85; line-height:1.6; }
+.st-actions{ display:flex; gap:calc(16 * var(--u-px)); margin-top:calc(18 * var(--u-px)); }
+
+/* ---- 5. 通用状态组件:骨架屏(数值 BiliCO Skeleton.kt;光带 1250ms 线性循环) ---- */
+.sk{ position:relative; overflow:hidden; background:var(--sk-bg); }
+.sk::after{
+  content:""; position:absolute; inset:0; transform:translateX(-100%);
+  background:linear-gradient(90deg, transparent, var(--sk-shine), transparent);
+  animation:sk-shine var(--dur-shimmer) linear infinite;
+}
+@keyframes sk-shine{ to{ transform:translateX(100%); } }
+.sk-cover{ border-radius:var(--sk-radius); }
+.cards-l .sk-card .sk-cover{ aspect-ratio:16 / 9; min-width:0; border-radius:calc(19 * var(--u-px)); }   /* 骨架封面随真实封面 16:9(原写死 173px) */
+.cards-p .sk-card .sk-cover{ aspect-ratio:16 / 9; min-width:0; border-radius:calc(26 * var(--u-px)); }   /* 原写死 280px */
+.sk-line{ height:var(--sk-m); border-radius:calc(99 * var(--u-px)); }
+.sk-line--t{ height:var(--sk-t); }
+.sk-line--s{ height:var(--sk-s); }
+.w90{ width:90%; } .w70{ width:70%; } .w55{ width:55%; } .w40{ width:40%; }
+.cards-l .sk-card .sk-line--t{ height:calc(76 * var(--u-px)); }   /* ≈真实卡标题两行高 */
+.cards-p .sk-card .sk-line--t{ height:calc(84 * var(--u-px)); }
+.sk-card{ display:flex; flex-direction:column; }
+.sk-card .sk-line{ margin-top:calc(10 * var(--u-px)); }
+.sk-card .sk-line + .sk-line{ margin-top:calc(8 * var(--u-px)); }
+.sk-meta{ margin-top:calc(8 * var(--u-px)); display:flex; align-items:center; gap:calc(12 * var(--u-px)); }
+.sk-ava{ width:calc(28 * var(--u-px)); height:calc(28 * var(--u-px)); border-radius:50%; flex:none; }
+.cards-p .sk-ava{ display:none; }              /* 竖屏真实卡 UP 行无头像 */
+.cards-p .sk-ava + .sk-line{ margin-left:0; }
+/* 行骨架:左封面(真实行卡尺寸)+ 右两条,行撑满列表宽 */
+.sk-row{ display:flex; align-items:center; gap:calc(20 * var(--u-px)); width:100%; }
+.sk-row .sk-cover{ width:var(--sk-row-w); height:var(--sk-row-h); border-radius:var(--sk-row-r); flex:none; }
+.sk-row .bd{ flex:1; min-width:0; display:flex; flex-direction:column; gap:calc(14 * var(--u-px)); }
+.sk-list{ display:flex; flex-direction:column; gap:var(--sk-row-gap); }
+
+/* ---- 5. 通用状态组件:spinner / 列表尾部 ---- */
+.spin{
+  width:var(--spin); height:var(--spin); border-radius:50%; flex:none;
+  border:calc(var(--spin)/11) solid color-mix(in oklab, var(--text), transparent 85%);
+  border-top-color:var(--accent);
+  animation:zspin 900ms linear infinite;
+}
+@keyframes zspin{ to{ transform:rotate(360deg); } }
+.spin--s{ width:calc(32 * var(--u-px)); height:calc(32 * var(--u-px)); border-width:calc(3 * var(--u-px)); }
+.spin--m{ width:calc(48 * var(--u-px)); height:calc(48 * var(--u-px)); border-width:calc(5 * var(--u-px)); }
+.spin--l{ width:var(--spin); height:var(--spin); }
+.ft{
+  display:flex; align-items:center; justify-content:center; gap:calc(14 * var(--u-px));
+  min-height:calc(72 * var(--u-px)); color:var(--text-2); font-size:var(--fs-sub);
+}
+.ft--end{ letter-spacing:calc(1 * var(--u-px)); opacity:.8; }
+
+/* ---- 5. 通用状态组件:播放器全屏状态层(媒体表面固定白字,不随主题) ---- */
+.pl-state{
+  position:absolute; inset:0; z-index:4;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  text-align:center; gap:calc(14 * var(--u-px)); padding:0 calc(60 * var(--u-px)); color:#F2F2F2;
+  background:linear-gradient(180deg, rgba(0,0,0,.30), rgba(0,0,0,.62));
+}
+.pl-state .st-title{ color:#F2F2F2; }
+.pl-state .st-desc{ color:rgba(255,255,255,.82); }
+.pl-state .st-actions{ margin-top:calc(16 * var(--u-px)); }
+.pl-state .btn--ghost{ border-color:rgba(255,255,255,.45); color:#F2F2F2; }
+.demo-video{ position:relative; overflow:hidden; width:calc(996 * var(--u-px)); height:calc(560 * var(--u-px)); flex:none; margin:0 auto; }   /* 16:9 示例占位 */
+.spec-scale.pb .demo-video{ width:100%; height:571px; margin:0; }   /* 竖屏满宽 16:9,不留边 */
+.qr-row{ flex:1; min-height:0; display:flex; gap:calc(24 * var(--u-px)); justify-content:center; align-items:center; }   /* 登录码三态并排 */
+.qr-cover{ padding:calc(12 * var(--u-px)); }
+
+/* ---- 5. 通用状态组件:登录二维码(waiting/scanned/expired/ok) ---- */
+.qr{ position:relative; width:var(--qr-size,calc(200 * var(--u-px))); height:var(--qr-size,calc(200 * var(--u-px))); flex:none; }
+.qr-img{
+  position:absolute; inset:0; border-radius:calc(16 * var(--u-px)); background:#fff;
+  box-shadow:0 calc(4 * var(--u-px)) calc(18 * var(--u-px)) rgba(0,0,0,.18);
+}
+.qr-img::after{               /* 伪码图(审阅占位,落码换真图) */
+  content:""; position:absolute; inset:9%;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 21 21'%3E%3Cg fill='%23111'%3E%3Crect width='7' height='7'/%3E%3Crect x='14' width='7' height='7'/%3E%3Crect y='14' width='7' height='7'/%3E%3Crect x='9' y='1' width='2' height='1'/%3E%3Crect x='12' y='2' width='1' height='2'/%3E%3Crect x='9' y='4' width='1' height='2'/%3E%3Crect x='11' y='5' width='2' height='1'/%3E%3Crect x='13' y='7' width='2' height='2'/%3E%3Crect x='1' y='9' width='1' height='2'/%3E%3Crect x='3' y='10' width='2' height='1'/%3E%3Crect x='5' y='9' width='1' height='1'/%3E%3Crect x='6' y='12' width='2' height='1'/%3E%3Crect x='9' y='9' width='2' height='2'/%3E%3Crect x='12' y='10' width='1' height='2'/%3E%3Crect x='14' y='13' width='2' height='1'/%3E%3Crect x='16' y='9' width='1' height='2'/%3E%3Crect x='18' y='11' width='1' height='2'/%3E%3Crect x='15' y='16' width='2' height='1'/%3E%3Crect x='17' y='17' width='2' height='2'/%3E%3Crect x='1' y='17' width='2' height='1'/%3E%3Crect x='3' y='19' width='1' height='1'/%3E%3Crect x='5' y='16' width='1' height='2'/%3E%3Crect x='10' y='14' width='1' height='2'/%3E%3Crect x='12' y='16' width='2' height='1'/%3E%3C/g%3E%3Cg fill='%23fff'%3E%3Crect x='1' y='1' width='5' height='5'/%3E%3Crect x='15' y='1' width='5' height='5'/%3E%3Crect x='1' y='15' width='5' height='5'/%3E%3C/g%3E%3Cg fill='%23111'%3E%3Crect x='2' y='2' width='3' height='3'/%3E%3Crect x='16' y='2' width='3' height='3'/%3E%3Crect x='2' y='16' width='3' height='3'/%3E%3C/g%3E%3C/svg%3E") center/contain no-repeat;
+}
+.qr-cover{                    /* 扫描后/过期覆盖层 */
+  position:absolute; inset:0; border-radius:calc(16 * var(--u-px)); display:none;
+  flex-direction:column; align-items:center; justify-content:center; gap:calc(12 * var(--u-px));
+  background:rgba(0,0,0,.62); color:#fff;
+}
+.qr--scanned .qr-cover, .qr--expired .qr-cover{ display:flex; }
+.qr--expired .qr-img::after{ filter:grayscale(1); opacity:.5; }
+.qr-ico{ width:calc(56 * var(--u-px)); height:calc(56 * var(--u-px)); flex:none; background:currentColor;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.6 4.6L19 7.4'/%3E%3C/svg%3E") center/contain no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.6 4.6L19 7.4'/%3E%3C/svg%3E") center/contain no-repeat; }
+.qr-note{ font-size:calc(20 * var(--u-px) * var(--ts)); }
+.qr-done{ display:none; flex-direction:column; align-items:center; gap:calc(14 * var(--u-px)); }
+.qr--ok .qr-img{ visibility:hidden; }
+.qr--ok .qr-done{ display:flex; }
+.qr--ok .qr-ico{ width:calc(64 * var(--u-px)); height:calc(64 * var(--u-px)); color:var(--accent); }
+
+/* ---- 5. 附:二维码小卡(规范页陈列用) ---- */
+.qr-card{ display:flex; flex-direction:column; align-items:center; gap:calc(14 * var(--u-px)); }
+
+/* ---- 6. 动效降级:prefers-reduced-motion 去过渡与 shimmer ---- */
+@media (prefers-reduced-motion: reduce){
+  #chrome button, .board, [data-orient="landscape"] .board .f, [data-orient="landscape"] .board .f::after{ transition:none !important; }
+  .sk::after, .spin{ animation:none !important; }
+  /* 动效组件降级:过渡瞬时;stagger 不做动画且保证内容可见;涟漪/爆发不显示 */
+  .press, .tab-ind, .tab-ind .i, .nav-ind, .sk-out, .sheet, .dlg, .mask, .toast,
+  .ctrl-top, .ctrl-bottom, .hud, .page-dim{ transition:none !important; }
+  .stagger.in > *{ animation:none !important; opacity:1 !important; transform:none !important; }
+  .st-enter, .st-enter--slow{ animation:none !important; }
+  .ripple.rippling::after, .burst.go::after{ animation:none !important; opacity:0 !important; }
+}

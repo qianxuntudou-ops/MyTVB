@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-accent="violet">
+<head>
+<meta charset="UTF-8">
+<title>竖屏动效规范 · v3</title>
+<link rel="stylesheet" href="base.css">
+<style>
+/* ================================================================
+   03-motion-portrait · 竖屏动效规范(手机 1080×2400,触屏形态,无 TV 焦点圈)
+   组织方式照 00-states:画板 + .state-view + spec-cell/spec-tag/spec-vp;
+   本页为实况演示:每格 = 小标题 + 参数胶囊 + 舞台(ZUI.demo 循环,点击重播)。
+   组件外观全部复用 base.css 类名;本页只写布局与演示专用样式。
+   ================================================================ */
+
+/* ---- 演示格网格(竖屏单列)与舞台高度 ---- */
+.mgrid{ height:100%; display:flex; flex-direction:column; justify-content:flex-start; gap:24px; padding:20px 24px; }
+.spec-tag{ flex-wrap:wrap; gap:8px 10px; }
+.ptag{ display:inline-flex; align-items:center; padding:4px 14px; border-radius:999px;
+  font-size:18px; line-height:1.35; color:var(--text-2);
+  background:var(--fill); border:1px solid var(--outline); white-space:nowrap; }
+.mv-1{ height:640px; }   /* 三格 state / like */
+.mv-2{ height:1200px; }  /* expand 单格 */
+.mv-3{ height:860px; }   /* bar 两格 */
+.mv-4{ height:1760px; }  /* push 单格 */
+.mv-5{ height:1000px; }  /* skeleton 两格 */
+.mv-6{ height:1500px; }  /* controls 单格 */
+.mv-7{ height:900px; }   /* hud 两格 */
+
+/* ---- 演示舞台:点击重播 ---- */
+.demo-stage{ cursor:pointer; }
+.demo-stage::before{ content:"点击重播"; position:absolute; right:18px; top:14px; z-index:9;
+  font-size:16px; color:var(--text-2); opacity:.65; pointer-events:none; }
+.pad-32{ padding:32px; width:100%; }
+.center-mid{ height:100%; width:100%; display:flex; align-items:center; justify-content:center; }
+
+/* ---- 悬浮底栏(陈列形态:relative 化,贴舞台底,距底 32 / 左右 24) ---- */
+.bar-wrap{ position:absolute; left:24px; right:24px; bottom:32px; }
+.demo-bar{ position:relative; left:auto; right:auto; bottom:auto; width:100%; }
+
+/* ---- 横向导航指示器(公共层 ZUI.navInd 只支持竖向,横向在此实现;
+     位移只用 --spring-ind-x 同组参数,位置/宽度一步到位) ---- */
+.bar-ind{
+  position:absolute; left:0; top:0; width:0; height:0; z-index:-1; pointer-events:none;
+  border-radius:20px; background:var(--acc-soft);
+  transition:transform var(--spring-ind-x-dur, var(--dur-base)) var(--spring-ind-x, var(--ease-move));
+}
+/* 图标/标签交叉淡化:进 187ms 延迟 33ms --ease-out / 出 165ms --ease-in(受 --speed 缩放) */
+#bd-flow .demo-bar .item .ic, #bd-flow .demo-bar .item .lb{
+  transition:color calc(165ms / var(--speed, 1)) var(--ease-in);
+}
+#bd-flow .demo-bar .item.sel .ic, #bd-flow .demo-bar .item.sel .lb{
+  transition:color calc(187ms / var(--speed, 1)) var(--ease-out) calc(33ms / var(--speed, 1));
+}
+
+/* ---- 页签(竖屏字级,同 01-home p-tabs) ---- */
+#bd-flow .tabs .pill{ height:64px; padding:0 32px; font-size:30px; flex:none; }
+
+/* ---- 卡片展开:feed 背景 + 详情整页(flip 共享元素) ---- */
+.ex-feed{ width:100%; }
+.ex-topbar{ display:flex; align-items:center; gap:20px; padding:0 0 20px; }
+.ex-topbar .searchbar{ flex:1; }
+.ex-topbar .pill{ height:64px; padding:0 32px; font-size:30px; flex:none; }
+.ex-detail{ position:absolute; inset:0; z-index:4; background:var(--page); visibility:hidden; }
+.ex-detail.show{ visibility:visible; }
+.ex-cover{ position:relative; height:580px; overflow:hidden; }
+.ex-body{ padding:28px 32px; transition:opacity var(--dur-fast) var(--ease-in); }
+.ex-body.out{ opacity:0; }
+.ex-ct{ font-size:38px; font-weight:700; line-height:1.4; }
+.ex-ct.sm{ font-size:30px; }
+.ex-meta{ display:flex; align-items:center; gap:16px; margin-top:20px; color:var(--text-2); font-size:24px; }
+.ex-meta .ava{ width:56px; height:56px; font-size:24px; }
+.ex-line{ display:block; height:26px; border-radius:99px; background:var(--fill); margin-top:20px; }
+
+/* ---- 页面推入/返回:列表页与详情页(整页占位) ---- */
+.pp-page{ position:absolute; inset:0; background:var(--page); }
+.pp-list{ z-index:1; }
+.pp-detail{ z-index:2; }
+.pp-top{ height:104px; display:flex; align-items:center; gap:16px; padding:0 32px;
+  font-size:34px; font-weight:600; border-bottom:1px solid var(--outline); }
+.pp-top .ic{ width:40px; height:40px; font-size:40px; }
+.pp-hero{ height:520px; margin:24px 32px 0; border-radius:24px; }
+.pp-body{ padding:28px 32px; }
+
+/* ---- 行卡(列表页 / 下拉刷新列表) ---- */
+.prow{ display:flex; gap:20px; align-items:center; padding:14px 32px; }
+.prow-cv{ position:relative; width:240px; height:135px; border-radius:13px; flex:none; overflow:hidden; }
+.prow .bd{ flex:1; min-width:0; }
+.prow-t{ font-size:26px; line-height:1.4; overflow:hidden; display:-webkit-box;
+  -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.prow-m{ display:flex; align-items:center; gap:14px; margin-top:10px; font-size:22px; color:var(--text-2); }
+.prow-m .ic{ width:22px; height:22px; font-size:22px; }
+.prow-m .upn{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+/* ---- 下拉刷新:顶部指示区(下拉露出)+ 列表 ---- */
+.pr-area{ position:relative; width:100%; }
+.pr-ind{ position:absolute; left:0; right:0; top:0; height:150px;
+  display:flex; align-items:center; justify-content:center;
+  opacity:0; transition:opacity var(--dur-base) var(--ease-out); pointer-events:none; }
+.pr-ind.show{ opacity:1; }
+.pr-list{ padding-top:16px; }
+
+/* ---- 弹层陈列底(灰条示意列表) ---- */
+.ov-bg{ position:absolute; inset:0; padding:28px 32px; display:flex; flex-direction:column; gap:22px; }
+.ov-bg i{ display:block; height:30px; border-radius:99px; background:var(--fill); }
+
+/* ---- 底部面板 / 对话框(壳用公共 .sheet/.dlg/.mask/.toast,内容本页写) ---- */
+.ov-sheet{ height:430px; border-radius:36px 36px 0 0; padding:28px 32px; display:flex; flex-direction:column; gap:6px; }
+.ov-title{ font-size:32px; font-weight:700; }
+.ov-desc{ font-size:26px; color:var(--text-2); line-height:1.5; }
+.ov-opt{ height:88px; display:flex; align-items:center; justify-content:space-between;
+  padding:0 8px; font-size:28px; color:var(--text-2); border-bottom:1px solid var(--fill); }
+.ov-opt .ic{ width:36px; height:36px; font-size:36px; }
+.ov-opt.sel{ color:var(--accent); font-weight:700; }
+.ov-dlg{ width:720px; padding:40px 40px 32px; border-radius:32px; display:flex; flex-direction:column; gap:18px; }
+.ov-acts{ display:flex; justify-content:flex-end; gap:16px; margin-top:6px; }
+
+/* ---- 播放器(半屏播放态:16:9 视频区 + 下方页面) ---- */
+.pl-page{ width:100%; }
+.pl-video{ position:relative; width:100%; height:580px; overflow:hidden; background:var(--video-bg); }
+.pl-under{ padding:28px 32px; }
+.pl-video .ctrl-top{ color:#F2F2F2; height:112px; display:flex; align-items:center; gap:10px; padding:0 16px;
+  background:linear-gradient(180deg, rgba(0,0,0,.62), rgba(0,0,0,0)); }
+.pl-video .ctrl-top .ct-t{ flex:1; font-size:26px; font-weight:600;
+  overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.pl-video .ctrl-bottom{ color:#F2F2F2; padding:20px 16px 18px;
+  background:linear-gradient(0deg, rgba(0,0,0,.72), rgba(0,0,0,0)); }
+.cb-row{ display:flex; align-items:center; gap:14px; }
+.cb-tm{ font-size:22px; flex:none; }
+.pl-video .ibtn{ color:inherit; }
+.tl-bar{ position:relative; flex:1; height:6px; border-radius:3px; background:rgba(255,255,255,.28); }
+.tl-play{ position:absolute; left:0; top:0; bottom:0; border-radius:3px; background:var(--accent); }
+.tl-knob{ position:absolute; top:50%; width:20px; height:20px; border-radius:50%; background:#fff;
+  transform:translate(-50%,-50%); }
+.tl-bubble{ position:absolute; bottom:30px; transform:translateX(-50%);
+  padding:10px 20px; border-radius:12px; background:rgba(0,0,0,.78); color:#fff; font-size:22px;
+  opacity:0; pointer-events:none;
+  transition:opacity var(--dur-fast) var(--ease-out), left calc(300ms / var(--speed, 1)) var(--ease-move); }
+.tl-bubble.show{ opacity:1; }
+
+/* ---- 点赞三键(burst 光圈挂在键本体) ---- */
+.like-stage{ position:absolute; inset:0; display:flex; flex-direction:column; }
+.like-vtop{ position:relative; flex:1; }
+.like-row{ flex:none; height:230px; display:flex; align-items:center; justify-content:center; gap:96px; }
+.lk{ width:170px; padding:24px 0 20px; border-radius:28px;
+  display:flex; flex-direction:column; align-items:center; gap:12px; color:var(--text-2); }
+.lk .ic{ width:56px; height:56px; font-size:56px; }
+.lk .lk-n{ font-size:22px; }
+
+/* ---- HUD(音量 / 亮度) ---- */
+.hud-card{ width:220px; padding:36px 0 30px; border-radius:36px; background:rgba(0,0,0,.66); color:#fff;
+  display:flex; flex-direction:column; align-items:center; gap:22px; }
+.hud-card .ic{ width:64px; height:64px; font-size:64px; }
+.hud-bar{ width:10px; height:170px; border-radius:5px; background:rgba(255,255,255,.25);
+  position:relative; overflow:hidden; }
+.hud-bar i{ position:absolute; left:0; right:0; bottom:0; border-radius:5px; background:var(--accent); }
+</style>
+</head>
+<body>
+<div id="wrap">
+
+  <!-- ============ touch · 触摸反馈 ============ -->
+  <section class="board p" id="bd-touch" data-page="touch" data-orient="portrait" data-w="1080" data-h="2400">
+    <div class="board-cap"><b>touch</b> · portrait 1080×2400 · 触摸反馈(触屏形态,无 TV 焦点圈)</div>
+
+    <div class="state-view on" data-state="ripple">
+      <div class="mgrid">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>① 视频卡片 · 按压 + 涟漪</b>
+            <span class="ptag">按下 70ms · --dur-tap · scale .92</span>
+            <span class="ptag">涟漪 450ms · --ease-out</span>
+            <span class="ptag">回弹 spring(.35/1500) · --spring-press</span>
+          </div>
+          <div class="spec-vp mv-1 demo-stage" data-demo="rp-card">
+            <div class="pad-32"><div class="cards-p" data-fill="cards2"></div></div>
+          </div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>② 主按钮 · 按压 + 涟漪</b>
+            <span class="ptag">按下 70ms · --dur-tap · scale .92</span>
+            <span class="ptag">涟漪 450ms · --ease-out</span>
+            <span class="ptag">回弹 spring(.35/1500) · --spring-press</span>
+          </div>
+          <div class="spec-vp mv-1 demo-stage" data-demo="rp-btn">
+            <div class="center-mid"><button class="btn btn--primary press ripple" type="button">立即播放</button></div>
+          </div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>③ 底栏入口 · 按压 + 涟漪</b>
+            <span class="ptag">按下 70ms · --dur-tap · scale .92</span>
+            <span class="ptag">涟漪 450ms · --ease-out</span>
+            <span class="ptag">回弹 spring(.35/1500) · --spring-press</span>
+          </div>
+          <div class="spec-vp mv-1 demo-stage" data-demo="rp-item">
+            <div class="bar-wrap"><div class="p-bottombar glass demo-bar"><div class="inner" data-rpbar></div></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="state-view" data-state="expand">
+      <div class="mgrid">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>④ 视频卡片原地展开成整页</b>
+            <span class="ptag">展开 420ms · --ease-expand</span>
+            <span class="ptag">圆角 26 → 0 同步插值(ZUI.flip)</span>
+            <span class="ptag">停 900ms 后返回</span>
+            <span class="ptag">返回 spring(.78/160) · --spring-return</span>
+          </div>
+          <div class="spec-vp mv-2 demo-stage" data-demo="expand">
+            <div class="ex-feed">
+              <div class="ex-topbar">
+                <div class="searchbar"><span data-ic="search"></span><span class="pc">搜索视频 / 番剧 / 直播 / 用户</span></div>
+              </div>
+              <div class="ex-topbar">
+                <div class="pill sel">推荐</div><div class="pill unsel">热门</div><div class="pill unsel">历史</div><div class="pill unsel">稍后观看</div><div class="pill unsel">收藏</div>
+              </div>
+              <div class="cards-p" data-fill="cards4ex"></div>
+            </div>
+            <div class="ex-detail" data-xdetail>
+              <div class="ex-cover"><div class="ph ph-1"></div>
+                <div class="cover-scrim"></div>
+                <div class="cover-dur num">24:36</div></div>
+              <div class="ex-body" data-xbody>
+                <div class="ex-ct">深度拆解国产 3A 的战斗系统:从闪避判定到韧性条</div>
+                <div class="ex-meta"><span class="ava">老</span><span>老戴在此 · 12-24 · 128.6万观看</span></div>
+                <div class="ex-line w90"></div><div class="ex-line w70"></div><div class="ex-line w55"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ flow · 导航与转场 ============ -->
+  <section class="board p" id="bd-flow" data-page="flow" data-orient="portrait" data-w="1080" data-h="2400">
+    <div class="board-cap"><b>flow</b> · portrait 1080×2400 · 导航与转场</div>
+
+    <div class="state-view on" data-state="bar">
+      <div class="mgrid">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>① 悬浮底栏 · 选中胶囊指示器横滑</b>
+            <span class="ptag">指示器 spring(.9/246.7) · --spring-ind-x</span>
+            <span class="ptag">图标/文字 进 187ms +33ms · --ease-out</span>
+            <span class="ptag">出 165ms · --ease-in</span>
+            <span class="ptag">每 1.6s 切换</span>
+          </div>
+          <div class="spec-vp mv-3 demo-stage" data-demo="bar-nav">
+            <div class="ov-bg"><i class="w40"></i><i class="w90"></i><i class="w90"></i><i class="w70"></i><i class="w90"></i><i class="w55"></i></div>
+            <div class="bar-wrap"><div class="p-bottombar glass demo-bar"><div class="inner" data-navbar></div></div></div>
+          </div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>② 页签胶囊 · 挤压拉伸(ZUI.tabs)</b>
+            <span class="ptag">位置 spring(.9/246.7) · --spring-ind-x</span>
+            <span class="ptag">宽 spring(.7/195) · --spring-ind-w</span>
+            <span class="ptag">高/挤压 spring(.5/195) · --spring-ind-h</span>
+            <span class="ptag">每 1.6s 切换</span>
+          </div>
+          <div class="spec-vp mv-3 demo-stage" data-demo="bar-tabs">
+            <div class="pad-32">
+              <div class="tabs" data-tabs>
+                <div class="pill sel">推荐</div>
+                <div class="pill unsel">热门</div>
+                <div class="pill unsel">历史</div>
+                <div class="pill unsel">稍后观看</div>
+                <div class="pill unsel">收藏</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="state-view" data-state="push">
+      <div class="mgrid">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>③ 页面推入 / 返回(ZUI.pagePush / pagePop)</b>
+            <span class="ptag">推入/返回 320ms · --ease-move</span>
+            <span class="ptag">下层页 -25% 平移 + 压暗 .45</span>
+            <span class="ptag">停 900ms 后返回</span>
+          </div>
+          <div class="spec-vp mv-4 demo-stage" data-demo="push">
+            <div class="pp-page pp-list" data-pplist>
+              <div class="pp-top"><span data-ic="back"></span>我的收藏</div>
+              <div data-fill="rows6"></div>
+            </div>
+            <div class="pp-page pp-detail" data-ppdetail>
+              <div class="pp-top"><span data-ic="back"></span>视频详情</div>
+              <div class="pp-hero ph-8"></div>
+              <div class="pp-body">
+                <div class="ex-ct">深度拆解国产 3A 的战斗系统:从闪避判定到韧性条</div>
+                <div class="ex-meta"><span class="ava">老</span><span>老戴在此 · 12-24 · 128.6万观看</span></div>
+                <div class="ex-line w90"></div><div class="ex-line w70"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ load · 加载 ============ -->
+  <section class="board p" id="bd-load" data-page="load" data-orient="portrait" data-w="1080" data-h="2400">
+    <div class="board-cap"><b>load</b> · portrait 1080×2400 · 加载</div>
+
+    <div class="state-view on" data-state="skeleton">
+      <div class="mgrid">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>① 骨架屏 → 溶解 → 列表进场</b>
+            <span class="ptag">光带 1250ms · 线性循环</span>
+            <span class="ptag">溶解 260ms · --ease-out · scale .975→1 · y 10px→0</span>
+            <span class="ptag">进场 220ms · 步进 40ms</span>
+            <span class="ptag">停 1s 重来</span>
+          </div>
+          <div class="spec-vp mv-5 demo-stage" data-demo="sk-dissolve">
+            <div class="pad-32"><div data-skbox></div></div>
+          </div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>② 下拉刷新</b>
+            <span class="ptag">拉出/收回 320ms · --dur-slide(--ease-out / --ease-move)</span>
+            <span class="ptag">到位停 150ms</span>
+            <span class="ptag">列表进场 220ms · 步进 40ms</span>
+          </div>
+          <div class="spec-vp mv-5 demo-stage" data-demo="pull">
+            <div class="pr-area">
+              <div class="pr-ind" data-prind><div class="spin spin--m"></div></div>
+              <div class="pr-list" data-prlist data-fill="rows6"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="state-view" data-state="overlay">
+      <div class="mgrid">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>③ 底部面板(sheet)</b>
+            <span class="ptag">进 250ms · --ease-move 上滑</span>
+            <span class="ptag">出 150ms · --ease-in</span>
+            <span class="ptag">停 1.4s 后收起</span>
+          </div>
+          <div class="spec-vp mv-1 demo-stage" data-demo="ov-sheet">
+            <div class="ov-bg"><i class="w40"></i><i class="w90"></i><i class="w90"></i><i class="w70"></i><i class="w90"></i><i class="w55"></i></div>
+            <div class="sheet glass ov-sheet" data-sheet>
+              <div class="ov-title">选择清晰度</div>
+              <div class="ov-opt sel"><span>1080P 高码率</span><span class="ic" data-ic="sel"></span></div>
+              <div class="ov-opt"><span>720P 高清</span></div>
+              <div class="ov-opt"><span>480P 流畅</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>④ 居中对话框(dlg)+ 遮罩(mask)</b>
+            <span class="ptag">进 200ms · --ease-out · scale .96→1 + 淡入</span>
+            <span class="ptag">出 150ms · --ease-in</span>
+            <span class="ptag">遮罩 opacity .6 · 200ms</span>
+          </div>
+          <div class="spec-vp mv-1 demo-stage" data-demo="ov-dlg">
+            <div class="ov-bg"><i class="w40"></i><i class="w90"></i><i class="w90"></i><i class="w70"></i><i class="w90"></i><i class="w55"></i></div>
+            <div class="mask" data-mask></div>
+            <div class="dlg glass ov-dlg" data-dlg>
+              <div class="ov-title">清除缓存?</div>
+              <div class="ov-desc">将删除已下载的 12 个视频缓存,删除后需重新下载。</div>
+              <div class="ov-acts">
+                <button class="btn btn--ghost btn--sm" type="button">取消</button>
+                <button class="btn btn--primary btn--sm" type="button">清除</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑤ Toast 提示</b>
+            <span class="ptag">淡入 200ms · --ease-out</span>
+            <span class="ptag">停留 2200ms · --dur-toast-hold</span>
+            <span class="ptag">淡出 150ms · --ease-in</span>
+          </div>
+          <div class="spec-vp mv-1 demo-stage" data-demo="ov-toast">
+            <div class="ov-bg"><i class="w40"></i><i class="w90"></i><i class="w90"></i><i class="w70"></i><i class="w90"></i><i class="w55"></i></div>
+            <div class="toast glass" data-toast>已加入「稍后观看」</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ play · 播放器 ============ -->
+  <section class="board p" id="bd-play" data-page="play" data-orient="portrait" data-w="1080" data-h="2400">
+    <div class="board-cap"><b>play</b> · portrait 1080×2400 · 播放器</div>
+
+    <div class="state-view on" data-state="controls">
+      <div class="mgrid">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑥ 播放器控制条 · 上滑/下滑显隐</b>
+            <span class="ptag">进 200ms · --ease-move · 平移 1/3 自身高</span>
+            <span class="ptag">出 150ms · --ease-in</span>
+            <span class="ptag">显示 1.2s 后隐藏</span>
+            <span class="ptag">拖动:直线进度条 + 时间气泡</span>
+          </div>
+          <div class="spec-vp mv-6 demo-stage" data-demo="ctrl">
+            <div class="pl-page">
+              <div class="pl-video">
+                <div class="ph-video"></div>
+                <div class="ctrl-top" data-ctop>
+                  <span class="ibtn" data-ic="back"></span>
+                  <span class="ct-t">国产 3A 战斗系统深度拆解 · 4K 60 帧</span>
+                  <span class="ibtn" data-ic="gear"></span>
+                </div>
+                <div class="ctrl-bottom" data-cbot>
+                  <div class="cb-row">
+                    <span class="ibtn" data-ic="pause"></span>
+                    <span class="cb-tm num">08:24</span>
+                    <div class="tl-bar">
+                      <i class="tl-play" style="width:38%"></i>
+                      <i class="tl-knob" style="left:38%"></i>
+                      <span class="tl-bubble num" data-bubble style="left:38%">14:52</span>
+                    </div>
+                    <span class="cb-tm num">24:36</span>
+                    <span class="ibtn" data-ic="full2"></span>
+                  </div>
+                </div>
+              </div>
+              <div class="pl-under">
+                <div class="ex-ct sm">深度拆解国产 3A 的战斗系统:从闪避判定到韧性条</div>
+                <div class="ex-meta"><span class="ava">老</span><span>老戴在此 · 12-24 · 128.6万观看</span></div>
+                <div class="ex-line w90"></div><div class="ex-line w70"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="state-view" data-state="like">
+      <div class="mgrid">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑦ 点赞 / 投币 / 收藏 · 光圈爆发</b>
+            <span class="ptag">光圈 460ms · --dur-burst · --ease-out</span>
+            <span class="ptag">三键错峰 0 / 75 / 150ms</span>
+            <span class="ptag">按下 70ms · scale .92 · spring 回弹</span>
+            <span class="ptag">每 2s 一次</span>
+          </div>
+          <div class="spec-vp mv-1 demo-stage" data-demo="like">
+            <div class="like-stage">
+              <div class="like-vtop"><div class="ph-video"></div></div>
+              <div class="like-row">
+                <div class="lk burst press ripple" data-lk><span data-ic="like"></span><span class="lk-n num">1.2万</span></div>
+                <div class="lk burst burst-2 press ripple" data-lk><span data-ic="coin"></span><span class="lk-n num">8654</span></div>
+                <div class="lk burst burst-3 press ripple" data-lk><span data-ic="star"></span><span class="lk-n num">3.4万</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="state-view" data-state="hud">
+      <div class="mgrid">
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑧ 音量 HUD</b>
+            <span class="ptag">进 140ms · --dur-hud-in · --ease-out</span>
+            <span class="ptag">出 220ms · --dur-hud-out · --ease-in</span>
+            <span class="ptag">停 1.2s 后收起</span>
+          </div>
+          <div class="spec-vp mv-7 demo-stage" data-demo="hud-vol">
+            <div class="pl-page">
+              <div class="pl-video">
+                <div class="ph-video"></div>
+                <div class="hud" data-hud>
+                  <div class="hud-card">
+                    <span class="ic" data-ic="vol"></span>
+                    <div class="hud-bar"><i style="height:64%"></i></div>
+                  </div>
+                </div>
+              </div>
+              <div class="pl-under">
+                <div class="ex-ct sm">音量调节:触屏侧边滑出,居中短驻</div>
+                <div class="ex-line w70"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑨ 亮度 HUD(错开演示)</b>
+            <span class="ptag">进 140ms · --dur-hud-in · --ease-out</span>
+            <span class="ptag">出 220ms · --dur-hud-out · --ease-in</span>
+            <span class="ptag">停 1.2s 后收起 · 相位错开 600ms</span>
+          </div>
+          <div class="spec-vp mv-7 demo-stage" data-demo="hud-bri">
+            <div class="pl-page">
+              <div class="pl-video">
+                <div class="ph-video"></div>
+                <div class="hud" data-hud>
+                  <div class="hud-card">
+                    <span class="ic" data-ic="sun"></span>
+                    <div class="hud-bar"><i style="height:72%"></i></div>
+                  </div>
+                </div>
+              </div>
+              <div class="pl-under">
+                <div class="ex-ct sm">亮度调节:同参数,与音量 HUD 错峰出现</div>
+                <div class="ex-line w70"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script src="base.js"></script>
+<script>
+/* ---- 页面脚本:注册审阅框架 + 填充真实组件 + 逐舞台实况演示 ----
+   本页只有竖屏画板:无 hash 直开时先补默认 hash,避免 parseHash 落在
+   缺省 landscape 方向上找不到画板而空白。 */
+if (!location.hash) history.replaceState(null, '', '#touch-ripple-portrait-dark-violet');
+ZUI.init({
+  title: '竖屏动效规范',
+  note: '点击舞台可手动重播;工具条「速度」可慢放看细节',
+  pages: [
+    { id:'touch', label:'触摸反馈' },
+    { id:'flow',  label:'导航与转场' },
+    { id:'load',  label:'加载' },
+    { id:'play',  label:'播放器' },
+  ],
+  states: [
+    { id:'ripple',   label:'按压涟漪' },
+    { id:'expand',   label:'卡片展开' },
+    { id:'bar',      label:'导航指示' },
+    { id:'push',     label:'页面推入' },
+    { id:'skeleton', label:'骨架刷新' },
+    { id:'overlay',  label:'弹层提示' },
+    { id:'controls', label:'播放控制' },
+    { id:'like',     label:'点赞爆发' },
+    { id:'hud',      label:'音量亮度' },
+  ],
+});
+(function(){
+  'use strict';
+
+  /* ================= 工具 ================= */
+  const S = ms => Math.round(ms / ZUI.speed());          /* 固定毫秒 → 当前速度 */
+  const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  /* 序列:每步为「当前速度毫秒」;token 时长用 ZUI.duration(已缩放) */
+  function chain(list){
+    let t = 0;
+    list.forEach(p => { t += p[0]; setTimeout(p[1], t); });
+  }
+  /* 触摸按压:合成 pointerdown 触发公共层涟漪委托(--rx/--ry/--rd + .rippling)+ .is-pressed 快按段 */
+  function pressRipple(el, hold){
+    const r = el.getBoundingClientRect();
+    el.dispatchEvent(new PointerEvent('pointerdown', { bubbles:true, cancelable:true, composed:true,
+      clientX:r.left + r.width / 2, clientY:r.top + r.height / 2 }));
+    el.classList.add('is-pressed');
+    setTimeout(() => el.classList.remove('is-pressed'), hold || ZUI.duration('--dur-tap'));
+  }
+  function restagger(list){
+    Array.prototype.forEach.call(list.children, c => c.style.removeProperty('--i'));
+    list.classList.remove('stagger', 'in');
+    void list.offsetWidth;
+    ZUI.stagger(list);
+  }
+
+  /* ================= mock 数据(与 01-home 同一批) ================= */
+  const CARDS = [
+    { t:'深度拆解国产 3A 的战斗系统:从闪避判定到韧性条', u:'老戴在此', date:'12-24', v:'128.6万', d:'1.2万', dur:'24:36', hot:1 },
+    { t:'一个人把 30 平米老破小改成全能工作室(全记录)', u:'一只宅千代', date:'12-23', v:'46.8万', d:'3866', dur:'16:02' },
+    { t:'【4K】川西雪山星空延时摄影·秋季篇', u:'风光像素', date:'12-22', v:'8.9万', d:'1024', dur:'08:15', likes:'12.3万点赞' },
+    { t:'用三个月学会了滑板,这是我能做到的动作', u:'滑板小林', date:'12-21', v:'23.4万', d:'5420', dur:'11:48' },
+  ];
+  const ROWS = [
+    { t:'深度拆解国产 3A 的战斗系统:从闪避判定到韧性条', u:'老戴在此', v:'128.6万' },
+    { t:'一个人把 30 平米老破小改成全能工作室(全记录)', u:'一只宅千代', v:'46.8万' },
+    { t:'【4K】川西雪山星空延时摄影·秋季篇', u:'风光像素', v:'8.9万' },
+    { t:'用三个月学会了滑板,这是我能做到的动作', u:'滑板小林', v:'23.4万' },
+    { t:'经济学人:为什么物价上涨时你的工资没涨', u:'财经简读', v:'301万' },
+    { t:'手作木工:给女儿做一张不会摇晃的书桌', u:'木头与工具', v:'15.2万' },
+  ];
+  const BAR5 = [ ['首页','home'], ['分区','cat'], ['动态','dyn'], ['直播','live'], ['我的','me'] ];
+
+  function cardHTML(c, i){
+    const badge = (c.hot ? '<div class="hot-badge">热门</div>' : '') + (c.charge ? '<div class="charge-badge">充电专属</div>' : '');
+    const who = c.likes ? '<span class="likes-tag">' + c.likes + '</span>' : '<span class="ava">' + c.u[0] + '</span>';
+    const date = c.likes ? '' : '<span class="dt">· ' + c.date + '</span>';
+    return '<div class="vcard press ripple">'
+      + '<div class="cover"><div class="ph ph-' + (i % 12 + 1) + '"></div>' + badge
+      + '<div class="cover-scrim"></div>'
+      + '<div class="cover-meta"><span>' + ZUI.icon('play-f') + c.v + '</span><span>' + ZUI.icon('dm') + c.d + '</span></div>'
+      + '<div class="cover-dur">' + c.dur + '</div></div>'
+      + '<div class="ct">' + c.t + '</div>'
+      + '<div class="cm">' + who + '<span class="upn">' + c.u + '</span>' + date + '</div></div>';
+  }
+  function rowHTML(r, i){
+    return '<div class="prow"><div class="prow-cv"><div class="ph ph-' + (i % 12 + 1) + '"></div></div>'
+      + '<div class="bd"><div class="prow-t">' + r.t + '</div>'
+      + '<div class="prow-m"><span class="upn">' + r.u + '</span><span>' + ZUI.icon('play-f') + r.v + '</span></div></div></div>';
+  }
+  const skCard = '<div class="sk-card">'
+    + '<div class="sk sk-cover"></div>'
+    + '<div class="sk sk-line sk-line--t w90"></div>'
+    + '<div class="sk sk-line w55"></div>'
+    + '<div class="sk-meta"><div class="sk sk-ava"></div><div class="sk sk-line w40"></div></div></div>';
+  const SK_GRID = '<div class="cards-p">' + skCard.repeat(4) + '</div>';
+
+  /* ---- 内联 SVG(公共图标库没有的:返回 / 音量 / 亮度 / 对勾) ---- */
+  const SVG_BACK = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m11 18-6-6 6-6"/></svg>';
+  const SVG_VOL  = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.5 4.8v14.4L6.8 15.6H3.4V8.4h3.4z"/><path d="M15.4 9a4.4 4.4 0 0 1 0 6"/><path d="M18.2 6.2a8.4 8.4 0 0 1 0 11.6"/></svg>';
+  const SVG_SUN  = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.2 5.2l1.7 1.7M17.1 17.1l1.7 1.7M18.8 5.2l-1.7 1.7M6.9 17.1l-1.7 1.7"/></svg>';
+  const SVG_SEL  = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.6 4.6L19 7.4"/></svg>';
+
+  /* ================= 填充 ================= */
+  document.querySelectorAll('[data-fill]').forEach(el => {
+    const k = el.dataset.fill;
+    if (k === 'cards2')       el.innerHTML = CARDS.slice(0, 2).map(cardHTML).join('');
+    else if (k === 'cards4ex'){ el.innerHTML = CARDS.slice(0, 4).map(cardHTML).join('');
+      el.querySelector('.vcard').setAttribute('data-xcard', ''); }
+    else if (k === 'rows6')   el.innerHTML = ROWS.map(rowHTML).join('');
+  });
+  /* 页面底栏(按压格 / 指示器格,入口项同真实组件:.item + 图标 44 + 标签 22) */
+  const barItem = (n, ick, sel) =>
+    '<div class="item press ripple' + (sel ? ' sel' : '') + '">' + ZUI.icon(ick) + '<span class="lb">' + n + '</span></div>';
+  document.querySelector('[data-rpbar]').innerHTML = BAR5.map((d, i) => barItem(d[0], d[1], false)).join('');
+  document.querySelector('[data-navbar]').innerHTML = BAR5.map((d, i) => barItem(d[0], d[1], i === 0)).join('');
+  /* 其余 data-ic 占位 */
+  document.querySelectorAll('[data-ic]').forEach(el => {
+    const n = el.dataset.ic;
+    el.innerHTML = n === 'back' ? SVG_BACK : n === 'vol' ? SVG_VOL : n === 'sun' ? SVG_SUN
+      : n === 'sel' ? SVG_SEL : n === 'pause' ? ZUI.iconF('pause') : ZUI.icon(n);
+  });
+  /* 骨架格先铺静态骨架(兜底视图 / 首帧非空) */
+  document.querySelectorAll('[data-skbox]').forEach(el => { el.innerHTML = SK_GRID; });
+
+  /* ================= 横向底栏指示器(本页实现,--spring-ind-x 同组参数) ================= */
+  function setupBarNav(st){
+    const inner = st.querySelector('.inner');
+    inner.style.position = 'relative';
+    const ind = document.createElement('span');
+    ind.className = 'bar-ind';
+    inner.appendChild(ind);
+    const items = Array.prototype.slice.call(inner.querySelectorAll('.item'));
+    const ctx = { items:items, i:0 };
+    function move(imm){
+      const el = items[ctx.i];
+      if (!el) return;
+      if (imm) ind.style.transition = 'none';
+      ind.style.width = el.offsetWidth + 'px';
+      ind.style.height = el.offsetHeight + 'px';
+      ind.style.transform = 'translate(' + el.offsetLeft + 'px,' + el.offsetTop + 'px)';
+      if (imm){ void ind.offsetWidth; ind.style.transition = ''; }
+    }
+    ctx.move = () => move(false);
+    move(true);
+    inner.addEventListener('click', e => {
+      const it = e.target.closest('.item');
+      if (!it) return;
+      const j = items.indexOf(it);
+      if (j >= 0 && j !== ctx.i){
+        ctx.i = j;
+        items.forEach((el, k) => el.classList.toggle('sel', k === j));
+        move(false);
+      }
+    });
+    return ctx;
+  }
+  const ctxBar = setupBarNav(document.querySelector('[data-demo="bar-nav"]'));
+
+  /* ================= 各舞台演示定义 ================= */
+  const DEFS = {
+    /* -- touch / ripple:按压 .92(70ms)+ 涟漪 450ms,松开 spring 回弹 -- */
+    'rp-card': { iv:2600, fn(st){
+      const cards = st.querySelectorAll('.vcard');
+      let k = 0;
+      return () => { pressRipple(cards[k++ % cards.length], S(500)); };
+    } },
+    'rp-btn': { iv:2600, fn(st){
+      const btn = st.querySelector('.btn');
+      return () => { pressRipple(btn, S(500)); };
+    } },
+    'rp-item': { iv:2600, fn(st){
+      const items = st.querySelectorAll('.item');
+      let k = 0;
+      return () => { pressRipple(items[2 + (k++ % 2)], S(500)); };   /* 轮按「动态」「直播」 */
+    } },
+    /* -- touch / expand:卡片 → 原地展开整页(flip)→ 停 900ms → 返回(spring-return) -- */
+    'expand': { iv:3400, fn(st){
+      const card = st.querySelector('[data-xcard]');
+      const cover = card.querySelector('.cover');
+      const detail = st.querySelector('[data-xdetail]');
+      const dcover = detail.querySelector('.ex-cover');
+      const body = detail.querySelector('[data-xbody]');
+      return () => {
+        pressRipple(card, ZUI.duration('--dur-tap'));
+        chain([
+          [ZUI.duration('--dur-tap') + ZUI.duration('--spring-press-dur'),
+            () => { body.classList.remove('out'); ZUI.flip(cover, dcover); }],
+          [ZUI.duration('--dur-expand'), () => detail.classList.add('show')],
+          [S(900), () => { body.classList.add('out'); ZUI.flip(dcover, cover, { back:true }); }],
+          [ZUI.duration('--spring-return-dur') + 80, () => detail.classList.remove('show')],
+        ]);
+      };
+    } },
+    /* -- flow / bar 格一:底栏指示器横滑 + 图标/文字交叉淡化,1.6s 一步 -- */
+    'bar-nav': { iv:1600, fn(){
+      return () => {
+        ctxBar.i = (ctxBar.i + 1) % ctxBar.items.length;
+        ctxBar.items.forEach((el, k) => el.classList.toggle('sel', k === ctxBar.i));
+        ctxBar.move();
+      };
+    } },
+    /* -- flow / bar 格二:页签胶囊挤压拉伸(ZUI.tabs),1.6s 一步 -- */
+    'bar-tabs': { iv:1600, fn(st){
+      const tabsEl = st.querySelector('[data-tabs]');
+      ZUI.tabs(tabsEl);
+      let ti = 0;
+      return () => { ti = (ti + 1) % 5; ZUI.tabs.select(tabsEl, ti); };
+    } },
+    /* -- flow / push:推入 320ms → 停 900ms → 返回 -- */
+    'push': { iv:3200, fn(st){
+      const list = st.querySelector('[data-pplist]');
+      const detail = st.querySelector('[data-ppdetail]');
+      return () => {
+        chain([
+          [S(10),  () => ZUI.pagePush(detail, list)],
+          [S(900), () => ZUI.pagePop(list, detail)],
+        ]);
+      };
+    } },
+    /* -- load / skeleton 格一:骨架光带 → 溶解(expand swap)→ stagger → 停 1s 重来 -- */
+    'sk-dissolve': { iv:2900, fn(st){
+      const box = st.querySelector('[data-skbox]');
+      return () => {
+        box.innerHTML = SK_GRID;
+        chain([
+          [S(1300), () => {
+            ZUI.swap(box, c => {
+              c.innerHTML = '<div class="cards-p">' + CARDS.slice(0, 4).map(cardHTML).join('') + '</div>';
+              ZUI.stagger(c.querySelector('.cards-p'));
+            }, { expand:true });
+          }],
+        ]);
+      };
+    } },
+    /* -- load / skeleton 格二:下拉刷新 → 停 150ms 收回 → 列表重新进场 -- */
+    'pull': { iv:2800, fn(st){
+      const list = st.querySelector('[data-prlist]');
+      const ind = st.querySelector('[data-prind]');
+      return () => {
+        chain([
+          [S(10), () => {
+            list.animate([{ transform:'translateY(0)' }, { transform:'translateY(150px)' }],
+              { duration:ZUI.duration('--dur-slide'), easing:cssVar('--ease-out'), fill:'both' });
+            ind.classList.add('show');
+          }],
+          [ZUI.duration('--dur-slide') + S(150), () => {
+            list.animate([{ transform:'translateY(150px)' }, { transform:'translateY(0)' }],
+              { duration:ZUI.duration('--dur-slide'), easing:cssVar('--ease-move'), fill:'both' });
+            ind.classList.remove('show');
+          }],
+          [ZUI.duration('--dur-slide'), () => restagger(list)],
+        ]);
+      };
+    } },
+    /* -- load / overlay:底部面板 / 对话框+遮罩 / Toast,三格错开循环 -- */
+    'ov-sheet': { iv:2600, fn(st){
+      const sh = st.querySelector('[data-sheet]');
+      return () => {
+        chain([
+          [S(10),   () => sh.classList.add('is-open')],
+          [S(1400), () => sh.classList.remove('is-open')],
+        ]);
+      };
+    } },
+    'ov-dlg': { iv:2800, fn(st){
+      const mask = st.querySelector('[data-mask]');
+      const dlg = st.querySelector('[data-dlg]');
+      return () => {
+        chain([
+          [S(500),  () => { mask.classList.add('is-open'); dlg.classList.add('is-open'); }],
+          [S(1400), () => { mask.classList.remove('is-open'); dlg.classList.remove('is-open'); }],
+        ]);
+      };
+    } },
+    'ov-toast': { iv:3600, fn(st){
+      const t = st.querySelector('[data-toast]');
+      return () => {
+        chain([
+          [S(10), () => t.classList.add('is-open')],
+          [ZUI.duration('--dur-toast-hold'), () => t.classList.remove('is-open')],
+        ]);
+      };
+    } },
+    /* -- play / controls:控制条显隐 + 拖动时间气泡 -- */
+    'ctrl': { iv:3000, fn(st){
+      const top = st.querySelector('[data-ctop]');
+      const bot = st.querySelector('[data-cbot]');
+      const play = st.querySelector('.tl-play');
+      const knob = st.querySelector('.tl-knob');
+      const bub = st.querySelector('[data-bubble]');
+      const seek = p => { play.style.width = p + '%'; knob.style.left = p + '%'; bub.style.left = p + '%'; };
+      return () => {
+        chain([
+          [S(10),   () => { top.classList.add('is-open'); bot.classList.add('is-open'); }],
+          [S(400),  () => bub.classList.add('show')],
+          [S(380),  () => seek(62)],
+          [S(900),  () => bub.classList.remove('show')],
+          [ZUI.duration('--dur-fast'), () => { top.classList.remove('is-open'); bot.classList.remove('is-open'); }],
+        ]);
+      };
+    } },
+    /* -- play / like:三键按下 + 光圈爆发(错峰由 .burst-2/.burst-3 类承担) -- */
+    'like': { iv:2000, fn(st){
+      const lks = st.querySelectorAll('[data-lk]');
+      return () => {
+        lks.forEach(el => pressRipple(el, ZUI.duration('--dur-tap')));
+        lks.forEach(el => ZUI.burst(el));
+      };
+    } },
+    /* -- play / hud:音量 / 亮度,错开 600ms -- */
+    'hud-vol': { iv:3200, fn(st){
+      const hud = st.querySelector('[data-hud]');
+      return () => {
+        chain([
+          [S(10),   () => hud.classList.add('is-open')],
+          [S(1200), () => hud.classList.remove('is-open')],
+        ]);
+      };
+    } },
+    'hud-bri': { iv:3200, fn(st){
+      const hud = st.querySelector('[data-hud]');
+      return () => {
+        chain([
+          [S(600),  () => hud.classList.add('is-open')],
+          [S(1200), () => hud.classList.remove('is-open')],
+        ]);
+      };
+    } },
+  };
+
+  /* ================= content 兜底视图(无 hash 直开时显示首个演示的静态帧) =================
+     clone 在注册 demo 之前做,保证是初始态;去除 data-demo,避免重复注册与点击重播。 */
+  document.querySelectorAll('section.board').forEach(b => {
+    const views = b.querySelectorAll('.state-view[data-state]');
+    let has = false;
+    views.forEach(v => { if (v.dataset.state === 'content') has = true; });
+    if (has || !views.length) return;
+    const cv = document.createElement('div');
+    cv.className = 'state-view';
+    if (!b.querySelector('.state-view.on')) cv.classList.add('on');
+    cv.setAttribute('data-state', 'content');
+    cv.innerHTML = views[0].innerHTML;
+    cv.querySelectorAll('[data-demo]').forEach(el => el.removeAttribute('data-demo'));
+    b.appendChild(cv);
+  });
+
+  /* ================= 注册循环演示 + 点击重播 =================
+     DEFS 各 fn 返回闭包(首轮立即播,之后每 interval ÷ 速度 自动重播)。 */
+  function replayItem(item){
+    if (item.timer) clearTimeout(item.timer);
+    try { item.fn(); } catch (e){}
+    (function arm(){
+      item.timer = setTimeout(() => { try { item.fn(); } catch (e){} arm(); }, item.interval / ZUI.speed());
+    })();
+  }
+  Object.keys(DEFS).forEach(k => {
+    const st = document.querySelector('[data-demo="' + k + '"]');
+    if (!st) return;
+    const item = ZUI.demo(st, DEFS[k].fn(st), { interval:DEFS[k].iv });
+    st.addEventListener('click', () => replayItem(item));
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-accent="violet">
+<head>
+<meta charset="UTF-8">
+<title>首页 · 全状态 · v3</title>
+<link rel="stylesheet" href="base.css">
+<style>
+/* ================================================================
+   01-home · 首页全状态(横屏 TV / 竖屏手机)
+   外壳沿用 B 稿(b-bilico-skin.html)已拍板形态:
+   横屏 = 左玻璃导航栏 + 胶囊页签 + 时钟;竖屏 = 顶栏搜索框占满一行
+   (无头像)+ 胶囊页签 + 9 入口底栏(无搜索钮)。
+   内容区 8 个 .state-view 由 base.js 按 hash 切换。
+   本页只写页面专属布局,组件样式全部来自 base.css。
+   ================================================================ */
+
+/* ---- 横屏外壳:cap 之下 shell 行布局(侧栏弹性宽 + 主区让位;全部尺寸随 --u-px/--ts) ---- */
+#bd-home-l .home-shell{
+  position:relative; flex:1; min-height:0; min-width:0;
+  display:flex; align-items:stretch; gap:calc(36 * var(--u-px));
+  padding:var(--pg-pad);   /* 画板四边页边距 54×--u-px */
+}
+/* 侧栏:宽度 = max(基准 144×--u-px, 内容撑开)——文字档放大标签不截断,主区自动让位;
+   高度随 shell 撑满画板(上下各留 --pg-pad);公共层 .rail 的绝对定位/固定宽高在此解除 */
+#bd-home-l .rail{
+  position:static; left:auto; top:auto; width:auto; min-width:calc(144 * var(--u-px)); height:auto;
+  flex:none; align-self:stretch;
+}
+/* 入口/头像项宽随内容(label nowrap 撑开),基准 120×--u-px 起步;水平留 12×--u-px 内衬,
+   聚焦描边/glow 不贴死玻璃边缘 */
+#bd-home-l .rail .item,
+#bd-home-l .rail .act{
+  width:auto; min-width:calc(120 * var(--u-px));
+  padding-left:calc(12 * var(--u-px)); padding-right:calc(12 * var(--u-px));
+}
+#bd-home-l .rail .item .lb{ white-space:nowrap; }
+/* 入口区:基准可视 6.5 项(公共层公式);画板高度不足时收缩继续滚(min-height 保 2 项) */
+#bd-home-l .rail .nav{
+  flex:1 1 auto; height:auto; min-height:calc(96 * var(--u-px) * 2);
+  max-height:calc(96 * var(--u-px) * 6.5 + var(--f-pad) * 2);
+}
+/* 主区:占 shell 余宽;页签行 min-height 随字号撑高,页签溢出走 .tabs 横滚(公共层) */
+#bd-home-l .home-main{ flex:1; min-width:0; display:flex; flex-direction:column; }
+#bd-home-l .tabs-row{ flex:none; display:flex; align-items:center; gap:calc(16 * var(--u-px)); min-height:calc(64 * var(--u-px)); min-width:0; }
+#bd-home-l .tabs-row .tabs{ flex:0 1 auto; min-width:0; }
+#bd-home-l .tabs .pill{ min-height:calc(64 * var(--u-px)); padding:0 calc(32 * var(--u-px)); font-size:calc(26 * var(--u-px) * var(--ts)); flex:none; }
+#bd-home-l .home-body{ position:relative; flex:1; min-height:0; min-width:0; margin-top:calc(40 * var(--u-px)); }
+#bd-home-l .home-body > .state-view.on{ display:block; height:100%; overflow:hidden; }
+/* 状态容器占满内容区并垂直居中(min-height 由 --st-min-h 提供) */
+#bd-home-l .home-body .st{ height:100%; }
+#bd-home-l .home-body .ft{ margin-top:calc(8 * var(--u-px)); }
+
+/* ---- 竖屏外壳:纵向 flex(状态栏 → 顶栏搜索 → 页签 → 内容滚动区;旁注/底栏/手势条悬浮) ----
+   底栏预留三变量串联:内容滚动区 margin-bottom = 底栏高 + 距底 + 间距,滚到底最后一行完整露出;
+   底栏高下限 120×--u-px,入口随文字档可再撑高(max 公式与页内 .item 内容高一致) */
+#bd-home-p{
+  --bb-h:max(calc(120 * var(--u-px)), calc(6 * var(--u-px) * 2 + 44 * var(--u-px) + 6 * var(--u-px) + 22 * var(--u-px) * var(--ts)));
+  --bb-inset:calc(32 * var(--u-px));     /* 悬浮底栏距画板底 */
+  --bb-gap:max(calc(30 * var(--u-px)), calc(20 * var(--u-px) * var(--ts) * 1.5));   /* 内容与底栏间净空:基准 30×--u-px,大文字档随旁注行高撑大(旁注锚定底栏顶,须整个落在带内) */
+}
+#bd-home-p .sbar{
+  flex:none; height:calc(72 * var(--u-px)); padding:0 calc(32 * var(--u-px));
+  display:flex; align-items:center; justify-content:space-between; z-index:6;
+}
+#bd-home-p .sbar .tm{ font-size:calc(26 * var(--u-px) * var(--ts)); font-weight:600; }
+#bd-home-p .sbar .si{ display:flex; align-items:center; gap:calc(10 * var(--u-px)); font-size:calc(30 * var(--u-px)); }   /* 图标字号只乘 --u-px */
+#bd-home-p .sbar .si .ic{ height:calc(24 * var(--u-px)); width:calc(24 * var(--u-px)); }   /* 钉死尺寸,svg width:auto 在 flex 内计算异常 */
+#bd-home-p .p-topbar{
+  flex:none; min-height:calc(72 * var(--u-px)); margin:calc(12 * var(--u-px)) var(--pg-pad) 0;
+  display:flex; align-items:center; gap:calc(20 * var(--u-px));
+}
+#bd-home-p .p-search{ flex:1; min-width:0; }   /* 形态由 .searchbar 组件承担(base.css,min-height 随字号撑高) */
+#bd-home-p .p-tabs{
+  flex:none; margin:calc(24 * var(--u-px)) var(--pg-pad) 0;   /* + 下行 padding 6×--u-px = 视觉间距 30×--u-px */
+  display:flex; gap:calc(14 * var(--u-px)); overflow-x:auto; scrollbar-width:none; padding:calc(6 * var(--u-px)) 0;
+}
+#bd-home-p .p-tabs::-webkit-scrollbar{ display:none; }
+#bd-home-p .p-tabs .pill{ min-height:calc(64 * var(--u-px)); padding:0 calc(32 * var(--u-px)); font-size:calc(30 * var(--u-px) * var(--ts)); flex:none; }
+#bd-home-p .p-flow{
+  flex:1 1 0; min-height:0; margin:calc(24 * var(--u-px)) var(--pg-pad) 0;
+  margin-bottom:calc(var(--bb-h) + var(--bb-inset) + var(--bb-gap));   /* 底栏悬浮带整段预留 */
+}
+#bd-home-p .p-flow > .state-view.on{ display:block; height:100%; overflow:hidden; }
+#bd-home-p .p-flow .st{ height:100%; }
+#bd-home-p .p-note{
+  position:absolute; right:calc(36 * var(--u-px));
+  bottom:calc(var(--bb-inset) + var(--bb-h));   /* 锚定底栏顶:任意档位都落在内容预留带内,不压内容不压底栏 */
+  font-size:calc(20 * var(--u-px) * var(--ts)); color:var(--text-2);
+  display:flex; align-items:center; gap:calc(8 * var(--u-px)); z-index:6;
+}
+#bd-home-p .p-note::before{ content:""; width:calc(18 * var(--u-px)); height:calc(2 * var(--u-px)); background:var(--outline); }
+#bd-home-p .gbar{
+  position:absolute; bottom:0; left:0; right:0; height:calc(48 * var(--u-px));
+  display:flex; align-items:center; justify-content:center; z-index:6;
+}
+#bd-home-p .gbar span{ width:calc(320 * var(--u-px)); height:calc(8 * var(--u-px)); border-radius:calc(4 * var(--u-px)); background:color-mix(in oklab, var(--text), transparent 68%); }
+/* 悬浮底栏:位置/下限高走预留变量;入口 min-height 低于内容高 → 字号放大时随内容撑高 */
+#bd-home-p .p-bottombar{ bottom:var(--bb-inset); height:auto; min-height:var(--bb-h); }
+#bd-home-p .p-bottombar .item{ min-height:calc(72 * var(--u-px)); }
+
+/* ---- 竖屏瀑布流:列数随画板 --cols(1~4,页内 JS 配平分配);4:3 变体走 aspect-ratio ---- */
+.cards-p.mas{ display:flex; gap:var(--card-gap); }
+.cards-p.mas .p-col{ flex:1; min-width:0; display:flex; flex-direction:column; gap:var(--card-gap-y); }
+.cards-p .vcard.r43 .cover{ aspect-ratio:4 / 3; }   /* 4:3 变体(16:9 默认由 base 提供) */
+
+/* ---- 竖屏底栏入口:选中变色过渡加在 .ic/.lb 子元素上(继承 item 的 currentColor 变化),
+     避免覆盖 .press 自身的 transform 回弹 transition ---- */
+#bd-home-p .p-bottombar .item .ic,
+#bd-home-p .p-bottombar .item .lb{ transition:color var(--dur-base) var(--ease-move); }
+</style>
+</head>
+<body>
+<div id="wrap">
+
+  <!-- ============ home · 横屏 1920×1080 ============ -->
+  <section class="board l" id="bd-home-l" data-page="home" data-orient="landscape" data-w="1920" data-h="1080">
+    <div class="board-cap"><b>home</b> · landscape 1920×1080 · 首页全状态</div>
+    <div class="home-shell">
+    <aside class="rail glass">
+      <div class="item f" tabindex="0" role="button" aria-label="搜索"><span data-ic="search"></span><span class="lb">搜索</span></div>
+      <div class="nav" data-railnav data-scrollmask="y"></div>
+      <div class="sep"></div>
+      <div class="item f" tabindex="0" role="button" aria-label="设置"><span data-ic="gear"></span><span class="lb">设置</span></div>
+      <div class="act f" tabindex="0" role="button" aria-label="头像,进入我的"><span class="avatar" style="width:44px;height:44px;font-size:20px;background:hsl(30 18% 52%)">我</span></div>
+    </aside>
+    <div class="home-main">
+      <div class="tabs-row">
+        <div class="tabs hscroll" data-tabs-l>
+          <div class="pill f sel" tabindex="0" data-tab="reco" data-autofocus data-f0>推荐</div>
+          <div class="pill f unsel" tabindex="0">热门</div>
+          <div class="pill f unsel" tabindex="0">历史</div>
+          <div class="pill f unsel" tabindex="0" data-tab="later">稍后观看</div>
+          <div class="pill f unsel" tabindex="0" data-tab="fav">收藏</div>
+        </div>
+        <div class="clock num">10:38</div>
+      </div>
+      <div class="home-body">
+        <div class="state-view on" data-state="content"><div class="cards-l" data-cards="25"></div></div>
+        <div class="state-view" data-state="loading"><div class="cards-l" data-sk="12"></div></div>
+        <div class="state-view" data-state="error">
+          <div class="st st--error">
+            <div class="st-ico"></div>
+            <div class="st-title">加载失败</div>
+            <div class="st-desc">服务器开小差了,要重试吗?</div>
+            <div class="st-actions"><button class="btn btn--primary f" tabindex="0" data-autofocus>重试</button></div>
+          </div>
+        </div>
+        <div class="state-view" data-state="more">
+          <div class="cards-l" data-cards="25"></div>
+          <div class="ft ft--loading"><div class="spin spin--s"></div><span>加载中…</span></div>
+        </div>
+        <div class="state-view" data-state="end">
+          <div class="cards-l" data-cards="25"></div>
+          <div class="ft ft--end"><span>— 没有更多视频了 —</span></div>
+        </div>
+        <div class="state-view" data-state="guest">
+          <div class="st st--guest">
+            <div class="st-ico"></div>
+            <div class="st-title">登录后查看</div>
+            <div class="st-desc">扫码登录后可查看历史记录、收藏和稍后再看</div>
+            <div class="st-actions"><button class="btn btn--primary f" tabindex="0" data-autofocus>扫码登录</button></div>
+          </div>
+        </div>
+        <div class="state-view" data-state="empty">
+          <div class="st st--empty">
+            <div class="st-ico"></div>
+            <div class="st-title">暂无内容</div>
+            <div class="st-desc">这里还什么都没有</div>
+            <div class="st-actions"><button class="btn btn--primary f" tabindex="0" data-autofocus>刷新</button></div>
+          </div>
+        </div>
+        <div class="state-view" data-state="offline">
+          <div class="st st--offline">
+            <div class="st-ico"></div>
+            <div class="st-title">网络未连接</div>
+            <div class="st-desc">请检查网络设置后重试</div>
+            <div class="st-actions">
+              <button class="btn btn--primary f" tabindex="0" data-autofocus>重试</button>
+              <button class="btn btn--ghost f" tabindex="0">网络设置</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    </div>
+  </section>
+
+  <!-- ============ home · 竖屏 1080×2400 ============ -->
+  <section class="board p" id="bd-home-p" data-page="home" data-orient="portrait" data-w="1080" data-h="2400">
+    <div class="board-cap"><b>home</b> · portrait 1080×2400 · 首页全状态(触屏形态,无 TV 焦点)</div>
+    <div class="sbar"><span class="tm num">10:38</span><span class="si" data-sicons></span></div>
+    <div class="p-topbar">
+      <div class="p-search searchbar"><span data-ic="search"></span><span class="pc">搜索视频 / 番剧 / 直播 / 用户</span></div>
+    </div>
+    <div class="p-tabs hscroll" data-tabs-p>
+      <div class="pill sel press ripple" data-tab="reco" data-autofocus>推荐</div>
+      <div class="pill unsel press ripple">热门</div>
+      <div class="pill unsel press ripple">历史</div>
+      <div class="pill unsel press ripple" data-tab="later">稍后观看</div>
+      <div class="pill unsel press ripple" data-tab="fav">收藏</div>
+    </div>
+    <div class="p-flow">
+      <div class="state-view on" data-state="content"><div class="cards-p mas" data-masonry="12"></div></div>
+      <div class="state-view" data-state="loading"><div class="cards-p" data-sk="8"></div></div>
+      <div class="state-view" data-state="error">
+        <div class="st st--error">
+          <div class="st-ico"></div>
+          <div class="st-title">加载失败</div>
+          <div class="st-desc">服务器开小差了,要重试吗?</div>
+          <div class="st-actions"><button class="btn btn--primary">重试</button></div>
+        </div>
+      </div>
+      <div class="state-view" data-state="more">
+        <div class="cards-p" data-cards="8"></div>
+        <div class="ft ft--loading"><div class="spin spin--s"></div><span>加载中…</span></div>
+      </div>
+      <div class="state-view" data-state="end">
+        <div class="cards-p" data-cards="8"></div>
+        <div class="ft ft--end"><span>— 没有更多视频了 —</span></div>
+      </div>
+      <div class="state-view" data-state="guest">
+        <div class="st st--guest">
+          <div class="st-ico"></div>
+          <div class="st-title">登录后查看</div>
+          <div class="st-desc">扫码登录后可查看历史记录、收藏和稍后再看</div>
+          <div class="st-actions"><button class="btn btn--primary">扫码登录</button></div>
+        </div>
+      </div>
+      <div class="state-view" data-state="empty">
+        <div class="st st--empty">
+          <div class="st-ico"></div>
+          <div class="st-title">暂无内容</div>
+          <div class="st-desc">这里还什么都没有</div>
+          <div class="st-actions"><button class="btn btn--primary">刷新</button></div>
+        </div>
+      </div>
+      <div class="state-view" data-state="offline">
+        <div class="st st--offline">
+          <div class="st-ico"></div>
+          <div class="st-title">网络未连接</div>
+          <div class="st-desc">请检查网络设置后重试</div>
+          <div class="st-actions">
+            <button class="btn btn--primary">重试</button>
+            <button class="btn btn--ghost">网络设置</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="p-note">入口过多时可横向滑动</div>
+    <div class="p-bottombar glass"><div class="inner" data-bottombar data-scrollmask="x"></div></div>
+    <div class="gbar"><span></span></div>
+  </section>
+
+</div>
+
+<script src="base.js"></script>
+<script>
+/* ---- 页面脚本:注册审阅框架 + 生成外壳/卡片/骨架 + 页签随状态联动 ---- */
+ZUI.init({
+  adaptive: true,
+  title: '首页 · 全状态',
+  note: '内容 / 加载中 / 加载失败 / 加载更多 / 没有更多 / 未登录 / 无内容 / 无网络 —— B 稿已拍板外壳',
+  pages: [ { id:'home', label:'首页' } ],
+  states: [
+    { id:'content', label:'内容' },
+    { id:'loading', label:'加载中' },
+    { id:'error',   label:'加载失败' },
+    { id:'more',    label:'加载更多' },
+    { id:'end',     label:'没有更多' },
+    { id:'guest',   label:'未登录' },
+    { id:'empty',   label:'无内容' },
+    { id:'offline', label:'无网络' },
+  ],
+});
+(function(){
+  'use strict';
+
+  /* ---- mock 数据:前 12 条与 B 稿 b-bilico-skin.html 完全一致,13-25 按同一规律续写 ---- */
+  const CARDS = [
+    { t:'深度拆解国产 3A 的战斗系统:从闪避判定到韧性条', u:'老戴在此', date:'12-24', v:'128.6万', d:'1.2万', dur:'24:36', hot:1 },
+    { t:'一个人把 30 平米老破小改成全能工作室(全记录)', u:'一只宅千代', date:'12-23', v:'46.8万', d:'3866', dur:'16:02' },
+    { t:'【4K】川西雪山星空延时摄影·秋季篇', u:'风光像素', date:'12-22', v:'8.9万', d:'1024', dur:'08:15', likes:'12.3万点赞' },
+    { t:'用三个月学会了滑板,这是我能做到的动作', u:'滑板小林', date:'12-21', v:'23.4万', d:'5420', dur:'11:48' },
+    { t:'经济学人:为什么物价上涨时你的工资没涨', u:'财经简读', date:'12-20', v:'301万', d:'4.8万', dur:'19:27', hot:1 },
+    { t:'手作木工:给女儿做一张不会摇晃的书桌', u:'木头与工具', date:'12-19', v:'15.2万', d:'2103', dur:'31:05', charge:1 },
+    { t:'街拍上海:武康路的一个下午', u:'城市漫游指南', date:'12-18', v:'9.6万', d:'877', dur:'06:42' },
+    { t:'从零写一个数据库引擎 EP.07:B+树插入与分裂', u:'程序员老张', date:'12-17', v:'18.3万', d:'2960', dur:'42:18' },
+    { t:'深夜厨房:一锅咖喱牛腩的耐心', u:'阿飞的厨房', date:'12-16', v:'52.1万', d:'7312', dur:'12:09', likes:'8.6万点赞' },
+    { t:'猫咪观察日记:三只猫的领地战争', u:'橘座本座', date:'12-15', v:'88.4万', d:'1.5万', dur:'07:33' },
+    { t:'骑行台湾环岛 D-3:苏花公路的雨', u:'在路上', date:'12-14', v:'6.3万', d:'512', dur:'14:51' },
+    { t:'AI 能写出合格的高考作文吗?实测 6 个模型', u:'科技临界点', date:'12-13', v:'210万', d:'3.2万', dur:'22:44', hot:1 },
+    { t:'手冲咖啡入门:一支壶练熟三种注水手法', u:'咖啡因依赖', date:'12-12', v:'12.8万', d:'1743', dur:'09:58' },
+    { t:'从北极到南极:一场没有返程机票的旅行', u:'背包客阿仑', date:'12-11', v:'67.5万', d:'9012', dur:'28:41', hot:1 },
+    { t:'组装 4K 游戏主机的全部细节与踩坑实录', u:'装机猿', date:'12-10', v:'45.2万', d:'6288', dur:'35:12', likes:'9.1万点赞' },
+    { t:'十分钟看懂量子计算到底在算什么', u:'科普宇宙', date:'12-09', v:'152万', d:'2.6万', dur:'10:24' },
+    { t:'整栋楼 only 的猫捉老鼠:监控拍下的名场面合集', u:'橘座本座', date:'12-08', v:'39.7万', d:'4560', dur:'08:47' },
+    { t:'我把老家用了一半的院子改成了花园', u:'院子与花', date:'12-07', v:'7.4万', d:'620', dur:'18:33', charge:1 },
+    { t:'深海一万米:潜下去的路上我都看见了什么', u:'海洋记录者', date:'12-06', v:'95.3万', d:'1.1万', dur:'26:50' },
+    { t:'和外婆学的一整套方言餐桌词,全录下来了', u:'乡土镜头', date:'12-05', v:'3.8万', d:'289', dur:'13:26' },
+    { t:'说了三年的脱口秀开放麦,终于录给你看', u:'麦上有风', date:'12-04', v:'28.9万', d:'3987', dur:'15:44' },
+    { t:'长标题压力测试:把一句非常啰嗦的攻略硬塞进两行标题里看看排版还能不能稳住不乱掉', u:'排版研究所', date:'12-03', v:'1.9万', d:'158', dur:'06:18' },
+    { t:'早八人的十五分钟早餐:不洗锅系列 EP.12', u:'灶台边', date:'12-02', v:'16.4万', d:'2251', dur:'07:52', likes:'5.2万点赞' },
+    { t:'雪后的故宫为什么一定要早上去', u:'京城拾光', date:'12-01', v:'73.8万', d:'9840', dur:'11:15', hot:1 },
+    { t:'硬核拆解扫地机器人:激光雷达里面长什么样', u:'拆解工坊', date:'11-30', v:'54.6万', d:'7702', dur:'29:03' },
+  ];
+  /* App 侧栏真实入口(view_tab_bar.xml + MainActivity.kt tab 顺序,名称以 strings.xml 为准):
+     首页 / 分区 / 动态 / 直播 / 电视直播(CCTV直播) / 影视(CCTV影视) / 广播 / 红果短剧 / 我的 */
+  const NAV = [
+    ['首页','home'], ['分区','cat'], ['动态','dyn'], ['直播','live'],
+    ['电视直播','cctv-live'], ['影视','cctv-vod'], ['广播','radio'], ['红果短剧','fruit'],
+    ['我的','me'],
+  ];
+  /* 图标统一 base.js 线性一套(B 基线稿同款;不再用 icons.json 填充型) */
+  const iconFor = key => ZUI.icon(key);
+  const TAB_STATE = { content:'reco', loading:'reco', more:'reco', end:'reco', offline:'reco', guest:'fav', empty:'later' };
+
+  /* ---- 视频卡(封面即卡片;横屏加 .f 可聚焦,竖屏触屏不加;ratio = 封面变体类 r43) ---- */
+  function cardHTML(c, i, focus, ratio){
+    const badge = (c.hot ? '<div class="hot-badge">热门</div>' : '') + (c.charge ? '<div class="charge-badge">充电专属</div>' : '');
+    const who = c.likes
+      ? '<span class="likes-tag">' + c.likes + '</span>'
+      : '<span class="ava">' + c.u[0] + '</span>';
+    const date = c.likes ? '' : '<span class="dt">· ' + c.date + '</span>';
+    return '<div class="vcard' + (ratio ? ' ' + ratio : '') + (focus ? ' f" tabindex="0"' : ' press ripple"') + '>'
+      + '<div class="cover"><div class="ph ph-' + (i % 12 + 1) + '"></div>' + badge
+      + '<div class="cover-scrim"></div>'
+      + '<div class="cover-meta"><span>' + ZUI.icon('play-f') + c.v + '</span><span>' + ZUI.icon('dm') + c.d + '</span></div>'
+      + '<div class="cover-dur">' + c.dur + '</div></div>'
+      + '<div class="ct">' + c.t + '</div>'
+      + '<div class="cm">' + who + '<span class="upn">' + c.u + '</span>' + date + '</div></div>';
+  }
+  /* 骨架卡(块尺寸与真实卡一致:cover 高/圆角、标题两行高由 base 按 cards-l/cards-p 提供) */
+  const skCard = '<div class="sk-card">'
+    + '<div class="sk sk-cover"></div>'
+    + '<div class="sk sk-line sk-line--t w90"></div>'
+    + '<div class="sk sk-line w55"></div>'
+    + '<div class="sk-meta"><div class="sk sk-ava"></div><div class="sk sk-line w40"></div></div>'
+    + '</div>';
+
+  /* ---- 填充:横屏 12/8 张 + 骨架(竖屏瀑布流由下方 buildMasonry 按列数配平) ---- */
+  document.querySelectorAll('section.board').forEach(board => {
+    const focus = board.dataset.orient === 'landscape';
+    board.querySelectorAll('[data-cards]').forEach(el => {
+      el.innerHTML = CARDS.slice(0, +el.dataset.cards).map((c, i) => cardHTML(c, i, focus)).join('');
+    });
+    board.querySelectorAll('[data-sk]').forEach(el => { el.innerHTML = skCard.repeat(+el.dataset.sk); });
+  });
+
+  /* ---- 竖屏瀑布流:列数随画板 --cols(1~4),估高贪心分列,渲染后按真实卡高再配平一轮;
+     --u / --ts / --cols 任一变化经 ZUI.onAdapt 回调重建;隐藏画板拿不到盒宽,卡宽按 --bw - 2×--pg-pad 推 ---- */
+  const RATIO = ['r169','r43','r169','r169','r43','r169','r43','r169','r43','r169','r169','r43',
+    'r169','r43','r169','r43','r169','r169','r43','r169','r43','r169','r43','r169','r169'];
+  function buildMasonry(){
+    const board = document.getElementById('bd-home-p');
+    const mas = board && board.querySelector('[data-masonry]');
+    if (!mas) return;
+    const rootCS = getComputedStyle(document.documentElement);
+    const u = parseFloat(rootCS.getPropertyValue('--u')) || 1;
+    const ts = parseFloat(rootCS.getPropertyValue('--ts')) || 1;
+    const bcs = getComputedStyle(board);
+    const cols = Math.max(1, Math.round(parseFloat(bcs.getPropertyValue('--cols')) || 2));
+    const bw = parseFloat(bcs.getPropertyValue('--bw')) || 1080;
+    const pad = parseFloat(bcs.getPropertyValue('--pg-pad')) || 32 * u;
+    const gapX = 20 * u;
+    const colW = Math.max(1, (bw - pad * 2 - gapX * (cols - 1)) / cols);
+    /* 估高 = 封面高(卡宽 ÷ 封面比例)+ 文本高(标题 margin 12u + 两行 1.4em×30u·ts + UP 行 margin 8u + 一行 30u·ts) */
+    const est = k => colW * (RATIO[k] === 'r43' ? 3 / 4 : 9 / 16)
+      + (12 + 2 * 1.4 * 30 * ts + 8 + 30 * ts) * u;
+    /* 贪心:每次放当前最矮列 */
+    const assign = heights => {
+      const bk = Array.from({ length: cols }, () => []);
+      const hs = new Array(cols).fill(0);
+      heights.forEach((h, k) => {
+        let j = 0;
+        for (let i = 1; i < cols; i++) if (hs[i] < hs[j] - 1e-6) j = i;
+        bk[j].push(k); hs[j] += h;
+      });
+      return bk;
+    };
+    const render = bk => {
+      mas.innerHTML = bk.map(ks =>
+        '<div class="p-col">' + ks.map(k => cardHTML(CARDS[k], k, false, RATIO[k])).join('') + '</div>').join('');
+      mas.querySelectorAll('.p-col').forEach((col, ci) => {
+        ZUI.stagger(col);
+        Array.prototype.forEach.call(col.children, (c, k) => {
+          c.dataset.k = bk[ci][k];
+          c.style.setProperty('--i', k * cols + ci);   /* 跨列交错进场 */
+        });
+      });
+    };
+    let bk = assign(RATIO.map((r, k) => est(k)));
+    render(bk);
+    /* 渲染后按真实卡高再配平一轮(offsetHeight 是布局像素,不受画板 transform 缩放影响);
+       画板隐藏时量不到高度,保持估高结果,切到可见后的 onAdapt 回调再校正 */
+    if (mas.offsetWidth > 0){
+      const real = new Array(CARDS.length).fill(0);
+      mas.querySelectorAll('.vcard').forEach(el => { const k = +el.dataset.k; if (k >= 0 && el.offsetHeight > 0) real[k] = el.offsetHeight; });
+      const bk2 = assign(real.map((h, k) => h || est(k)));
+      if (JSON.stringify(bk2) !== JSON.stringify(bk)){ bk = bk2; render(bk); }
+    }
+  }
+  buildMasonry();
+  if (ZUI.onAdapt) ZUI.onAdapt(buildMasonry);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(buildMasonry);
+
+  /* ---- 横屏左导航栏:搜索固定顶 → 9 入口(可纵滚,溢出上下渐隐)→ 分隔线 → 设置 + 头像固定底 ---- */
+  document.querySelector('[data-railnav]').innerHTML =
+    NAV.map(([n, ick]) => '<div class="item f' + (n === '首页' ? ' sel' : '') + '" tabindex="0">' + iconFor(ick) + '<span class="lb">' + n + '</span></div>').join('');
+
+  /* ---- 竖屏:状态栏图标(base.js ic() 已透传完整 svg)+ 底栏 9 入口 ---- */
+  const SICON = ZUI.icon('signal') + ZUI.icon('wifi') + ZUI.icon('batt');
+  document.querySelectorAll('[data-sicons]').forEach(el => { el.innerHTML = SICON; });
+  document.querySelector('[data-bottombar]').innerHTML =
+    NAV.map(([n, ick]) => '<div class="item press ripple' + (n === '首页' ? ' sel' : '') + '">' + iconFor(ick) + '<span class="lb">' + n + '</span></div>').join('');
+  /* 其余 data-ic 占位(顶栏搜索框 / rail 搜索、设置) */
+  document.querySelectorAll('[data-ic]').forEach(el => { el.innerHTML = ZUI.icon(el.dataset.ic); });
+
+  /* ---- 滚动容器溢出渐隐:rail 入口区上下 32px、底栏右端 48px(仅有溢出时显示) ---- */
+  document.querySelectorAll('[data-scrollmask]').forEach(el => {
+    const axis = el.dataset.scrollmask;
+    const update = () => {
+      if (axis === 'y') el.classList.toggle('mask-y', el.scrollHeight > el.clientHeight + 2);
+      else el.classList.toggle('mask-r', el.scrollWidth > el.clientWidth + 2);
+    };
+    update();
+    el.addEventListener('scroll', update, { passive:true });
+    window.addEventListener('resize', update);
+  });
+
+  /* ---- 页签随状态联动:推荐(默认)/收藏(guest)/稍后观看(empty) ---- */
+  function bindTabs(boardId){
+    const board = document.getElementById(boardId);
+    const tabs = board.querySelectorAll('[data-tab]');
+    function sync(){
+      const on = board.querySelector('.state-view.on');
+      if (!on) return;
+      const tab = TAB_STATE[on.dataset.state] || 'reco';
+      tabs.forEach(t => {
+        const sel = t.dataset.tab === tab;
+        t.classList.toggle('sel', sel);
+        t.classList.toggle('unsel', !sel);
+        if (sel) t.scrollIntoView({ inline:'nearest', block:'nearest', behavior:'smooth' });   /* 选中项滚入横滑区 */
+      });
+    }
+    const obs = new MutationObserver(sync);
+    board.querySelectorAll('.state-view').forEach(v => obs.observe(v, { attributes:true, attributeFilter:['class'] }));
+    sync();   /* ZUI.init 的初始 apply 先于 observer 注册,初始状态需手动同步一次 */
+  }
+  bindTabs('bd-home-l');
+  bindTabs('bd-home-p');
+
+  /* ---- 横屏页签接公共层滑动胶囊指示器(ZUI.tabs):点击/Enter 选中、左右键在页签间移焦;
+     状态联动仍由上方 bindTabs 改 .sel,经 tabs 内建 MutationObserver 带动指示器滑动与挤压。
+     页签选中形态是 .sel/.unsel 成对,而 tabs.select 只动 .sel,这里观察选中变化补同步 .unsel ---- */
+  const tabsL = document.querySelector('[data-tabs-l]');
+  if (tabsL){
+    const pills = Array.prototype.slice.call(tabsL.querySelectorAll('.pill'));
+    new MutationObserver(() => {
+      pills.forEach(t => t.classList.toggle('unsel', !t.classList.contains('sel')));
+    }).observe(tabsL, { subtree:true, attributes:true, attributeFilter:['class'] });
+    ZUI.tabs(tabsL);
+  }
+
+  /* ---- 横屏侧栏接公共层选中指示器(ZUI.navInd):「首页」带竖向滑动指示条,入口滚动时随内容走;
+     点击或 Enter 点其它入口只演示选中(挪 .sel,页面不跳转),指示器滑过去 ---- */
+  const railNav = document.querySelector('[data-railnav]');
+  if (railNav){
+    const navCtx = ZUI.navInd(railNav);
+    /* 首帧定位不播过渡(navInd 首次 update 无 imm 处理,与 tabsInit.move(true) 对齐):
+       禁过渡 → 重定位 → 强制 reflow → 恢复,避免加载时指示器从空位滑入 */
+    if (navCtx){
+      navCtx.ind.style.transition = 'none';
+      navCtx.update();
+      void navCtx.ind.offsetWidth;
+      navCtx.ind.style.transition = '';
+    }
+    const navItems = Array.prototype.slice.call(railNav.children).filter(el => el.classList.contains('item'));
+    const pickNav = it => {
+      navItems.forEach(el => el.classList.toggle('sel', el === it));
+      if (navCtx) navCtx.update();
+    };
+    navItems.forEach(it => {
+      it.addEventListener('click', () => pickNav(it));
+      it.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ pickNav(it); } });
+    });
+  }
+
+  /* 自检钩子:?simkey=1 时聚焦内容区首卡(验收首列焦点描边不被裁,仅截图自检用) */
+  if (new URLSearchParams(location.search).get('simkey')){
+    setTimeout(() => {
+      const c = document.querySelector('section.board.on .state-view.on .cards-l .vcard.f');
+      if (c){ try { c.focus({ preventScroll:true }); } catch (e){} }
+    }, 300);
+  }
+})();
+</script>
+</body>
+</html>

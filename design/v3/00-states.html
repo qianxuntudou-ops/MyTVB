@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark" data-accent="violet">
+<head>
+<meta charset="UTF-8">
+<title>通用状态组件规范 · v3</title>
+<link rel="stylesheet" href="base.css">
+<style>
+/* ---- 页面专属:焦点外扩安全边距 / 导航入口溢出示例 ---- */
+.demo-row{ display:flex; gap:24px; align-items:stretch; width:100%; }
+.demo-row > .spec-cell{ flex:1; min-width:0; }
+/* demo-fpad 自身是含 .f 的 overflow 容器:必须按约定内衬 --f-pad 并负 margin 抵消,
+   聚焦卡描边/glow 四面完整(此前仅 overflow:hidden 无内衬,自己成了裁切层,描边只剩右边可见) */
+.demo-fpad{ overflow:hidden; padding:var(--f-pad); margin:calc(var(--f-pad) * -1); }
+.demo-navrow{ display:flex; align-items:center; justify-content:center; gap:56px; width:100%; margin:calc(var(--f-pad) * -1) 0; }   /* 负 margin 回原视觉位(spec-vp 内衬后内容区下移) */
+.demo-rail{ position:relative; left:0; top:0; height:620px; zoom:.5; flex:none; }
+/* 716 = 4 个完整入口(152×4 + gap 2×4 = 616,inner 内容盒 716-24)后第 5 个入口自 616 起,
+   露出 76 = 恰一半,落进右端 48px 渐隐带([644,692]) */
+.demo-bar{ position:relative; left:0; right:auto; bottom:auto; width:716px; zoom:.5; flex:none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+
+  <!-- ============ states-list · 横屏 1920×1080 ============ -->
+  <section class="board l" data-page="states-list" data-orient="landscape" data-w="1920" data-h="1080">
+    <div class="board-cap"><b>states-list</b> · landscape 1920×1080 · 列表类状态</div>
+    <div class="state-view on" data-state="content">
+      <div class="spec-grid">
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>① 全页加载</b><span>.st.st--loading + .spin--l</span><span>· 示例缩放 33%</span></div>
+          <div class="spec-vp s1"><div class="spec-scale ga">
+            <div class="st st--loading"><div class="spin spin--l"></div><div class="st-desc">加载中…</div></div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>② 骨架屏·卡片网格</b><span>.sk-card ×10(横屏 4 列)</span><span>· 示例缩放 33%</span></div>
+          <div class="spec-vp s1"><div class="spec-scale ga">
+            <div class="cards-l" data-fill="skgrid10"></div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>③ 骨架屏·列表行</b><span>.sk-row ×6</span><span>· 示例缩放 33%</span></div>
+          <div class="spec-vp s1"><div class="spec-scale ga">
+            <div class="sk-list" data-fill="skrows6"></div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>④ 列表尾部·加载中</b><span>.ft.ft--loading(接 2 行真实卡片)</span><span>· 示例缩放 33%</span></div>
+          <div class="spec-vp s1"><div class="spec-scale ga">
+            <div class="cards-l" data-fill="cards8"></div>
+            <div class="ft ft--loading"><div class="spin spin--s"></div><span>加载中…</span></div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑤ 列表尾部·没有更多</b><span>.ft.ft--end</span><span>· 示例缩放 33%</span></div>
+          <div class="spec-vp s1"><div class="spec-scale ga">
+            <div class="cards-l" data-fill="cards8"></div>
+            <div class="ft ft--end"><span>— 没有更多了 —</span></div>
+          </div></div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ states-list · 竖屏 1080×2400 ============ -->
+  <section class="board p" data-page="states-list" data-orient="portrait" data-w="1080" data-h="2400">
+    <div class="board-cap"><b>states-list</b> · portrait 1080×2400 · 列表类状态</div>
+    <div class="state-view on" data-state="content">
+      <div class="spec-grid">
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>① 全页加载</b><span>.st.st--loading + .spin--l</span><span>· 示例缩放 32%</span></div>
+          <div class="spec-vp s3"><div class="spec-scale pa">
+            <div class="st st--loading"><div class="spin spin--l"></div><div class="st-desc">加载中…</div></div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>② 骨架屏·卡片网格</b><span>.sk-card ×6(竖屏双列×3 行)</span><span>· 示例缩放 32%</span></div>
+          <div class="spec-vp s3"><div class="spec-scale pa">
+            <div class="cards-p" data-fill="skgrid6"></div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>③ 骨架屏·列表行</b><span>.sk-row ×6</span><span>· 示例缩放 32%</span></div>
+          <div class="spec-vp s3"><div class="spec-scale pa">
+            <div class="sk-list" data-fill="skrows6"></div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>④ 列表尾部·加载中</b><span>.ft.ft--loading(接 2 行真实卡片)</span><span>· 示例缩放 32%</span></div>
+          <div class="spec-vp s3"><div class="spec-scale pa">
+            <div class="cards-p" data-fill="cards4"></div>
+            <div class="ft ft--loading"><div class="spin spin--s"></div><span>加载中…</span></div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑤ 列表尾部·没有更多</b><span>.ft.ft--end</span><span>· 示例缩放 32%</span></div>
+          <div class="spec-vp s3"><div class="spec-scale pa">
+            <div class="cards-p" data-fill="cards4"></div>
+            <div class="ft ft--end"><span>— 没有更多了 —</span></div>
+          </div></div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ states-empty · 横屏 1920×1080 ============ -->
+  <section class="board l" data-page="states-empty" data-orient="landscape" data-w="1920" data-h="1080">
+    <div class="board-cap"><b>states-empty</b> · landscape 1920×1080 · 空 / 错 / 播放器 / 登录码</div>
+    <div class="state-view on" data-state="content">
+      <div class="spec-grid">
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑥ 空态·无内容</b><span>.st.st--empty</span><span>· 示例缩放 38%</span></div>
+          <div class="spec-vp s2"><div class="spec-scale ea">
+            <div class="st st--empty">
+              <div class="st-ico"></div>
+              <div class="st-title">暂无内容</div>
+              <div class="st-desc">这里还什么都没有</div>
+              <div class="st-actions"><button class="btn btn--primary f" tabindex="0" data-autofocus>刷新</button></div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑦ 空态·未登录</b><span>.st.st--guest</span><span>· 示例缩放 38%</span></div>
+          <div class="spec-vp s2"><div class="spec-scale ea">
+            <div class="st st--guest">
+              <div class="st-ico"></div>
+              <div class="st-title">登录后查看</div>
+              <div class="st-desc">扫码登录后可查看历史记录、收藏和稍后再看</div>
+              <div class="st-actions"><button class="btn btn--primary f" tabindex="0" data-autofocus>扫码登录</button></div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑧ 空态·无网络</b><span>.st.st--offline</span><span>· 示例缩放 38%</span></div>
+          <div class="spec-vp s2"><div class="spec-scale ea">
+            <div class="st st--offline">
+              <div class="st-ico"></div>
+              <div class="st-title">网络未连接</div>
+              <div class="st-desc">请检查网络设置后重试</div>
+              <div class="st-actions">
+                <button class="btn btn--primary f" tabindex="0" data-autofocus>重试</button>
+                <button class="btn btn--ghost f" tabindex="0">网络设置</button>
+              </div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑨ 空态·无搜索结果</b><span>.st.st--noresult</span><span>· 示例缩放 38%</span></div>
+          <div class="spec-vp s2"><div class="spec-scale ea">
+            <div class="st st--noresult">
+              <div class="st-ico"></div>
+              <div class="st-title">没有找到相关内容</div>
+              <div class="st-desc">换个关键词,或检查是否有输入错误</div>
+              <div class="st-actions"><button class="btn btn--primary f" tabindex="0" data-autofocus>重新搜索</button></div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑩ 错误态</b><span>.st.st--error</span><span>· 示例缩放 38%</span></div>
+          <div class="spec-vp s2"><div class="spec-scale ea">
+            <div class="st st--error">
+              <div class="st-ico"></div>
+              <div class="st-title">加载失败</div>
+              <div class="st-desc">服务器开小差了,要重试吗?</div>
+              <div class="st-actions"><button class="btn btn--primary f" tabindex="0" data-autofocus>重试</button></div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑪ 播放器·缓冲中</b><span>.pl-state--buffering(16:9 视频占位)</span><span>· 示例缩放 38%</span></div>
+          <div class="spec-vp s2"><div class="spec-scale ea dark">
+            <div class="demo-video">
+              <div class="ph-video"></div>
+              <div class="pl-state pl-state--buffering">
+                <div class="spin spin--m"></div>
+                <div class="st-desc">缓冲中</div>
+              </div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑫ 播放器·播放失败</b><span>.pl-state--error</span><span>· 示例缩放 38%</span></div>
+          <div class="spec-vp s2"><div class="spec-scale ea dark">
+            <div class="demo-video">
+              <div class="ph-video"></div>
+              <div class="pl-state pl-state--error">
+                <div class="st-title">播放失败</div>
+                <div class="st-desc">当前线路不可用,请重试或切换线路</div>
+                <div class="st-actions">
+                  <button class="btn btn--primary f" tabindex="0" data-autofocus>重试</button>
+                  <button class="btn btn--ghost f" tabindex="0">切换线路</button>
+                </div>
+              </div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑬ 登录二维码</b><span>.qr--waiting / --scanned / --expired</span><span>· 示例缩放 38%</span></div>
+          <div class="spec-vp s2"><div class="spec-scale ea">
+            <div class="qr-row">
+              <div class="qr-card">
+                <div class="qr qr--waiting"><div class="qr-img"></div><div class="qr-cover"></div></div>
+                <div class="st-desc">等待扫码…</div>
+              </div>
+              <div class="qr-card">
+                <div class="qr qr--scanned"><div class="qr-img"></div>
+                  <div class="qr-cover"><div class="qr-ico"></div><div class="qr-note">已扫码,请在手机确认</div></div>
+                </div>
+                <div class="st-desc">已扫待确认</div>
+              </div>
+              <div class="qr-card">
+                <div class="qr qr--expired"><div class="qr-img"></div>
+                  <div class="qr-cover"><div class="qr-note">二维码已过期</div>
+                    <button class="btn btn--ghost btn--sm f" tabindex="0" data-autofocus>刷新二维码</button>
+                  </div>
+                </div>
+                <div class="st-desc">已过期</div>
+              </div>
+            </div>
+          </div></div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ states-empty · 竖屏 1080×2400 ============ -->
+  <section class="board p" data-page="states-empty" data-orient="portrait" data-w="1080" data-h="2400">
+    <div class="board-cap"><b>states-empty</b> · portrait 1080×2400 · 空 / 错 / 播放器 / 登录码</div>
+    <div class="state-view on" data-state="content">
+      <div class="spec-grid">
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑥ 空态·无内容</b><span>.st.st--empty</span><span>· 示例缩放 35%</span></div>
+          <div class="spec-vp s4"><div class="spec-scale pb">
+            <div class="st st--empty">
+              <div class="st-ico"></div>
+              <div class="st-title">暂无内容</div>
+              <div class="st-desc">这里还什么都没有</div>
+              <div class="st-actions"><button class="btn btn--primary f" tabindex="0" data-autofocus>刷新</button></div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑦ 空态·未登录</b><span>.st.st--guest</span><span>· 示例缩放 35%</span></div>
+          <div class="spec-vp s4"><div class="spec-scale pb">
+            <div class="st st--guest">
+              <div class="st-ico"></div>
+              <div class="st-title">登录后查看</div>
+              <div class="st-desc">扫码登录后可查看历史记录、收藏和稍后再看</div>
+              <div class="st-actions"><button class="btn btn--primary f" tabindex="0" data-autofocus>扫码登录</button></div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑧ 空态·无网络</b><span>.st.st--offline</span><span>· 示例缩放 35%</span></div>
+          <div class="spec-vp s4"><div class="spec-scale pb">
+            <div class="st st--offline">
+              <div class="st-ico"></div>
+              <div class="st-title">网络未连接</div>
+              <div class="st-desc">请检查网络设置后重试</div>
+              <div class="st-actions">
+                <button class="btn btn--primary f" tabindex="0" data-autofocus>重试</button>
+                <button class="btn btn--ghost f" tabindex="0">网络设置</button>
+              </div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑨ 空态·无搜索结果</b><span>.st.st--noresult</span><span>· 示例缩放 35%</span></div>
+          <div class="spec-vp s4"><div class="spec-scale pb">
+            <div class="st st--noresult">
+              <div class="st-ico"></div>
+              <div class="st-title">没有找到相关内容</div>
+              <div class="st-desc">换个关键词,或检查是否有输入错误</div>
+              <div class="st-actions"><button class="btn btn--primary f" tabindex="0" data-autofocus>重新搜索</button></div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑩ 错误态</b><span>.st.st--error</span><span>· 示例缩放 35%</span></div>
+          <div class="spec-vp s4"><div class="spec-scale pb">
+            <div class="st st--error">
+              <div class="st-ico"></div>
+              <div class="st-title">加载失败</div>
+              <div class="st-desc">服务器开小差了,要重试吗?</div>
+              <div class="st-actions"><button class="btn btn--primary f" tabindex="0" data-autofocus>重试</button></div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑪ 播放器·缓冲中</b><span>.pl-state--buffering(16:9 视频占位)</span><span>· 示例缩放 35%</span></div>
+          <div class="spec-vp s4"><div class="spec-scale pb dark">
+            <div class="demo-video">
+              <div class="ph-video"></div>
+              <div class="pl-state pl-state--buffering">
+                <div class="spin spin--m"></div>
+                <div class="st-desc">缓冲中</div>
+              </div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑫ 播放器·播放失败</b><span>.pl-state--error</span><span>· 示例缩放 35%</span></div>
+          <div class="spec-vp s4"><div class="spec-scale pb dark">
+            <div class="demo-video">
+              <div class="ph-video"></div>
+              <div class="pl-state pl-state--error">
+                <div class="st-title">播放失败</div>
+                <div class="st-desc">当前线路不可用,请重试或切换线路</div>
+                <div class="st-actions">
+                  <button class="btn btn--primary f" tabindex="0" data-autofocus>重试</button>
+                  <button class="btn btn--ghost f" tabindex="0">切换线路</button>
+                </div>
+              </div>
+            </div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>⑬ 登录二维码</b><span>.qr--waiting / --scanned / --expired</span><span>· 示例缩放 35%</span></div>
+          <div class="spec-vp s4"><div class="spec-scale pb">
+            <div class="qr-row">
+              <div class="qr-card">
+                <div class="qr qr--waiting"><div class="qr-img"></div><div class="qr-cover"></div></div>
+                <div class="st-desc">等待扫码…</div>
+              </div>
+              <div class="qr-card">
+                <div class="qr qr--scanned"><div class="qr-img"></div>
+                  <div class="qr-cover"><div class="qr-ico"></div><div class="qr-note">已扫码,请在手机确认</div></div>
+                </div>
+                <div class="st-desc">已扫待确认</div>
+              </div>
+              <div class="qr-card">
+                <div class="qr qr--expired"><div class="qr-img"></div>
+                  <div class="qr-cover"><div class="qr-note">二维码已过期</div>
+                    <button class="btn btn--ghost btn--sm f" tabindex="0" data-autofocus>刷新二维码</button>
+                  </div>
+                </div>
+                <div class="st-desc">已过期</div>
+              </div>
+            </div>
+          </div></div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ states-demo · 横屏 1920×1080(v3 反馈示例:焦点安全边距 / 导航入口溢出) ============ -->
+  <section class="board l" data-page="states-demo" data-orient="landscape" data-w="1920" data-h="1080">
+    <div class="board-cap"><b>states-demo</b> · landscape 1920×1080 · v3 反馈示例(反馈 1、2)</div>
+    <div class="state-view on" data-state="content">
+      <div class="spec-grid">
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>A · 焦点外扩安全边距</b><span>overflow 容器内衬 --f-pad,聚焦卡描边/glow 完整</span><span>· 示例缩放 33%</span></div>
+          <div class="spec-vp s2"><div class="spec-scale ea">
+            <div class="demo-fpad"><div class="cards-l" data-fill="cards5f"></div></div>
+          </div></div>
+        </div>
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>B · 导航·入口溢出滚动</b><span>横屏 rail(9 入口,上下渐隐)/ 竖屏底栏(9 入口,右端渐隐)</span></div>
+          <div class="spec-vp s2"><div class="demo-navrow">
+            <aside class="rail glass demo-rail">
+              <div class="item"><span data-ic="search"></span><span class="lb">搜索</span></div>
+              <div class="nav" data-demo-railnav></div>
+              <div class="sep"></div>
+              <div class="item"><span data-ic="gear"></span><span class="lb">设置</span></div>
+              <div class="act"><span class="ava">我</span></div>
+            </aside>
+            <div class="p-bottombar glass demo-bar"><div class="inner" data-demo-bar></div></div>
+          </div></div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ states-demo · 竖屏 1080×2400(v3 反馈示例:底栏入口溢出) ============ -->
+  <section class="board p" data-page="states-demo" data-orient="portrait" data-w="1080" data-h="2400">
+    <div class="board-cap"><b>states-demo</b> · portrait 1080×2400 · v3 反馈示例(反馈 3:底栏入口溢出)</div>
+    <div class="state-view on" data-state="content">
+      <div class="spec-grid">
+
+        <div class="spec-cell">
+          <div class="spec-tag"><b>导航·入口溢出滚动</b><span>竖屏底栏 9 入口,右端 48px 渐隐,可横向滑动</span></div>
+          <div class="spec-vp s2"><div class="demo-navrow">
+            <div class="p-bottombar glass demo-bar"><div class="inner" data-demo-bar></div></div>
+          </div></div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script src="base.js"></script>
+<script>
+/* ---- 页面脚本:注册审阅框架 + 生成示例卡/骨架 ---- */
+ZUI.init({
+  title: '通用状态组件规范 · v3',
+  note: '列表 / 骨架 / 空错 / 播放器 / 登录码 —— 所有页面稿的状态基座',
+  pages: [
+    { id:'states-list',  label:'列表状态' },
+    { id:'states-empty', label:'空错与播放器' },
+    { id:'states-demo',  label:'v3 反馈示例' },
+  ],
+  states: [{ id:'content', label:'内容' }],
+});
+(function(){
+  'use strict';
+  /* 示例数据与 B 稿 b-bilico-skin.html CARDS 同一批 */
+  const CARDS = [
+    { t:'深度拆解国产 3A 的战斗系统:从闪避判定到韧性条', u:'老戴在此', date:'12-24', v:'128.6万', d:'1.2万', dur:'24:36', hot:1 },
+    { t:'一个人把 30 平米老破小改成全能工作室(全记录)', u:'一只宅千代', date:'12-23', v:'46.8万', d:'3866', dur:'16:02' },
+    { t:'【4K】川西雪山星空延时摄影·秋季篇', u:'风光像素', date:'12-22', v:'8.9万', d:'1024', dur:'08:15', likes:'12.3万点赞' },
+    { t:'用三个月学会了滑板,这是我能做到的动作', u:'滑板小林', date:'12-21', v:'23.4万', d:'5420', dur:'11:48' },
+    { t:'经济学人:为什么物价上涨时你的工资没涨', u:'财经简读', date:'12-20', v:'301万', d:'4.8万', dur:'19:27', hot:1 },
+    { t:'手作木工:给女儿做一张不会摇晃的书桌', u:'木头与工具', date:'12-19', v:'15.2万', d:'2103', dur:'31:05', charge:1 },
+    { t:'街拍上海:武康路的一个下午', u:'城市漫游指南', date:'12-18', v:'9.6万', d:'877', dur:'06:42' },
+    { t:'从零写一个数据库引擎 EP.07:B+树插入与分裂', u:'程序员老张', date:'12-17', v:'18.3万', d:'2960', dur:'42:18' },
+    { t:'深夜厨房:一锅咖喱牛腩的耐心', u:'阿飞的厨房', date:'12-16', v:'52.1万', d:'7312', dur:'12:09', likes:'8.6万点赞' },
+    { t:'猫咪观察日记:三只猫的领地战争', u:'橘座本座', date:'12-15', v:'88.4万', d:'1.5万', dur:'07:33' },
+  ];
+  function cardHTML(c, i, focus){
+    const badge = (c.hot ? '<div class="hot-badge">热门</div>' : '') + (c.charge ? '<div class="charge-badge">充电专属</div>' : '');
+    const who = c.likes
+      ? '<span class="likes-tag">' + c.likes + '</span>'
+      : '<span class="ava">' + c.u[0] + '</span>';
+    const date = c.likes ? '' : '<span class="dt">· ' + c.date + '</span>';
+    return '<div class="vcard' + (focus ? ' f" tabindex="0"' : '"') + '">'
+      + '<div class="cover"><div class="ph ph-' + (i % 12 + 1) + '"></div>' + badge
+      + '<div class="cover-scrim"></div>'
+      + '<div class="cover-meta"><span>' + ZUI.icon('play-f') + c.v + '</span><span>' + ZUI.icon('dm') + c.d + '</span></div>'
+      + '<div class="cover-dur">' + c.dur + '</div></div>'
+      + '<div class="ct">' + c.t + '</div>'
+      + '<div class="cm">' + who + '<span class="upn">' + c.u + '</span>' + date + '</div></div>';
+  }
+  const skCard = '<div class="sk-card">'
+    + '<div class="sk sk-cover"></div>'
+    + '<div class="sk sk-line sk-line--t w90"></div>'
+    + '<div class="sk sk-line w55"></div>'
+    + '<div class="sk-meta"><div class="sk sk-ava"></div><div class="sk sk-line w40"></div></div>'
+    + '</div>';
+  const skRow = '<div class="sk-row">'
+    + '<div class="sk sk-cover"></div>'
+    + '<div class="bd"><div class="sk sk-line sk-line--t w90"></div><div class="sk sk-line w55"></div></div>'
+    + '</div>';
+  const FILL = {
+    cards8:   () => CARDS.slice(0, 8).map(cardHTML).join(''),   /* 首页网格 5→4 列后 8 卡恰 2 行,与「接 2 行真实卡片」一致且不超示例盒高 */
+    cards10:  () => CARDS.map(cardHTML).join(''),
+    cards4:   () => CARDS.slice(0, 4).map(cardHTML).join(''),
+    cards5f:  () => CARDS.slice(0, 5).map((c, i) => cardHTML(c, i, true)).join(''),   /* 焦点安全边距示例(带 .f) */
+    skgrid10: () => skCard.repeat(10),
+    skgrid6:  () => skCard.repeat(6),
+    skrows6:  () => skRow.repeat(6),
+  };
+  document.querySelectorAll('[data-fill]').forEach(el => { el.innerHTML = FILL[el.dataset.fill](); });
+
+  /* ---- 附加示例:导航入口溢出(rail 9 入口 / 竖屏底栏 9 入口;入口清单与 01-home 同源) ---- */
+  /* 图标统一 base.js 线性一套(B 基线稿同款;不再用 icons.json 填充型) */
+  const iconFor = key => ZUI.icon(key);
+  const NAV10 = [
+    ['首页','home'], ['分区','cat'], ['动态','dyn'], ['直播','live'],
+    ['电视直播','cctv-live'], ['影视','cctv-vod'], ['广播','radio'], ['红果短剧','fruit'],
+    ['我的','me'],
+  ];
+  document.querySelectorAll('[data-ic]').forEach(el => { el.innerHTML = ZUI.icon(el.dataset.ic); });
+  document.querySelector('[data-demo-railnav]').innerHTML =
+    NAV10.map(([n, ick]) => '<div class="item' + (n === '首页' ? ' sel' : '') + '">' + iconFor(ick) + '<span class="lb">' + n + '</span></div>').join('');
+  document.querySelectorAll('[data-demo-bar]').forEach(el => {
+    el.innerHTML = NAV10.map(([n, ick]) => '<div class="item' + (n === '首页' ? ' sel' : '') + '">' + iconFor(ick) + '<span class="lb">' + n + '</span></div>').join('');
+  });
+
+  /* ---- 滚动容器溢出渐隐(与 01-home 同规则) ---- */
+  document.querySelectorAll('.rail .nav, .p-bottombar .inner').forEach(el => {
+    const update = () => {
+      el.classList.toggle('mask-y', el.scrollHeight > el.clientHeight + 2);
+      el.classList.toggle('mask-r', el.scrollWidth > el.clientWidth + 2);
+    };
+    update();
+    el.addEventListener('scroll', update, { passive:true });
+  });
+
+  /* ---- 焦点安全边距示例:聚焦首卡,验收描边/glow 不被 overflow 容器裁切 ---- */
+  const fp = document.querySelector('.demo-fpad .vcard.f');
+  if (fp){ try { fp.focus({ preventScroll:true }); } catch (e){} }
+})();
+</script>
+</body>
+</html>
