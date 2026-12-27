@@ -3,11 +3,11 @@ package com.mytvb.ui.dialog
 import android.content.Context
 import android.graphics.Color
 import android.os.CountDownTimer
-import android.text.Html
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.Window
 import androidx.appcompat.app.AppCompatDialog
+import androidx.core.text.HtmlCompat
 import com.mytvb.R
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.ui.base.DialogWindowFit
@@ -48,7 +48,7 @@ class UsageTipDialog(context: Context) : AppCompatDialog(context, R.style.Dialog
         binding.buttonConfirm.text = context.getString(R.string.confirm_countdown, 10)
 
         binding.textContent.text =
-            Html.fromHtml(context.getString(R.string.usage_tip_content), Html.FROM_HTML_MODE_COMPACT)
+            HtmlCompat.fromHtml(context.getString(R.string.usage_tip_content), HtmlCompat.FROM_HTML_MODE_COMPACT)
 
         setOnShowListener {
             startCountdown()
