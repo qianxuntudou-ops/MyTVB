@@ -36,15 +36,21 @@ object CloudChannelSource {
     private const val RAW_URL =
         "https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB-live-sources/main/output/channels.m3u8"
 
-    /** jsDelivr 镜像（GitHub 内容 CDN，国内一般可达）。 */
+    /** jsDelivr 镜像（GitHub 内容 CDN，国内一般可达）。2026-12-27 实测 cdn 节点对 main
+     *  分支返回旧内容，换 fastly 节点（返回内容与直连一致）。 */
     private const val JSDELIVR_URL =
-        "https://cdn.jsdelivr.net/gh/qianxuntudou-ops/MyTVB-live-sources@main/output/channels.m3u8"
+        "https://fastly.jsdelivr.net/gh/qianxuntudou-ops/MyTVB-live-sources@main/output/channels.m3u8"
 
     /** 公益镜像前缀（拼接在整个 GitHub URL 之前），顺序按实测速度。 */
     private val MIRRORS = listOf(
         "https://gh-proxy.com/",
-        "https://ghfast.top/",
         "https://gh.monlor.com/",
+        "https://hk.gh-proxy.org/",
+        "https://gh.404cafe.fun/",
+        "https://ghproxy.mirror.skybyte.me/",
+        "https://gh.qninq.cn/",
+        "https://gh-proxy.gdpicp.top/",
+        "https://ghproxy.vip/",
         "https://gh-proxy.cc/",
         "https://ghproxy.net/",
     )

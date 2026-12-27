@@ -52,8 +52,13 @@ object EpgSource {
     /** 公益镜像前缀（拼在 raw URL 之前），与 CloudChannelSource 同列表。 */
     private val MIRRORS = listOf(
         "https://gh-proxy.com/",
-        "https://ghfast.top/",
         "https://gh.monlor.com/",
+        "https://hk.gh-proxy.org/",
+        "https://gh.404cafe.fun/",
+        "https://ghproxy.mirror.skybyte.me/",
+        "https://gh.qninq.cn/",
+        "https://gh-proxy.gdpicp.top/",
+        "https://ghproxy.vip/",
         "https://gh-proxy.cc/",
         "https://ghproxy.net/",
     )

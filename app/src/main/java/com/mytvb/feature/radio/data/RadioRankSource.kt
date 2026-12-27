@@ -34,13 +34,19 @@ class RadioRankSource(
         private const val RAW_URL =
             "https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB-live-sources/main/output/radio_ranks.json"
 
+        // jsDelivr 兜底。2026-12-27 实测 cdn 节点对 main 分支返回旧内容，换 fastly 节点
         private const val JSDELIVR_URL =
-            "https://cdn.jsdelivr.net/gh/qianxuntudou-ops/MyTVB-live-sources@main/output/radio_ranks.json"
+            "https://fastly.jsdelivr.net/gh/qianxuntudou-ops/MyTVB-live-sources@main/output/radio_ranks.json"
 
         private val MIRRORS = listOf(
             "https://gh-proxy.com/",
-            "https://ghfast.top/",
             "https://gh.monlor.com/",
+            "https://hk.gh-proxy.org/",
+            "https://gh.404cafe.fun/",
+            "https://ghproxy.mirror.skybyte.me/",
+            "https://gh.qninq.cn/",
+            "https://gh-proxy.gdpicp.top/",
+            "https://ghproxy.vip/",
             "https://gh-proxy.cc/",
             "https://ghproxy.net/",
         )

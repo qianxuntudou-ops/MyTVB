@@ -78,10 +78,10 @@ object ApkUpdater {
     /**
      * GitHub release 资产下载镜像（国内加速；前缀拼接到原始直链前，如
      * https://gh-proxy.com/https://github.com/.../xxx.apk）。GitHub 直连永远作为最后兜底。
-     * 2026-11-24 真实 APK 实测（Range 2MB × 3 轮，单线程）：
-     * gh-proxy.com ~1.8-2.2MB/s（10-29 曾持续 403，已恢复，现为第一梯队）；
-     * ghfast.top ~380KB/s 稳；gh.monlor.com ~280-470KB/s；gh-proxy.cc ~100-170KB/s 偶发超时；
-     * ghproxy.net 已降到 ~40-100KB/s；gh.ddlc.top 429 限流；github.boki.moe 反复抖动(≈6KB/s)垫底。
+     * 2026-12-27 两轮实测（真实 APK 前 512KB）：新增的 6 个镜像三次速度均稳定在
+     * 100KB/s 以上、返回内容与 GitHub 直连 sha256 一致。hk.gh-proxy.org 与 gh-proxy.com
+     * 同属 gh-proxy 官方体系（同源多入口，主站故障会一起不可用），故排在两个独立源之后；
+     * gh-proxy.cc 与 ghproxy.net 实测已劣化，仅作末尾垫底。
      * 镜像属公益服务，快慢随时间漂移；version.json 的 apk_mirrors 可热更覆盖本列表（见下），
      * 不发版即可换源。定期复核地址发布站：ghproxy.link。
      *
@@ -90,12 +90,15 @@ object ApkUpdater {
      */
     private val DOWNLOAD_MIRRORS = listOf(
         "https://gh-proxy.com/",
-        "https://ghfast.top/",
         "https://gh.monlor.com/",
+        "https://hk.gh-proxy.org/",
+        "https://gh.404cafe.fun/",
+        "https://ghproxy.mirror.skybyte.me/",
+        "https://gh.qninq.cn/",
+        "https://gh-proxy.gdpicp.top/",
+        "https://ghproxy.vip/",
         "https://gh-proxy.cc/",
         "https://ghproxy.net/",
-        "https://gh.ddlc.top/",
-        "https://github.boki.moe/",
     )
 
     /**
