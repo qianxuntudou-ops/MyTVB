@@ -11,7 +11,9 @@ import java.net.URLEncoder
  * 备份到自家仓库后不再受上游生死影响。
  *
  * 运行时走 git 镜像代理加载（国内可达）：
- * `https://ghfast.top/https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB/main/logos/{id}.png`
+ * `https://gh-proxy.com/https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB/main/logos/{id}.png`
+ * 首选代理 ghfast.top 于 2026-12-27 实测失效（域名无法解析，台标全部加载失败），
+ * 切换为 gh-proxy.com——与云端清单自带台标同一代理域。
  * 备选 CDN：`https://cdn.jsdelivr.net/gh/qianxuntudou-ops/MyTVB@main/logos/{id}.png`
  * （加载失败一律隐藏台标，不影响播放；ImageLoader LruCache + 磁盘缓存兜住重复加载）
  *
@@ -23,9 +25,9 @@ import java.net.URLEncoder
  */
 object CctvChannelLogo {
 
-    /** 主源：ghfast 镜像代理 + 本仓库 raw（ghfast 为公共 GitHub 加速代理，项目备用源手册已验证）。 */
+    /** 主源：gh-proxy 镜像代理 + 本仓库 raw（ghfast.top 2026-12-27 实测域名失效弃用）。 */
     private const val BASE_URL =
-        "https://ghfast.top/https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB/main/logos/"
+        "https://gh-proxy.com/https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB/main/logos/"
 
     /** 已知命名差异别名（频道名去空白后 → 标准台名）。按 tv2.json 实测死链逐条补齐。 */
     private val ALIASES = mapOf(
@@ -34,12 +36,17 @@ object CctvChannelLogo {
         "四川康巴卫视" to "康巴卫视",
         "新建兵团卫视" to "兵团卫视",
         "齐鲁卫视" to "山东卫视", // 齐鲁卫视为山东广播电视台旗下，无独立图
+        // 专题频道名带 CCTV 前缀，库内文件名无前缀（风云剧场.png/第一剧场.png/怀旧剧场.png）
+        "CCTV风云剧场" to "风云剧场",
+        "CCTV第一剧场" to "第一剧场",
+        "CCTV怀旧剧场" to "怀旧剧场",
     )
 
     /** CGTN 语种频道别名（剥「频道」后缀后的全称 → logos/ 简称文件名，issue#203⑥）。 */
     private val CGTN_ALIASES = mapOf(
         "CGTN西班牙语" to "CGTN西语",
         "CGTN阿拉伯语" to "CGTN阿语",
+        "CGTN外语纪录" to "CGTN纪录", // 央视频条目「CGTN外语纪录频道」，库内文件为 CGTN纪录.png
     )
 
     /**
@@ -77,7 +84,8 @@ object CctvChannelLogo {
         if (compact.endsWith("卫视")) {
             return ALIASES[compact] ?: compact
         }
-        // 地方台/专题频道：按全量库文件名直查（tv2.json 频道名多数与库内标准台名一致）
-        return compact
+        // 地方台/专题频道：按全量库文件名直查（tv2.json 频道名多数与库内标准台名一致），
+        // 命名差异的先查别名表（风云剧场等专题频道），无别名再返回原名
+        return ALIASES[compact] ?: compact
     }
 }

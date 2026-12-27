@@ -1876,9 +1876,10 @@ object ImageLoader {
     private fun isCacheableImageUrl(url: String): Boolean {
         return isBilibiliImageUrl(url) ||
             url.contains("cctvpic.com", ignoreCase = true) ||
-            // CCTV 台标源：ghfast/jsdelivr 仅透传上游 max-age=300（5 分钟），
-            // 不强制写长缓存则每次开 App 缓存皆过期回源重下
-            url.contains("ghfast.top", ignoreCase = true) ||
+            // CCTV 台标图床已迁到 gh-proxy.com，其响应头只给 60 秒缓存；
+            // jsdelivr 仅透传上游 max-age=300（5 分钟）。
+            // 均不强制写 7 天长缓存则每次开 App 缓存皆过期回源重下
+            url.contains("gh-proxy.com", ignoreCase = true) ||
             url.contains("cdn.jsdelivr.net", ignoreCase = true) ||
             // 电台台标源（云听 radio.cn / 蜻蜓 qtfm.cn）：服务器不给缓存头，
             // 不强制 max-age 则 OkHttp 磁盘缓存完全不落盘

@@ -17,12 +17,15 @@ class CctvChannelLogoTest {
         assertEquals("CCTV2", CctvChannelLogo.logoIdFor("CCTV-2 财经"))
         assertEquals("CCTV5+", CctvChannelLogo.logoIdFor("CCTV-5+ 体育赛事"))
         assertEquals("CCTV5+", CctvChannelLogo.logoIdFor("CCTV5+ 体育赛事"))
+        assertEquals("CCTV4", CctvChannelLogo.logoIdFor("CCTV-4 中文国际"))
+        assertEquals("CCTV14", CctvChannelLogo.logoIdFor("CCTV14 少儿"))
     }
 
     @Test
     fun `CCTV系 纯编号无描述`() {
         assertEquals("CCTV1", CctvChannelLogo.logoIdFor("CCTV1"))
         assertEquals("CCTV4", CctvChannelLogo.logoIdFor("CCTV-4"))
+        assertEquals("CCTV5+", CctvChannelLogo.logoIdFor("CCTV5+"))
     }
 
     @Test
@@ -40,6 +43,8 @@ class CctvChannelLogoTest {
         assertEquals("CGTN", CctvChannelLogo.logoIdFor("CGTN"))
         assertEquals("CGTN", CctvChannelLogo.logoIdFor("cgtn"))
         assertEquals("CGTN纪录", CctvChannelLogo.logoIdFor("CGTN纪录频道"))
+        // 央视频条目「CGTN外语纪录频道」，库内文件为 CGTN纪录.png
+        assertEquals("CGTN纪录", CctvChannelLogo.logoIdFor("CGTN外语纪录频道"))
     }
 
     @Test
@@ -58,8 +63,24 @@ class CctvChannelLogoTest {
     @Test
     fun `CGTN语种频道 URL拼接中文编码`() {
         assertEquals(
-            "https://ghfast.top/https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB/main/logos/CGTN%E8%A5%BF%E8%AF%AD.png",
+            "https://gh-proxy.com/https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB/main/logos/CGTN%E8%A5%BF%E8%AF%AD.png",
             CctvChannelLogo.logoUrlFor("CGTN西班牙语频道")
+        )
+    }
+
+    @Test
+    fun `专题频道 剧场类带CCTV前缀走别名表`() {
+        // 库内文件名为 风云剧场.png/第一剧场.png/怀旧剧场.png，无 CCTV 前缀
+        assertEquals("风云剧场", CctvChannelLogo.logoIdFor("CCTV 风云剧场"))
+        assertEquals("第一剧场", CctvChannelLogo.logoIdFor("CCTV第一剧场"))
+        assertEquals("怀旧剧场", CctvChannelLogo.logoIdFor("CCTV 怀旧剧场"))
+    }
+
+    @Test
+    fun `URL拼接 CCTV4中文国际走gh代理`() {
+        assertEquals(
+            "https://gh-proxy.com/https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB/main/logos/CCTV4.png",
+            CctvChannelLogo.logoUrlFor("CCTV-4 中文国际")
         )
     }
 
@@ -82,16 +103,16 @@ class CctvChannelLogoTest {
     @Test
     fun `URL拼接 镜像代理地址与加号编码`() {
         assertEquals(
-            "https://ghfast.top/https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB/main/logos/CCTV1.png",
+            "https://gh-proxy.com/https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB/main/logos/CCTV1.png",
             CctvChannelLogo.logoUrlFor("CCTV-1 综合")
         )
         // CCTV5+ 的 + 必须编码为 %2B（裸 + 在 URL 里是空格语义，raw 会 404）
         assertEquals(
-            "https://ghfast.top/https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB/main/logos/CCTV5%2B.png",
+            "https://gh-proxy.com/https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB/main/logos/CCTV5%2B.png",
             CctvChannelLogo.logoUrlFor("CCTV-5+ 体育赛事")
         )
         assertEquals(
-            "https://ghfast.top/https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB/main/logos/%E6%B9%96%E5%8D%97%E5%8D%AB%E8%A7%86.png",
+            "https://gh-proxy.com/https://raw.githubusercontent.com/qianxuntudou-ops/MyTVB/main/logos/%E6%B9%96%E5%8D%97%E5%8D%AB%E8%A7%86.png",
             CctvChannelLogo.logoUrlFor("湖南卫视")
         )
     }
@@ -100,5 +121,6 @@ class CctvChannelLogoTest {
     fun `空白输入`() {
         assertNull(CctvChannelLogo.logoIdFor(""))
         assertNull(CctvChannelLogo.logoIdFor("   "))
+        assertNull(CctvChannelLogo.logoUrlFor(""))
     }
 }
