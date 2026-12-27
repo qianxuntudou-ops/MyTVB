@@ -382,6 +382,9 @@ class PlaybackUiCoordinator {
         isEndPanelShowing: Boolean = false,
         dismissEndPanel: () -> Unit = {},
         isAutoPlayPending: Boolean = false,
+        // 播放器是否已 ENDED：决定连播 pending 是硬优先还是软优先（issue#210）。
+        // 无默认值，强制每个宿主显式决策（手机宿主传 true 保持旧语义）。
+        isPlayerEnded: Boolean,
         cancelAutoPlayAndShowEndPanel: () -> Unit = {},
         isControllerFullyVisible: Boolean,
         hideController: () -> Unit,
@@ -394,10 +397,15 @@ class PlaybackUiCoordinator {
             // 但用户可能还要操作控制栏（如选 UP 主头像进主页），不再直接退出宿主；
             // 收起后返回键走普通退出链（收控制栏→退出）
             isEndPanelShowing -> dismissEndPanel()
-            // 播完连播倒计时中按返回：取消连播并展示播放结束推荐页（优先于关控制栏/退出）
-            isAutoPlayPending -> cancelAutoPlayAndShowEndPanel()
+            // 硬优先：播完连播倒计时（播放器已 ENDED）按返回=取消连播并展示播放结束
+            // 推荐页，先于关面板/收控制栏，保证 issue#168 行为不变
+            isAutoPlayPending && isPlayerEnded -> cancelAutoPlayAndShowEndPanel()
             hasVisiblePanel() -> hidePanel()
             isControllerFullyVisible -> hideController()
+            // 软优先：片尾提前预览（未 ENDED）期间按返回先关面板/收控制栏，层层退完
+            // 才取消连播（issue#210：暂停看 UP 主信息/开面板时 BACK 曾被当成取消连播，
+            // 播完停在结束面板没播列表下一个）
+            isAutoPlayPending -> cancelAutoPlayAndShowEndPanel()
             else -> exitPlayer()
         }
     }

@@ -20,6 +20,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
+import com.mytvb.feature.player.ContinuationPlaybackIntent
 import com.mytvb.feature.player.sponsor.SponsorProgressMarkerView
 import android.widget.TextView
 import android.widget.Toast
@@ -515,6 +516,9 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
 
     /** 用户在片尾提前倒计时中按过 BACK：本视频播完不再自动连播（避免取消后 ENDED 又重新弹卡重数） */
     private var autoNextCancelledByUser = false
+
+    /** 最近排队的连播 kind：连播执行时判断是否消费播放队列队头（仅 PLAY_QUEUE，issue#210） */
+    private var lastQueuedAutoNextKind: ContinuationPlaybackIntent.Kind? = null
 
     private val progressCoordinator = VideoPlayerProgressCoordinator(
         playerProvider = { player },
@@ -1128,7 +1132,7 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
             } else {
                 playerView.hideController()
                 hideContentPanel()
-                hideNextPreview()
+                hideNextPreview(VideoPlayerAutoPlayController.CLEAR_REASON_PICK_VIDEO)
                 sessionCoordinator.replacePlayQueue(buildPlayQueue(relatedAdapter.getItemsSnapshot(), item))
                 sessionCoordinator.updateCurrentVideo(item)
                 viewModel.playRelatedVideo(item)
@@ -1149,10 +1153,23 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
                 // 连播真正切换时登记 currentVideo（倒计时取消则不登记），
                 // 否则 detail 回调以旧视频为 base 合并，评论区仍指向上一个视频
                 if (!psasLocked) {
-                    viewModel.playContinuation(sessionId)?.let(sessionCoordinator::updateCurrentVideo)
+                    val played = viewModel.playContinuation(sessionId)
+                    val queuedKind = lastQueuedAutoNextKind
+                    lastQueuedAutoNextKind = null
+                    if (played != null) {
+                        // PLAY_QUEUE 连播真正切换时才消费队头：弹卡/预加载阶段只 peek
+                        // 不 poll，BACK 取消/会话被清后播完重建 plan 时队头还在（issue#210）
+                        if (queuedKind == ContinuationPlaybackIntent.Kind.PLAY_QUEUE) {
+                            sessionCoordinator.consumePlayQueueHead(played)
+                        }
+                        sessionCoordinator.updateCurrentVideo(played)
+                    }
                 }
             },
-            onPendingActionCleared = { viewModel.clearPendingContinuation() }
+            onPendingActionCleared = { reason ->
+                AppLog.i(TAG, "auto_next pending cleared reason=$reason")
+                viewModel.clearPendingContinuation()
+            }
         )
         playbackEndPanelController = PlaybackEndPanelController(
             activity = this,
@@ -1170,7 +1187,7 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
                 } else {
                     playerView.hideController()
                     playbackEndPanelController.hide()
-                    hideNextPreview()
+                    hideNextPreview(VideoPlayerAutoPlayController.CLEAR_REASON_PICK_VIDEO)
                     sessionCoordinator.replacePlayQueue(
                         buildPlayQueue(relatedAdapter.getItemsSnapshot(), video)
                     )
@@ -1489,7 +1506,7 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
                 } else {
                     playerView.hideController()
                     hideContentPanel()
-                    hideNextPreview()
+                    hideNextPreview(VideoPlayerAutoPlayController.CLEAR_REASON_PICK_VIDEO)
                     sessionCoordinator.replacePlayQueue(buildPlayQueue(relatedAdapter.getItemsSnapshot(), item))
                     sessionCoordinator.updateCurrentVideo(item)
                     viewModel.playRelatedVideo(item)
@@ -1540,17 +1557,26 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
                         playerView.showControllerIndefinitely()
                     },
                     isAutoPlayPending = autoPlayController.hasPendingAction,
+                    // issue#210：播放器是否已 ENDED 决定连播 pending 硬/软优先
+                    // （ENDED=播完倒计时仍先取消；未 ENDED=片尾预览先关面板/收控制栏）
+                    isPlayerEnded = player?.playbackState == Player.STATE_ENDED,
                     cancelAutoPlayAndShowEndPanel = {
-                        AppLog.i(TAG, "BACK branch: cancel autoplay + show end panel")
-                        if (player?.playbackState == Player.STATE_ENDED) {
+                        val playerEnded = player?.playbackState == Player.STATE_ENDED
+                        AppLog.i(
+                            TAG,
+                            "auto_next cancelled by BACK playerEnded=$playerEnded " +
+                                "panelVisible=${uiCoordinator.hasVisiblePanel()} " +
+                                "controllerVisible=${playerView.isControllerFullyVisible() || playerView.isControllerPartiallyVisible()}"
+                        )
+                        if (playerEnded) {
                             // 播完倒计时中取消：视频已停在结束画面，展示推荐页（原行为）
-                            hideNextPreview()
+                            hideNextPreview(VideoPlayerAutoPlayController.CLEAR_REASON_BACK)
                             playbackEndPanelController.show()
                         } else {
                             // 片尾提前倒计时中取消：视频还在播，只取消连播不弹面板；
                             // 播完经 handlePlaybackEnded 落到结束面板，不再弹卡重数
                             autoNextCancelledByUser = true
-                            hideNextPreview()
+                            hideNextPreview(VideoPlayerAutoPlayController.CLEAR_REASON_BACK)
                         }
                     },
                     // 部分可见（仅进度条/淡出动画中）时 BACK 也要先收控制层：
@@ -2817,7 +2843,7 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
     private fun restartProgressUpdates() { progressCoordinator.restart() }
     private fun stopProgressUpdates() {
         progressCoordinator.stop()
-        autoPlayController.cancelPendingAction()
+        autoPlayController.cancelPendingAction(VideoPlayerAutoPlayController.CLEAR_REASON_ON_STOP)
         // 后台/销毁：片尾提前连播的一次性闸门与用户取消标志随会话作废（回前台重进窗口会重新弹卡）
         autoNextPrequeueChecked = false
         autoNextCancelledByUser = false
@@ -2918,7 +2944,7 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
             autoNextCancelledByUser = false
             if (autoPlayController.hasPendingAction) {
                 AppLog.i(TAG, "auto next prequeue cancelled: remaining=${remainingMs}ms lead=${leadMs}ms")
-                autoPlayController.cancelPendingAction()
+                autoPlayController.cancelPendingAction(VideoPlayerAutoPlayController.CLEAR_REASON_OUT_OF_WINDOW)
             }
             return
         }
@@ -2939,17 +2965,20 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         )
         val intent = (plan as? PlayerSessionCoordinator.ContinuationPlan.PlayIntent)?.intent ?: return
         val session = viewModel.prepareContinuation(intent) ?: return
+        // 一次性事件：片尾预览卡弹出（issue#210 诊断链路）
         AppLog.i(
             TAG,
-            "auto next prequeued: remaining=${remainingMs}ms lead=${leadMs}ms mode=${intent.mode} next=${intent.title}"
+            "auto_next prequeue kind=${intent.kind} mode=${intent.mode} " +
+                "queueRemaining=${sessionCoordinator.getPlayQueueSize()} remainingMs=$remainingMs"
         )
+        lastQueuedAutoNextKind = intent.kind
         // 手动 seek 拖进窗口时剩余已不足倒计时总长：按实际剩余(墙钟)缩短倒计时，
         // 保证任何进入方式下都「数完正好接上」，而不是数完后再黑等一段。
         val countdownMs = minOf(
             VideoPlayerAutoPlayController.AUTO_PLAY_COUNTDOWN_MS,
             (remainingMs / speed).toLong()
         )
-        autoPlayController.queueNextSession(intent.title, intent.coverUrl, session.id, delayMs = countdownMs)
+        autoPlayController.queueNextSession(intent.title, intent.coverUrl, session.id, kind = intent.kind, delayMs = countdownMs)
     }
 
     private fun handlePlaybackEnded() {
@@ -2983,12 +3012,27 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
                     ?: viewModel.prepareContinuation(intent)
                 if (session != null) {
                     if (playerSettings.autoNextReminder) {
-                        autoPlayController.queueNextSession(intent.title, intent.coverUrl, session.id)
+                        if (!autoPlayController.hasPendingAction) {
+                            // 一次性事件：播完弹连播预览卡（issue#210 诊断链路）
+                            AppLog.i(
+                                TAG,
+                                "auto_next prequeue kind=${intent.kind} mode=${intent.mode} " +
+                                    "queueRemaining=${sessionCoordinator.getPlayQueueSize()} remainingMs=0"
+                            )
+                        }
+                        lastQueuedAutoNextKind = intent.kind
+                        autoPlayController.queueNextSession(intent.title, intent.coverUrl, session.id, kind = intent.kind)
                     } else {
                         // 提醒卡关闭：不弹卡不倒计时，播完直接切集；
                         // 登记与公益锁守卫与控制器执行路径（onExecutePendingSession）同款
                         if (!psasLocked) {
-                            viewModel.playContinuation(session.id)?.let(sessionCoordinator::updateCurrentVideo)
+                            val played = viewModel.playContinuation(session.id)
+                            if (played != null) {
+                                if (intent.kind == ContinuationPlaybackIntent.Kind.PLAY_QUEUE) {
+                                    sessionCoordinator.consumePlayQueueHead(played)
+                                }
+                                sessionCoordinator.updateCurrentVideo(played)
+                            }
                         }
                     }
                 }
@@ -2999,7 +3043,9 @@ class PlayerActivity : BaseActivity<FragmentVideoPlayerBinding>() {
         )
     }
 
-    private fun hideNextPreview() { autoPlayController.hideNextPreview() }
+    private fun hideNextPreview(reason: String = VideoPlayerAutoPlayController.CLEAR_REASON_UNKNOWN) {
+        autoPlayController.hideNextPreview(reason)
+    }
 
     /** 播放结束推荐页的重播：回到 0 从头播（ENDED 状态 seek 自动回 READY），复用用户 seek 的进度上报。 */
     private fun replayCurrentVideo() {

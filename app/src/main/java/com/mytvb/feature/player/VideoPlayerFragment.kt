@@ -192,6 +192,9 @@ class VideoPlayerFragment : Fragment() {
     private var suppressPlaybackEnvironmentSync: Boolean = false
     private var lastKeepScreenOnState: Boolean? = null
 
+    /** 最近排队的连播 kind：连播执行时判断是否消费播放队列队头（仅 PLAY_QUEUE，issue#210） */
+    private var lastQueuedAutoNextKind: ContinuationPlaybackIntent.Kind? = null
+
     private val gaiaVgateLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -652,7 +655,7 @@ class VideoPlayerFragment : Fragment() {
             } else {
                 playerView.hideController()
                 hideContentPanel()
-                hideNextPreview()
+                hideNextPreview(VideoPlayerAutoPlayController.CLEAR_REASON_PICK_VIDEO)
                 sessionCoordinator.replacePlayQueue(PlayerActivity.buildPlayQueue(relatedAdapter.getItemsSnapshot(), item))
                 sessionCoordinator.updateCurrentVideo(item)
                 viewModel.playRelatedVideo(item)
@@ -671,9 +674,22 @@ class VideoPlayerFragment : Fragment() {
             // 连播真正切换时才登记 currentVideo（倒计时取消则不登记），
             // 否则 detail 回调以旧视频为 base 合并，评论区仍指向上一个视频
             onExecutePendingSession = { sessionId ->
-                viewModel.playContinuation(sessionId)?.let(sessionCoordinator::updateCurrentVideo)
+                val played = viewModel.playContinuation(sessionId)
+                val queuedKind = lastQueuedAutoNextKind
+                lastQueuedAutoNextKind = null
+                if (played != null) {
+                    // PLAY_QUEUE 连播真正切换时才消费队头：弹卡/预加载阶段只 peek
+                    // 不 poll，BACK 取消/会话被清后播完重建 plan 时队头还在（issue#210）
+                    if (queuedKind == ContinuationPlaybackIntent.Kind.PLAY_QUEUE) {
+                        sessionCoordinator.consumePlayQueueHead(played)
+                    }
+                    sessionCoordinator.updateCurrentVideo(played)
+                }
             },
-            onPendingActionCleared = { viewModel.clearPendingContinuation() }
+            onPendingActionCleared = { reason ->
+                AppLog.i(TAG, "auto_next pending cleared reason=$reason")
+                viewModel.clearPendingContinuation()
+            }
         )
         playbackEndPanelController = PlaybackEndPanelController(
             activity = requireActivity() as androidx.appcompat.app.AppCompatActivity,
@@ -691,7 +707,7 @@ class VideoPlayerFragment : Fragment() {
                 } else {
                     playerView.hideController()
                     playbackEndPanelController.hide()
-                    hideNextPreview()
+                    hideNextPreview(VideoPlayerAutoPlayController.CLEAR_REASON_PICK_VIDEO)
                     sessionCoordinator.replacePlayQueue(
                         PlayerActivity.buildPlayQueue(relatedAdapter.getItemsSnapshot(), video)
                     )
@@ -1065,10 +1081,19 @@ class VideoPlayerFragment : Fragment() {
                             playerView.showControllerIndefinitely()
                         },
                         isAutoPlayPending = autoPlayController.hasPendingAction,
+                        // 手机宿主无片尾提前预览，保持旧行为语义：连播 pending 恒硬优先
+                        // （先于关面板/收控制栏），不随 ENDED 与否变化（issue#210 只改 Activity 宿主）
+                        isPlayerEnded = true,
                         cancelAutoPlayAndShowEndPanel = {
                             // 隐藏右下角倒计时卡=取消连播（触发 clearPendingContinuation），并展示推荐页
-                            AppLog.i(TAG, "BACK branch: cancel autoplay + show end panel")
-                            hideNextPreview()
+                            AppLog.i(
+                                TAG,
+                                "auto_next cancelled by BACK " +
+                                    "playerEnded=${player?.playbackState == Player.STATE_ENDED} " +
+                                    "panelVisible=${uiCoordinator.hasVisiblePanel()} " +
+                                    "controllerVisible=${playerView.isControllerFullyVisible()}"
+                            )
+                            hideNextPreview(VideoPlayerAutoPlayController.CLEAR_REASON_BACK)
                             playbackEndPanelController.show()
                         },
                         isControllerFullyVisible = playerView.isControllerFullyVisible(),
@@ -1779,7 +1804,7 @@ class VideoPlayerFragment : Fragment() {
 
     private fun stopProgressUpdates() {
         progressCoordinator.stop()
-        autoPlayController.cancelPendingAction()
+        autoPlayController.cancelPendingAction(VideoPlayerAutoPlayController.CLEAR_REASON_ON_STOP)
     }
 
     private fun handlePlaybackEnded() {
@@ -1797,7 +1822,18 @@ class VideoPlayerFragment : Fragment() {
             endPanelShowing = playbackEndPanelController.isShowing(),
             play = { intent ->
                 val session = viewModel.prepareContinuation(intent)
-                if (session != null) autoPlayController.queueNextSession(intent.title, intent.coverUrl, session.id)
+                if (session != null) {
+                    if (!autoPlayController.hasPendingAction) {
+                        // 一次性事件：播完弹连播预览卡（issue#210 诊断链路）
+                        AppLog.i(
+                            TAG,
+                            "auto_next prequeue kind=${intent.kind} mode=${intent.mode} " +
+                                "queueRemaining=${sessionCoordinator.getPlayQueueSize()} remainingMs=0"
+                        )
+                    }
+                    lastQueuedAutoNextKind = intent.kind
+                    autoPlayController.queueNextSession(intent.title, intent.coverUrl, session.id, kind = intent.kind)
+                }
             },
             showRecommendations = { playbackEndPanelController.show() },
             exit = { exitPlayerHost() },
@@ -1805,8 +1841,8 @@ class VideoPlayerFragment : Fragment() {
         )
     }
 
-    private fun hideNextPreview() {
-        autoPlayController.hideNextPreview()
+    private fun hideNextPreview(reason: String = VideoPlayerAutoPlayController.CLEAR_REASON_UNKNOWN) {
+        autoPlayController.hideNextPreview(reason)
     }
 
     /** 播放结束推荐页的重播：回到 0 从头播（ENDED 状态 seek 自动回 READY），复用用户 seek 的进度上报。 */

@@ -269,6 +269,8 @@ class PlayerSessionCoordinatorPlayQueueTest {
         val intent = (plan as PlayerSessionCoordinator.ContinuationPlan.PlayIntent).intent
         assertEquals(ContinuationPlaybackIntent.Kind.NEXT_EPISODE, intent.kind)
         assertEquals(2L, intent.target.aid)
+        // 合集有下一集时播放队列原样保留（issue#210：预览阶段只 peek 不消费队头）
+        assertEquals(1, coordinator.getPlayQueueSize())
     }
 
     @Test
@@ -289,6 +291,165 @@ class PlayerSessionCoordinatorPlayQueueTest {
         val intent = (plan as PlayerSessionCoordinator.ContinuationPlan.PlayIntent).intent
         assertEquals(ContinuationPlaybackIntent.Kind.PLAY_QUEUE, intent.kind)
         assertEquals(3L, intent.target.aid)
+    }
+
+    @Test
+    fun buildPlayQueuePlanPeeksHeadWithoutConsumingIt() {
+        // issue#210：预览/预加载阶段只「看」不「取」——连续两次构建返回同一队头且
+        // 队列长度不变，BACK 取消连播后会话重建 plan 时队头仍在
+        val coordinator = PlayerSessionCoordinator()
+        val head = VideoModel(aid = 3L, bvid = "BV3", title = "queued", cid = 301L)
+        coordinator.updateCurrentVideo(VideoModel(aid = 1L, bvid = "BV1", title = "current", cid = 101L))
+        coordinator.replacePlayQueue(listOf(head))
+
+        val firstIntent = (coordinator.buildContinuationPlan(
+            afterPlayMode = AfterPlayMode.PLAY_QUEUE,
+            exitPlayerWhenPlaybackFinished = false,
+            hasNextEpisode = false,
+            nextEpisode = null
+        ) as PlayerSessionCoordinator.ContinuationPlan.PlayIntent).intent
+        val secondIntent = (coordinator.buildContinuationPlan(
+            afterPlayMode = AfterPlayMode.PLAY_QUEUE,
+            exitPlayerWhenPlaybackFinished = false,
+            hasNextEpisode = false,
+            nextEpisode = null
+        ) as PlayerSessionCoordinator.ContinuationPlan.PlayIntent).intent
+
+        assertEquals(3L, firstIntent.target.aid)
+        assertEquals(3L, secondIntent.target.aid)
+        assertEquals(1, coordinator.getPlayQueueSize())
+    }
+
+    @Test
+    fun consumePlayQueueHeadPopsMatchedVideoOnlyAtExecution() {
+        // issue#210：只有连播真正执行时才消费队头，队列长度减一
+        val coordinator = PlayerSessionCoordinator()
+        val head = VideoModel(aid = 3L, bvid = "BV3", title = "queued", cid = 301L)
+        val second = VideoModel(aid = 4L, bvid = "BV4", title = "queued2", cid = 401L)
+        coordinator.updateCurrentVideo(VideoModel(aid = 1L, bvid = "BV1", title = "current", cid = 101L))
+        coordinator.replacePlayQueue(listOf(head, second))
+
+        val intent = (coordinator.buildContinuationPlan(
+            afterPlayMode = AfterPlayMode.PLAY_QUEUE,
+            exitPlayerWhenPlaybackFinished = false,
+            hasNextEpisode = false,
+            nextEpisode = null
+        ) as PlayerSessionCoordinator.ContinuationPlan.PlayIntent).intent
+
+        // 预览后队列未被消费
+        assertEquals(2, coordinator.getPlayQueueSize())
+
+        val consumed = coordinator.consumePlayQueueHead(intent.video)
+
+        assertTrue(consumed)
+        assertEquals(1, coordinator.getPlayQueueSize())
+    }
+
+    @Test
+    fun consumePlayQueueHeadReturnsFalseWhenQueueChanged() {
+        // issue#210：执行时队头已被替换（队列内容与预览时脱节）——按约定从队头
+        // 弹到空仍未命中返回 false，过时队列整队作废
+        val coordinator = PlayerSessionCoordinator()
+        coordinator.updateCurrentVideo(VideoModel(aid = 1L, bvid = "BV1", title = "current", cid = 101L))
+        coordinator.replacePlayQueue(listOf(VideoModel(aid = 3L, bvid = "BV3", title = "queued", cid = 301L)))
+
+        val intent = (coordinator.buildContinuationPlan(
+            afterPlayMode = AfterPlayMode.PLAY_QUEUE,
+            exitPlayerWhenPlaybackFinished = false,
+            hasNextEpisode = false,
+            nextEpisode = null
+        ) as PlayerSessionCoordinator.ContinuationPlan.PlayIntent).intent
+
+        // 用户点了别的视频：队列整个被替换（替换链路本身会清掉连播 pending，
+        // 旧 intent 再被执行属于罕见兜底场景，消费时把脱节队列弹空）
+        coordinator.replacePlayQueue(listOf(VideoModel(aid = 9L, bvid = "BV9", title = "replaced", cid = 901L)))
+
+        val consumed = coordinator.consumePlayQueueHead(intent.video)
+
+        assertTrue(!consumed)
+        assertEquals(0, coordinator.getPlayQueueSize())
+    }
+
+    @Test
+    fun consumePlayQueueHeadReturnsFalseWhenQueueEmpty() {
+        // issue#210：队列已空（或原本无队列）时消费返回 false，不抛异常
+        val coordinator = PlayerSessionCoordinator()
+        coordinator.updateCurrentVideo(VideoModel(aid = 1L, bvid = "BV1", title = "current", cid = 101L))
+        coordinator.replacePlayQueue(emptyList())
+
+        val consumed = coordinator.consumePlayQueueHead(VideoModel(aid = 3L, bvid = "BV3", title = "queued", cid = 301L))
+
+        assertTrue(!consumed)
+        assertEquals(0, coordinator.getPlayQueueSize())
+    }
+
+    @Test
+    fun consumePlayQueueHeadSkipsBlockedHeadBeforeMatch() {
+        // 门槛拦截项在 replacePlayQueue 入库时已被过滤（队里只有 [allowed]）：
+        // 本用例验证预览只看不取（size 不变）+ 执行消费命中预览目标并清空；
+        // 「入库后门槛才收紧、拦截项留在队列」的 peek 跳过场景见
+        // buildPlayQueuePlanSkipsVideoBlockedAfterEnqueue
+        val coordinator = PlayerSessionCoordinator()
+        val blocked = VideoModel(aid = 2L, bvid = "BV2", title = "blocked")
+        val allowed = VideoModel(aid = 3L, bvid = "BV3", title = "allowed")
+        coordinator.setContentGate(
+            isVideoAllowed = { it.aid != blocked.aid },
+            isEpisodeAllowed = { true }
+        )
+        coordinator.updateCurrentVideo(VideoModel(aid = 1L, bvid = "BV1", title = "current"))
+        coordinator.replacePlayQueue(listOf(blocked, allowed))
+
+        val intent = (coordinator.buildContinuationPlan(
+            afterPlayMode = AfterPlayMode.PLAY_QUEUE,
+            exitPlayerWhenPlaybackFinished = false,
+            hasNextEpisode = false,
+            nextEpisode = null
+        ) as PlayerSessionCoordinator.ContinuationPlan.PlayIntent).intent
+        assertEquals(3L, intent.target.aid)
+        assertEquals(1, coordinator.getPlayQueueSize())
+
+        val consumed = coordinator.consumePlayQueueHead(intent.video)
+
+        assertTrue(consumed)
+        assertEquals(0, coordinator.getPlayQueueSize())
+    }
+
+    @Test
+    fun buildPlayQueuePlanSkipsVideoBlockedAfterEnqueue() {
+        // 入库后门槛才收紧（如青少年模式运行时开启，gate lambda 与生产代码一样动态求值）：
+        // 拦截项仍留在队列——预览 peek 跳过它选中下一项且队列长度不变；执行消费时
+        // 把拦截项一并弹出命中预览目标。不能经二次 setContentGate 构造：它内部
+        // replacePlayQueue(launchQueue.toList()) 会立即用新门槛重过滤、清掉拦截项。
+        val coordinator = PlayerSessionCoordinator()
+        var blockedLater = false
+        val blocked = VideoModel(aid = 2L, bvid = "BV2", title = "blocked-later", cid = 201L)
+        val allowed = VideoModel(aid = 3L, bvid = "BV3", title = "allowed", cid = 301L)
+        coordinator.setContentGate(
+            isVideoAllowed = { video -> !(blockedLater && video.aid == blocked.aid) },
+            isEpisodeAllowed = { true }
+        )
+        coordinator.updateCurrentVideo(VideoModel(aid = 1L, bvid = "BV1", title = "current", cid = 101L))
+        coordinator.replacePlayQueue(listOf(blocked, allowed))
+        assertEquals(2, coordinator.getPlayQueueSize())
+
+        // 入库后门槛收紧：blocked 变为不允许但仍在队列
+        blockedLater = true
+
+        val intent = (coordinator.buildContinuationPlan(
+            afterPlayMode = AfterPlayMode.PLAY_QUEUE,
+            exitPlayerWhenPlaybackFinished = false,
+            hasNextEpisode = false,
+            nextEpisode = null
+        ) as PlayerSessionCoordinator.ContinuationPlan.PlayIntent).intent
+        assertEquals(ContinuationPlaybackIntent.Kind.PLAY_QUEUE, intent.kind)
+        assertEquals(3L, intent.target.aid)
+        // 预览只看不取：队列长度不变（含已不允许的队头）
+        assertEquals(2, coordinator.getPlayQueueSize())
+
+        val consumed = coordinator.consumePlayQueueHead(intent.video)
+
+        assertTrue(consumed)
+        assertEquals(0, coordinator.getPlayQueueSize())
     }
 
     @Test

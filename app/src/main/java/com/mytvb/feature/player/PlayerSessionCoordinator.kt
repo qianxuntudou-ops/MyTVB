@@ -256,7 +256,10 @@ class PlayerSessionCoordinator {
 
     private fun buildPlayQueueIntent(mode: AfterPlayMode): ContinuationPlaybackIntent? {
         trimQueueAgainstCurrent(getCurrentVideo())
-        val queuedVideo = pollNextAllowedQueuedVideo()
+        // 只「看」不「取」：弹卡/预加载阶段不弹队头，真正执行连播时才由
+        // [consumePlayQueueHead] 消费。否则 BACK 取消连播/onStop 清 pending 后会话
+        // 重建 plan 时队头已丢失，队列只剩一项时直接落结束面板（issue#210）
+        val queuedVideo = peekNextAllowedQueuedVideo()
         val target = queuedVideo?.toPreloadTarget(PlaybackPreloadTarget.Source.AUTOPLAY_COUNTDOWN)
         if (queuedVideo == null || target == null) return null
         return ContinuationPlaybackIntent(
@@ -276,13 +279,32 @@ class PlayerSessionCoordinator {
         }
     }
 
-    private fun pollNextAllowedQueuedVideo(): VideoModel? {
-        while (launchQueue.isNotEmpty()) {
-            val video = launchQueue.pollFirst() ?: continue
-            if (isAllowedVideo(video)) return video
-        }
-        return null
+    private fun peekNextAllowedQueuedVideo(): VideoModel? {
+        return launchQueue.firstOrNull { isAllowedVideo(it) }
     }
+
+    /**
+     * kind=PLAY_QUEUE 的连播真正执行（起播切换）时才消费队头：从队头逐个弹出，
+     * 直到命中 [expected]（[buildPlayQueueIntent] 预览时选中的同一视频）。
+     * 弹空仍未命中（队列已被替换/清空）返回 false 并打日志。
+     */
+    fun consumePlayQueueHead(expected: VideoModel?): Boolean {
+        if (expected == null) return false
+        while (launchQueue.isNotEmpty()) {
+            val head = launchQueue.pollFirst()
+            if (head != null && isSameVideo(head, expected)) {
+                return true
+            }
+        }
+        AppLog.i(
+            TAG,
+            "play_queue consume missed expected=${expected.bvid} remaining=${launchQueue.size}"
+        )
+        return false
+    }
+
+    /** 播放队列剩余长度（诊断日志 queueRemaining 用），只读不消费。 */
+    fun getPlayQueueSize(): Int = launchQueue.size
 
     private fun trimQueueAgainstCurrent(current: VideoModel?) {
         val currentVideo = current ?: return
