@@ -1205,7 +1205,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         showVideoCover(pollWeb = false, deferAfterShown = false) {
             nativeLiveJob = CoroutineScope(Dispatchers.Main).launch {
                 val stream = try {
-                    com.mytvb.feature.cctv.h5e.CctvVdnResolver.resolveLive(channelId, quality.bRange)
+                    com.mytvb.feature.cctv.h5e.CctvVdnResolver.resolveLive(channelId, quality)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     // 被新一轮换台/退出取消：静默终止，不得走回退（否则旧频道被误拉起 WebView）
                     return@launch
@@ -1222,10 +1222,41 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 // 原生起播即停掉旧 WebView 的页面媒体，避免页内双源叠加出声
                 webEngine?.onPause()
                 binding.nativePlayerView.visibility = View.VISIBLE
-                // 起播预取（与播放器构建/prepare 并行）：master+媒体清单+尾部 2 分片（已解密）
-                // 入一次性交接缓存，ExoPlayer 首个清单/分片请求即命中——把清单两次往返与
-                // 首段下载解密从起播关键路径移除（借鉴 nTv startup gate 机制）
-                com.mytvb.feature.cctv.h5e.CctvLivePrefetcher.prefetchAsync(stream.hlsUrl, stream.referer)
+                // 锁档选 URL：选定成功只把该档唯一变体的 media playlist 绝对 URL 交给
+                // ExoPlayer（绕开 ABR 自选变体——网宿等 CDN 不认 b= 参数时自选会播 360p）；
+                // 选定失败回退按档位改窗的 master URL（CDN 收窗兜底，与旧行为一致）。
+                // P1080 只选到 <3000k 的变体即无真 1080p 变体（原「保持当前档并跳过假档
+                // 校验」语义迁移到这），跳过假档校验避免无谓重播。
+                var playUrl: String
+                if (stream.selectedMediaUrl != null) {
+                    playUrl = stream.selectedMediaUrl
+                    AppLog.i(TAG, "画质: 锁定变体 ${stream.selectedBandwidthKbps}k ${stream.selectedResolution ?: "?"} 档位=${quality.label}")
+                    if (quality == com.mytvb.feature.cctv.CctvLiveQuality.P1080 && stream.selectedBandwidthKbps in 1..2999) {
+                        qualityVerifiedForChannel = true
+                        AppLog.i(TAG, "画质: 频道无 1080p 变体（最高 ${stream.maxVariantKbps}k），保持当前档")
+                    }
+                } else {
+                    // 兜底：变体选定失败（宽窗口 master 拉取失败或窗口内无变体），CDN 收窗
+                    // 旧行为原样保留——P1080 且有真 1080p 变体（最高 ≥3000k）时把 b= 窗口收
+                    // 成 3200-9999 单选 1080p 变体，否则不动窗口并跳过假档校验
+                    playUrl = stream.hlsUrl
+                    if (quality == com.mytvb.feature.cctv.CctvLiveQuality.P1080) {
+                        if (stream.maxVariantKbps >= 3000) {
+                            playUrl = playUrl.replace(
+                                Regex("([?&])b=\\d+-\\d+"), "$1b=3200-9999"
+                            )
+                            AppLog.i(TAG, "画质: 频道有 1080p 变体（最高 ${stream.maxVariantKbps}k），窗口单选 1080p")
+                        } else {
+                            qualityVerifiedForChannel = true
+                            AppLog.i(TAG, "画质: 频道无 1080p 变体（最高 ${stream.maxVariantKbps}k），保持当前档")
+                        }
+                    }
+                    AppLog.w(TAG, "画质: 变体选定失败，回退 master URL")
+                }
+                // 起播预取（与播放器构建/prepare 并行）：预取与 ExoPlayer 同一个请求 URL——
+                // 清单+尾部 2 分片（已解密）入一次性交接缓存，ExoPlayer 首个清单/分片请求即
+                // 命中——把清单往返与首段下载解密从起播关键路径移除（借鉴 nTv startup gate）
+                com.mytvb.feature.cctv.h5e.CctvLivePrefetcher.prefetchAsync(playUrl, stream.referer)
                 val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
                     .setDefaultRequestProperties(mapOf("Referer" to stream.referer))
                     .setAllowCrossProtocolRedirects(true)
@@ -1263,23 +1294,6 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 attachPlaybackSession()
                 player.addListener(nativePlayerListener)
                 player.addAnalyticsListener(nativeAnalyticsListener)
-                // P1080 档 1080p 变体单选（2026-11-30）：ExoPlayer 自适应选择器会按初始带宽
-                // 估计选 1800k 720p（实测 supported=true 但 selected=false，trackSelectionParameters
-                // 的 minVideoBitrate/forceHighest 对 HLS 自适应组无效）。改为把 b= 窗口收成
-                // 3200-9999 只留 1080p 变体——单选无歧义。无 1080p 变体的频道（如央3/6/8
-                // 最高 1800k/720p）不动窗口并跳过假档校验，避免空清单/无谓重播。
-                var playUrl = stream.hlsUrl
-                if (quality == com.mytvb.feature.cctv.CctvLiveQuality.P1080) {
-                    if (stream.maxVariantKbps >= 3000) {
-                        playUrl = playUrl.replace(
-                            Regex("([?&])b=\\d+-\\d+"), "$1b=3200-9999"
-                        )
-                        AppLog.i(TAG, "画质: 频道有 1080p 变体（最高 ${stream.maxVariantKbps}k），窗口单选 1080p")
-                    } else {
-                        qualityVerifiedForChannel = true
-                        AppLog.i(TAG, "画质: 频道无 1080p 变体（最高 ${stream.maxVariantKbps}k），保持当前档")
-                    }
-                }
                 val mediaItem = androidx.media3.common.MediaItem.Builder()
                     .setUri(playUrl)
                     .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8)
@@ -1297,7 +1311,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 player.playWhenReady = true
                 player.prepare()
                 mainHandler.postDelayed(nativeStartupTimeoutRunnable, NATIVE_STARTUP_TIMEOUT_MS)
-                AppLog.i(TAG, "原生直拉已起播请求 url=${stream.hlsUrl.take(80)}")
+                AppLog.i(TAG, "原生直拉已起播请求 url=${playUrl.take(80)}")
             }
         }
     }

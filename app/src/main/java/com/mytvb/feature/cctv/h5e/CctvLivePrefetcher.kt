@@ -16,10 +16,12 @@ import java.util.concurrent.TimeUnit
 /**
  * CCTV 直播起播预取器（issue#106 换台提速，借鉴 nTv 的 startup gate 机制）。
  *
- * vdn 解析完成后立刻（与 ExoPlayer 构建/prepare 并行）拉取 master 清单 → 媒体清单 →
+ * vdn 解析完成后立刻（与 ExoPlayer 构建/prepare 并行）预取 ExoPlayer 将请求的清单 URL →
  * 尾部 2 个分片并完成 H5e 解密，全部存入一次性交接缓存；ExoPlayer 首个清单/分片
- * 请求经 [CctvH5eDataSource] 命中缓存直接回放，把「清单两次往返 + 分片下载解密」
- * 从播放器起播关键路径中移除。
+ * 请求经 [CctvH5eDataSource] 命中缓存直接回放，把「清单往返 + 分片下载解密」
+ * 从播放器起播关键路径中移除。锁档成功时预取 URL 是选定变体的 media playlist
+ * （内容无变体条目，直接取尾部分片）；选定失败回退时是按档位改窗的 master
+ * （含变体条目，取第一个变体的 media playlist）。
  *
  * 交接缓存为 take 即删语义（同 nTv HlsStartupPlaylistCache）：媒体清单只在播放器
  * **首次**请求时命中，后续 reload 走网络拿到最新窗口，不缓存滚动清单。
@@ -50,29 +52,44 @@ object CctvLivePrefetcher {
             .build()
     }
 
-    /** 启动一次预取（换台/重试入口调用）。会取消上一次未完成的预取。 */
-    fun prefetchAsync(hlsUrl: String, referer: String) {
+    /**
+     * 启动一次预取（换台/重试入口调用）。会取消上一次未完成的预取。
+     *
+     * [playlistUrl] 即 ExoPlayer 将请求的清单 URL（锁档成功=选定变体 media playlist，
+     * 选定失败回退=按档位改窗的 master），预取缓存以该 URL 为键，与 [CctvH5eDataSource]
+     * 按 dataSpec.uri.toString() 的精确匹配对齐。拉到清单后按内容分流：
+     * 无 `#EXT-X-STREAM-INF` 即 media playlist 直接取尾部分片；有则按 master 处理，
+     * 取第一个变体的 media playlist。
+     */
+    fun prefetchAsync(playlistUrl: String, referer: String) {
         cancel()
         entries.clear()
         prefetchJob = scope.launch {
             val startedAt = android.os.SystemClock.elapsedRealtime()
             try {
-                val master = fetch(hlsUrl, referer)
-                    ?: return@launch AppLog.w(TAG, "预取 master 失败，放弃")
-                put(hlsUrl, master)
-                val masterText = master.decodeToString()
-                val variantUrl = pickVariantUrl(masterText, hlsUrl)
+                val body = fetch(playlistUrl, referer)
+                    ?: return@launch AppLog.w(TAG, "预取清单失败，放弃")
+                put(playlistUrl, body)
+                val text = body.decodeToString()
                 val mediaUrl: String
                 val mediaBody: ByteArray
-                if (variantUrl != null) {
-                    val media = fetch(variantUrl, referer) ?: return@launch AppLog.w(TAG, "预取媒体清单失败，放弃")
-                    put(variantUrl, media)
-                    mediaUrl = variantUrl
-                    mediaBody = media
+                if (text.contains("#EXT-X-STREAM-INF")) {
+                    // master 路径（回退兜底）：取第一个变体（b= 锁档后通常恰一条）的媒体清单
+                    val variantUrl = pickVariantUrl(text, playlistUrl)
+                    if (variantUrl != null) {
+                        val media = fetch(variantUrl, referer) ?: return@launch AppLog.w(TAG, "预取媒体清单失败，放弃")
+                        put(variantUrl, media)
+                        mediaUrl = variantUrl
+                        mediaBody = media
+                    } else {
+                        // 畸形 master（有变体条目但没取到 URI 行）：同旧实现按原样回落
+                        mediaUrl = playlistUrl
+                        mediaBody = body
+                    }
                 } else {
-                    // 清单本身就是媒体清单（vdn 单档直发）
-                    mediaUrl = hlsUrl
-                    mediaBody = master
+                    // 传入 URL 本身就是 media playlist（锁档选定路径）
+                    mediaUrl = playlistUrl
+                    mediaBody = body
                 }
                 val segments = pickTailSegments(mediaBody.decodeToString(), mediaUrl, PREFETCH_SEGMENTS)
                 if (segments.isEmpty()) return@launch AppLog.w(TAG, "媒体清单无分片，放弃")
@@ -103,7 +120,7 @@ object CctvLivePrefetcher {
                 segments.forEachIndexed { i, seg ->
                     decrypted[i]?.let { put(seg, it); ok++ }
                 }
-                AppLog.i(TAG, "预取完成 ${ok}/${segments.size} 段 清单2张 耗时${android.os.SystemClock.elapsedRealtime() - startedAt}ms")
+                AppLog.i(TAG, "预取完成 ${ok}/${segments.size} 段 清单${if (mediaUrl == playlistUrl) 1 else 2}张 耗时${android.os.SystemClock.elapsedRealtime() - startedAt}ms")
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 AppLog.w(TAG, "预取异常（忽略，走网络路径）: ${t.message}")

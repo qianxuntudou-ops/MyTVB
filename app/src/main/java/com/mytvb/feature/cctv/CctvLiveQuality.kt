@@ -47,6 +47,34 @@ enum class CctvLiveQuality(
 
     fun nextLower(): CctvLiveQuality? = entries.getOrNull(entries.indexOf(this) + 1)
 
+    /** [bRange] 数值化码率窗口（kbps，含边界）：app 端自选变体按此窗过滤 master 变体。 */
+    val kbpsWindow: IntRange
+        get() {
+            val lo = bRange.substringBefore('-').toInt()
+            val hi = bRange.substringAfter('-').toInt()
+            return lo..hi
+        }
+
+    /**
+     * 按频道最高变体码率收窗：P1080 且最高变体 ≥ [HAS_TRUE_1080_MIN_KBPS]（有真 1080p
+     * 变体）时收成 3200..9999 单选 1080p 变体（原 MarmotLiveActivity `b=3200-9999` 收窗
+     * 规则的下沉，app 端选变体与 CDN 收窗兜底共用）；其余档位/情形恒用常规窗口。
+     */
+    fun selectWindowKbps(maxVariantKbps: Int): IntRange =
+        if (this == P1080 && maxVariantKbps >= HAS_TRUE_1080_MIN_KBPS) {
+            P1080_SINGLE_WINDOW
+        } else {
+            kbpsWindow
+        }
+
+    companion object {
+        /** master 最高变体达到此 kbps 视为频道有真 1080p 变体（3200k 档起）。 */
+        const val HAS_TRUE_1080_MIN_KBPS = 3000
+
+        /** P1080 单选收窗：下限高于次档 1800k 只留 1080p 变体，上限盖住 3600k 档。 */
+        private val P1080_SINGLE_WINDOW = 3200..9999
+    }
+
     /**
      * 实际解码高度是否达到本档位声明（运行时假档校验，2026-11-30）。
      *
