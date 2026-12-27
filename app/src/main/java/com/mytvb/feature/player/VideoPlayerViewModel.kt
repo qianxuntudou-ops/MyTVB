@@ -278,6 +278,10 @@ class VideoPlayerViewModel(
                         throw java.net.UnknownHostException("No IPv4 address for $host")
                     }
                 })
+                // issue #210：纯观测分段耗时（DNS/TCP/TLS/等响应头），拆解新建连接慢在哪一层；
+                // 不改变任何网络行为。multiConnectionOkHttpClient 由本 client newBuilder 派生，
+                // eventListenerFactory 随 newBuilder 复制，无需重复挂载。
+                .eventListenerFactory(PlayerNetEventListener.FACTORY)
                 .build()
         }
 
