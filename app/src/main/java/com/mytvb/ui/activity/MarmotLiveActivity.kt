@@ -202,7 +202,16 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
      * CCTV 画质 Provider（4 档，createLivePlayer 的 br 参数/原生 vdn 的 b= 窗口来源）。
      * by lazy：Activity 字段初始化器在 attach() 之前执行，此时 resources 尚不可用。
      */
-    private val cctvQualityProvider by lazy { CctvQualityProvider(resources) { playCurrent() } }
+    private val cctvQualityProvider by lazy {
+        CctvQualityProvider(resources) {
+            fake1080Channels.clear()
+            // 用户手选画质即开启新一轮假档校验：同频道重选不走换台分支、校验状态不复位，
+            // 手选 1080 命中假档时会停在 360P；复位后仍受每周期最多回落一次保护，不会循环。
+            qualityVerifiedForChannel = false
+            qualityFallbackDone = false
+            playCurrent()
+        }
+    }
     /** 两次返回退出计时（对标 PlayerActivity.setupBackHandler）。 */
     private var exitTime: Long = 0
     private val exitInterval = 2000L
@@ -947,6 +956,12 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     /** 假档校验：本频道是否已回落过一次（最多一次，防多档连续降档/循环）。 */
     private var qualityFallbackDone = false
 
+    /** 假档回落重播中：旧播放器紧随其后到达的首帧不掀盖，遮罩保持到新播放器出画，避免露出假档画面。 */
+    private var qualityFallbackReplaying = false
+
+    /** 本会话内已确认 1080p 变体为假档的频道 id：再次起播时直接降一档解析，免每次先踩假档再重播。用户手选画质时清空。 */
+    private val fake1080Channels = HashSet<String>()
+
     /** 本次会话内 CCTV（vdn）原生是否已被熔断（解析失败/连续错误后不再尝试，直至重进页面）。 */
     private var vdnNativeBrokenForSession = false
 
@@ -1152,20 +1167,42 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     /**
      * 原生直拉主流程：遮罩 → vdn 解析（b= 窗口锁档）→ ExoPlayer + H5e 解密 DataSource。
      * 首帧回调掀盖；12s 无首帧或连续播放错误回退 WebView。
+     *
+     * 起播体经 showVideoCover(deferAfterShown = false) 同步执行，不依赖遮罩可见性：
+     * 假档回落重播（verifyQualityIsReal → startNativeLive(720P)）时，旧播放器的首帧回调
+     * 会在重播请求之后紧随掀盖（hideVideoCover），若起播体走 videoCover.post 排队，会因
+     * 「遮罩已掀开」判定不成立被静默丢弃，旧播放器未 stop、假档流一直播不回落。
+     *
+     * 会话内假档频道记忆（fake1080Channels）：该频道已确认 1080p 变体为假档时，P1080
+     * 请求直接按降一档后的档位解析起播，不再每次切回都先踩假档再回落重播；用户手选
+     * 画质时清空记忆。回落重播期间（qualityFallbackReplaying）旧播放器紧随到达的首帧
+     * 不掀盖，遮罩保持到新播放器出画（stopNativeLivePlayer 释放旧播放器后标志复位）。
      */
-    private fun startNativeLive(channelId: String, quality: com.mytvb.feature.cctv.CctvLiveQuality) {
+    private fun startNativeLive(channelId: String, requested: com.mytvb.feature.cctv.CctvLiveQuality) {
         if (vdnNativeBrokenForSession) {
             stopNativeLivePlayer()
             playCctvViaWebView(channelId)
             return
         }
+        // 会话内假档频道记忆：P1080 请求且该频道已确认 1080p 变体为假档时，直接降一档
+        // 解析起播（并同步校验标记，跳过假档校验），免每次先踩假档再回落重播闪屏。
+        val quality = if (
+            requested == com.mytvb.feature.cctv.CctvLiveQuality.P1080 &&
+            channelId in fake1080Channels &&
+            cctvQualityProvider.fallbackToRealTier()
+        ) {
+            qualityVerifiedForChannel = true
+            qualityFallbackDone = true
+            AppLog.i(TAG, "画质: $channelId 本会话已确认 1080p 为假档，直接按 ${cctvQualityProvider.current.label} 起播")
+            cctvQualityProvider.current
+        } else requested
         // 旧播放器保持到新台解析成功再释放（issue#106 换台提速）：release 耗时移出换台
         // 关键路径，与 vdn 解析并行；解析期间旧画面在遮罩之下保持，失败回退时由
         // fallbackToWebView → playCctvViaWebView 内的 stop 处置旧播放器。
         // 取消上一轮解析 job（快速连按换台）：原由 stopNativeLivePlayer 开头承担，
         // 延迟释放后须显式取消，防两轮解析并发以后完成者播错频道
         nativeLiveJob?.cancel()
-        showVideoCover(pollWeb = false) {
+        showVideoCover(pollWeb = false, deferAfterShown = false) {
             nativeLiveJob = CoroutineScope(Dispatchers.Main).launch {
                 val stream = try {
                     com.mytvb.feature.cctv.h5e.CctvVdnResolver.resolveLive(channelId, quality.bRange)
@@ -1452,6 +1489,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
         override fun onRenderedFirstFrame() {
             mainHandler.removeCallbacks(nativeStartupTimeoutRunnable)
+            if (qualityFallbackReplaying) {
+                AppLog.i(TAG, "假档回落重播中，旧播放器首帧不掀盖")
+                return
+            }
             enterCardPlaying()
             if (binding.videoCover.visibility == View.VISIBLE) {
                 AppLog.i(TAG, "原生直拉首帧，掀盖")
@@ -1710,6 +1751,11 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
      * （容差见 [CctvLiveQuality.isRealDecode]），不达标则回落一档重播（每频道最多一次），
      * 保证用户看到的画质与所选档位相符。P1080 档的「有无 1080p 变体」已在 startNativeLive
      * 起播前按 maxVariantKbps 预判，此处只兜底真·假档。
+     *
+     * 回落重播期间置 qualityFallbackReplaying 抑制旧播放器紧随到达的首帧掀盖（否则旧
+     * 假档画面会先出画闪现，约 1s 后才被新档位画面取代），并把频道 id 记入
+     * fake1080Channels（会话内记忆）：同频道再次起播时 startNativeLive 直接按降档结果
+     * 解析，免反复踩假档。
      */
     private fun verifyQualityIsReal(actualHeight: Int) {
         if (actualHeight <= 0 || qualityVerifiedForChannel) return
@@ -1733,12 +1779,15 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         AppLog.w(TAG, "画质校验: 档位=${quality.label} 实际=${actualHeight}p 为假档，回落 ${after.label} 重播")
         val channelId = currentVod?.let { extractCctvChannelId(it.url) }
         if (channelId != null && nativeLiveEnabled) {
+            qualityFallbackReplaying = true
+            fake1080Channels += channelId
             startNativeLive(channelId, after)
         }
     }
 
     /** 停止并释放原生播放器（切台到 WebView/其它频道、退出页面时）。 */
     private fun stopNativeLivePlayer() {
+        qualityFallbackReplaying = false
         nativeLiveJob?.cancel()
         nativeLiveJob = null
         mainHandler.removeCallbacks(nativeStartupTimeoutRunnable)
@@ -2247,8 +2296,18 @@ $scriptTags
      *
      * 遮罩显示期间同时显示居中的加载进度转圈（[binding.progressBar]），给用户明确的加载提示。
      * 视频就绪（[hideVideoCover] 由轮询检测到播放触发）或超时后自动移除。
+     *
+     * @param deferAfterShown 是否把 [afterShown] 用 post 推迟到遮罩上屏后再执行，默认 true。
+     *   置 false 时前置逻辑照旧执行完后同步调用 [afterShown]，不依赖遮罩可见性。
+     *   原生直拉路径（startNativeLive）的起播体不依赖遮罩可见性，必须置 false：
+     *   假档回落重播时旧播放器的首帧回调会在重播请求之后紧随掀盖（hideVideoCover），
+     *   post 的 afterShown 会因「遮罩已掀开」判定不成立而被静默丢弃，重播丢失、假档流一直播。
      */
-    private fun showVideoCover(pollWeb: Boolean = true, afterShown: (() -> Unit)? = null) {
+    private fun showVideoCover(
+        pollWeb: Boolean = true,
+        deferAfterShown: Boolean = true,
+        afterShown: (() -> Unit)? = null,
+    ) {
         mainHandler.removeCallbacks(hideVideoCoverRunnable)
         // 盖回遮罩（切台/刷新/自动重载）即停停滞监测，避免与新一轮起播轮询并发误判
         stopStallWatch()
@@ -2263,6 +2322,13 @@ $scriptTags
         binding.progressBar.visibility = View.VISIBLE
         // 定时兜底：防止某些源视频迟迟不出导致遮罩一直黑屏
         mainHandler.postDelayed(hideVideoCoverRunnable, videoCoverTimeoutMs)
+        if (!deferAfterShown) {
+            // 原生直拉重播路径：起播体不依赖遮罩可见性，同步执行，避免 post 排队后
+            // 被旧播放器紧随的首帧回调掀盖（hideVideoCover）以条件不成立遭静默丢弃
+            afterShown?.invoke()
+            if (pollWeb) startVideoCoverPolling()
+            return
+        }
         // 遮罩绘制上屏后再执行 afterShown（loadUrl），确保网页全程在遮罩背后渲染
         binding.videoCover.post {
             if (binding.videoCover.visibility == View.VISIBLE) {
@@ -2270,6 +2336,8 @@ $scriptTags
                 // 遮罩期间持续轮询，按 <video> 是否创建/播放判定"正在加载网页/正在加载视频/就绪移除"；
                 // 原生直拉路径（pollWeb=false）无网页可探，掀盖由 ExoPlayer 首帧回调主导
                 if (pollWeb) startVideoCoverPolling()
+            } else {
+                AppLog.w(TAG, "showVideoCover: 遮罩已被掀开（疑似被首帧回调 hideVideoCover 抢先），afterShown 被静默丢弃")
             }
         }
     }
