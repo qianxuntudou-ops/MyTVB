@@ -116,6 +116,34 @@ class CloudChannelMergerTest {
     }
 
     @Test
+    fun `归一含修饰词剥离后 CCTV9与CCTV12挂上官方链路`() {
+        // 与 tv2.json 等价的本地三组夹具：「央视」组的 CCTV-9 纪录 / CCTV-12 社会与法
+        // 归一后须与云端 CCTV9 / CCTV12 同键挂 officialUrl（tv.cctv.com 首见优先，
+        // 央视频超清组同归一名的 pid 不覆盖），且不再以纯官方单线重复追加
+        val local = listOf(
+            Live(tag = "cctv", name = "央视", vods = mutableListOf(
+                vod("CCTV-9 纪录", "https://tv.cctv.com/live/cctvjilu/"),
+                vod("CCTV-12 社会与法", "https://tv.cctv.com/live/cctv12/"),
+            )),
+            Live(tag = "cctv2", name = "央视频超清", vods = mutableListOf(
+                vod("CCTV9 纪录", "https://www.yangshipin.cn/tv/home?pid=600004078"),
+                vod("CCTV8K", "https://www.yangshipin.cn/tv/home?pid=600156816"),
+            )),
+            Live(tag = "shaoer", name = "少儿", vods = mutableListOf(
+                vod("CCTV-14 少儿", "https://www.yangshipin.cn/tv/home?pid=600001809"),
+            )),
+        )
+        val cloud = cloudLives()
+        cloud[0].vods += vod("CCTV12", "http://hd/cctv12.m3u8")
+        val merged = CloudChannelMerger.merge(cloud, local)
+        val cctv = merged.first { it.tag == "cloud_央视" }
+        assertEquals("https://tv.cctv.com/live/cctvjilu/", cctv.vods.first { it.name == "CCTV9" }.officialUrl)
+        assertEquals("https://tv.cctv.com/live/cctv12/", cctv.vods.first { it.name == "CCTV12" }.officialUrl)
+        assertEquals(0, cctv.vods.count { it.name == "CCTV-9 纪录" })
+        assertEquals(0, cctv.vods.count { it.name == "CCTV-12 社会与法" })
+    }
+
+    @Test
     fun `卫视凤凰组不并本地且official仅央视组有`() {
         val merged = CloudChannelMerger.merge(cloudLives(), localLives)
         assertEquals(3, merged.size)
@@ -162,6 +190,73 @@ class CloudChannelMergerTest {
         for (tail in listOf("CCTV8K", "CCTV 风云剧场", "央视台球", "CCTV4K")) {
             assertTrue("[$tail] 应在 CGTN 之后", idx(tail) > idx("CGTN"))
         }
+    }
+
+    @Test
+    fun `央视组排序 同档内按归一名比较 官方横线名按频道号归位`() {
+        // 官方单线显示名带横线与空格（CCTV-4 中文国际），按显示名自然序会因
+        // 首段 "CCTV-" > "CCTV" 被排到全部无横线名之后；按归一名（CCTV4）须按号归位
+        val vods = mutableListOf(
+            vod("CCTV17", "http://hd/cctv17.m3u8"),
+            vod("CCTV-4 中文国际", "https://tv.cctv.com/live/cctv4/"),
+            vod("CCTV12", "http://hd/cctv12.m3u8"),
+            vod("CCTV1", "http://hd/cctv1.m3u8"),
+            vod("CCTV-13 新闻", "https://tv.cctv.com/live/cctv13/"),
+            vod("CCTV5", "http://hd/cctv5.m3u8"),
+            vod("CCTV14 少儿", "https://www.yangshipin.cn/tv/home?pid=600001809"),
+            vod("CCTV3", "http://hd/cctv3.m3u8"),
+            vod("CCTV15", "http://hd/cctv15.m3u8"),
+            vod("CCTV2", "http://hd/cctv2.m3u8"),
+        )
+        ChannelSorter.sortMergedCctv(vods)
+        assertEquals(
+            listOf(
+                "CCTV1", "CCTV2", "CCTV3", "CCTV-4 中文国际", "CCTV5",
+                "CCTV12", "CCTV-13 新闻", "CCTV14 少儿", "CCTV15", "CCTV17",
+            ),
+            vods.map { it.name }
+        )
+    }
+
+    @Test
+    fun `央视组排序 CCTV5加体育赛事排在CCTV5之后CCTV6之前`() {
+        // 「CCTV-5+ 体育赛事」归一为 CCTV5+，自然序 5 < 5+（段数多者靠后）< 6
+        val vods = mutableListOf(
+            vod("CCTV6", "http://hd/cctv6.m3u8"),
+            vod("CCTV-5+ 体育赛事", "https://www.yangshipin.cn/tv/home?pid=600001817"),
+            vod("CCTV5", "http://hd/cctv5.m3u8"),
+        )
+        ChannelSorter.sortMergedCctv(vods)
+        assertEquals(
+            listOf("CCTV5", "CCTV-5+ 体育赛事", "CCTV6"),
+            vods.map { it.name }
+        )
+    }
+
+    @Test
+    fun `央视组排序 回归 CGTN系在编号后4K8K前且4K在8K前`() {
+        // 分档不受归一名比较影响：CGTN 系（tier1）仍在全部编号频道（tier0）之后、
+        // CCTV4K/CCTV8K（tier2）之前。tier2 内 4K/8K 不同键：4K 后缀在剥离表被剥
+        // （normKey 得 CCTV）、8K 不在剥离表（normKey 得 CCTV8K），段数少者靠前，
+        // 故 CCTV8K 输入在前也会被排到 CCTV4K 之后
+        val vods = mutableListOf(
+            vod("CCTV8K", "https://www.yangshipin.cn/tv/home?pid=600156816"),
+            vod("CGTN法语频道", "https://www.yangshipin.cn/tv/home?pid=600084704"),
+            vod("CCTV17", "http://hd/cctv17.m3u8"),
+            vod("CCTV4K", "https://www.yangshipin.cn/tv/home?pid=600002264"),
+            vod("CCTV1", "http://hd/cctv1.m3u8"),
+            vod("CGTN", "http://hd/cgtn.m3u8"),
+        )
+        ChannelSorter.sortMergedCctv(vods)
+        val names = vods.map { it.name }
+        val idx = { n: String -> names.indexOf(n) }
+        for (numbered in listOf("CCTV1", "CCTV17")) {
+            assertTrue(idx("CGTN") > idx(numbered))
+            assertTrue(idx("CGTN法语频道") > idx(numbered))
+        }
+        assertTrue(idx("CGTN") < idx("CCTV4K"))
+        assertTrue(idx("CGTN") < idx("CCTV8K"))
+        assertTrue(idx("CCTV4K") < idx("CCTV8K"))
     }
 
     // ==================== 收藏键迁移（一次性幂等） ====================
@@ -298,6 +393,19 @@ class CloudChannelMergerTest {
     }
 
     @Test
+    fun `mergeLines CGTN与CGTN纪录不同键各留一条`() {
+        // 修饰词剥离只对 CCTV 编号频道生效：CGTN 与 CGTN纪录 归一键不同，
+        // 双 hd 条不合并，两条独立输出（这也是修饰词不能进通用剥离表的原因）
+        val vods = listOf(
+            vod("CGTN", "http://hd/cgtn.m3u8"),
+            vod("CGTN纪录", "http://hd/cgtnjilu.m3u8"),
+        )
+        val out = CloudChannelSource.mergeLines(vods)
+        assertEquals(2, out.size)
+        assertEquals(listOf("CGTN", "CGTN纪录"), out.map { it.name })
+    }
+
+    @Test
     fun `parse输出组内归一名唯一`() {
         val m3u8 = buildString {
             appendLine("#EXTM3U")
@@ -355,9 +463,9 @@ class CloudChannelMergerTest {
         val merged = CloudChannelMerger.merge(cloudLives(), localLives)
         val cctv = merged.first { it.tag == "cloud_央视" }
         assertEquals("8K", cctv.vods.first { it.name == "CCTV8K" }.quality)
-        // 无 4K/8K 字样的纯官方单线不打档
-        assertEquals("", cctv.vods.first { it.name == "CCTV5+ 体育赛事" }.quality)
-        assertEquals("", cctv.vods.first { it.name == "CGTN法语频道" }.quality)
+        // 无 4K/8K/剧场字样的央视频链路按链路形态打档（2026-12-27 MuMu 实测普通频道 1080P）
+        assertEquals("1080", cctv.vods.first { it.name == "CCTV5+ 体育赛事" }.quality)
+        assertEquals("1080", cctv.vods.first { it.name == "CGTN法语频道" }.quality)
     }
 
     @Test
@@ -374,6 +482,26 @@ class CloudChannelMergerTest {
         val v = cctv.vods.first { it.name == "CCTV4K" }
         assertEquals("official", v.line)
         assertEquals("4K", v.quality)
+    }
+
+    @Test
+    fun `merge 纯官方单线央视官网链路打720央视频链路打档`() {
+        // 云端央视组不含 CCTV-4 / CCTV14：两条本地官方频道成纯官方单线。夹具按 tv2.json
+        // 实际组别放（localOfficialIndex 白名单：「央视」组仅收 tv.cctv.com/live/ 链接、
+        // 「央视频超清」组仅收 yangshipin pid 链接）：官网链路实测打 720 高清档，
+        // 央视频链路按 2026-12-27 MuMu 实测打档（普通频道 1080P、剧场类 720P）
+        val local = listOf(
+            Live(tag = "cctv", name = "央视", vods = mutableListOf(
+                vod("CCTV-4 中文国际", "https://tv.cctv.com/live/cctv4/"),
+            )),
+            Live(tag = "cctv2", name = "央视频超清", vods = mutableListOf(
+                vod("CCTV-14 少儿", "https://www.yangshipin.cn/tv/home?pid=600001809"),
+            )),
+        )
+        val merged = CloudChannelMerger.merge(cloudLives(), local)
+        val cctv = merged.first { it.tag == "cloud_央视" }
+        assertEquals("720", cctv.vods.first { it.name == "CCTV-4 中文国际" }.quality)
+        assertEquals("1080", cctv.vods.first { it.name == "CCTV-14 少儿" }.quality)
     }
 
     @Test
@@ -400,10 +528,25 @@ class CloudChannelMergerTest {
 
     @Test
     fun `officialQuality 名称4K8K字样打档`() {
-        assertEquals("8K", CloudChannelMerger.officialQuality("CCTV8K"))
-        assertEquals("4K", CloudChannelMerger.officialQuality("CCTV16 4K"))
-        assertEquals("4K", CloudChannelMerger.officialQuality("cctv4k"))
-        assertEquals("", CloudChannelMerger.officialQuality("CGTN法语频道"))
-        assertEquals("", CloudChannelMerger.officialQuality("CCTV 风云剧场"))
+        assertEquals("8K", CloudChannelMerger.officialQuality("CCTV8K", "https://www.yangshipin.cn/tv/home?pid=600156816"))
+        assertEquals("4K", CloudChannelMerger.officialQuality("CCTV16 4K", "https://www.yangshipin.cn/tv/home?pid=600099502"))
+        assertEquals("4K", CloudChannelMerger.officialQuality("cctv4k", "https://www.yangshipin.cn/tv/home?pid=600002264"))
+        assertEquals("1080", CloudChannelMerger.officialQuality("CGTN法语频道", "https://www.yangshipin.cn/tv/home?pid=600084704"))
+        assertEquals("720", CloudChannelMerger.officialQuality("CCTV 风云剧场", "https://www.yangshipin.cn/tv/home?pid=600099658"))
+    }
+
+    @Test
+    fun `officialQuality 央视官网链路打720央视频打档`() {
+        assertEquals("720", CloudChannelMerger.officialQuality("CCTV-4 中文国际", "https://tv.cctv.com/live/cctv4"))
+        assertEquals("720", CloudChannelMerger.officialQuality("CCTV-13 新闻", "https://tv.cctv.com/live/cctv13/"))
+        // 4K/8K 字样优先于链路形态
+        assertEquals("4K", CloudChannelMerger.officialQuality("CCTV4K", "https://www.yangshipin.cn/tv/home?pid=600002264"))
+        assertEquals("8K", CloudChannelMerger.officialQuality("CCTV8K", "https://www.yangshipin.cn/tv/home?pid=600156816"))
+        // 2026-12-27 MuMu 九频道实测：央视频普通频道 1080P、剧场类 720P
+        assertEquals("1080", CloudChannelMerger.officialQuality("CCTV14 少儿", "https://www.yangshipin.cn/tv/home?pid=600001809"))
+        assertEquals("1080", CloudChannelMerger.officialQuality("CGTN法语频道", "https://www.yangshipin.cn/tv/home?pid=600084704"))
+        assertEquals("720", CloudChannelMerger.officialQuality("CCTV 风云剧场", "https://www.yangshipin.cn/tv/home?pid=600099658"))
+        assertEquals("720", CloudChannelMerger.officialQuality("CCTV 第一剧场", "https://www.yangshipin.cn/tv/home?pid=600099655"))
+        assertEquals("720", CloudChannelMerger.officialQuality("CCTV 怀旧剧场", "https://www.yangshipin.cn/tv/home?pid=600099620"))
     }
 }

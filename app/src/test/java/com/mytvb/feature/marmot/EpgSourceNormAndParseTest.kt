@@ -93,6 +93,23 @@ class EpgSourceNormAndParseTest {
         assertEquals("高清", EpgSource.normEpgKey("高清"))
     }
 
+    @Test
+    fun `归一化 CCTV编号后的修饰词剥到纯编号`() {
+        // tv2.json「央视」组显示名（2026-12-27 修复 CCTV-9~12 官方链路匹配不上云端）
+        assertEquals("CCTV9", EpgSource.normEpgKey("CCTV-9 纪录"))
+        assertEquals("CCTV10", EpgSource.normEpgKey("CCTV-10 科教"))
+        assertEquals("CCTV11", EpgSource.normEpgKey("CCTV-11 戏曲"))
+        assertEquals("CCTV12", EpgSource.normEpgKey("CCTV-12 社会与法"))
+        assertEquals("CCTV9", EpgSource.normEpgKey("CCTV9 纪录"))
+        // 不误伤：非 CCTV 编号形态的含这些词的名字原样保留（CGTN 与 CGTN纪录须不同键）
+        assertEquals("CGTN纪录", EpgSource.normEpgKey("CGTN纪录"))
+        assertEquals("CGTN外语纪录频道", EpgSource.normEpgKey("CGTN外语纪录频道"))
+        assertEquals("浙江之江纪录", EpgSource.normEpgKey("浙江之江纪录"))
+        assertEquals("广东岭南戏曲", EpgSource.normEpgKey("广东岭南戏曲"))
+        assertEquals("北京纪实科教", EpgSource.normEpgKey("北京纪实科教"))
+        assertEquals("山西社会与法治", EpgSource.normEpgKey("山西社会与法治"))
+    }
+
     // ==================== XMLTV 时间解析 ====================
 
     @Test

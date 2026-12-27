@@ -70,9 +70,9 @@ object CloudChannelMerger {
                     vods += Vod(name = official.names[norm] ?: norm, url = url).also {
                         it.officialUrl = url
                         it.line = "official"
-                        // 纯官方单线无云端 tvg-name 标注，按显示名 4K/8K 字样打档位
-                        // （CCTV4K/CCTV8K/CCTV16 4K），供列表清晰度角标（issue#203⑤）
-                        it.quality = officialQuality(official.names[norm] ?: norm)
+                        // 纯官方单线无云端 tvg-name 标注，按显示名 4K/8K 字样与官方链路
+                        // 形态打档位（央视官网 720 高清、央视频不打档），供列表角标（issue#203⑤）
+                        it.quality = officialQuality(official.names[norm] ?: norm, url)
                     }
                 }
             }
@@ -127,10 +127,25 @@ object CloudChannelMerger {
         }
     }
 
-    /** 纯官方单线频道名的清晰度档位：含 8K → "8K"、含 4K → "4K"，其余无档位返回空。 */
-    internal fun officialQuality(name: String): String = when {
+    /**
+     * 纯官方单线频道的清晰度档位（issue#203⑤ 角标）：
+     * - 名字含 8K → "8K"、含 4K → "4K"（比「超清」更精确）；
+     * - 央视官网直播链路（tv.cctv.com/live/…）→ "720"（角标「高清」）。2026-12-27 本机
+     *   实测五频道（cctv1/cctv4/cctv13/cctvjilu/cctvchild）master 变体表一致：标 1080P
+     *   的 3200k 档实为 640x360 假档，真实最高为 1800k 的 1280x720，按保守档打 720
+     *   不虚标 1080；
+     * - 名字含「剧场」（央视频链路的 CCTV 风云/第一/怀旧剧场）→ "720"（角标「高清」）；
+     * - 央视频网页链路（yangshipin.cn/tv/home?pid=…）→ "1080"（角标「超清」）。
+     *   2026-12-27 MuMu 九频道实测：央视频普通频道（CCTV14 少儿、CGTN 法/俄/西/阿语、
+     *   CGTN 外语纪录频道）解码 1920x1080 画质校验通过打 1080；剧场类三频道请求 1080P
+     *   档实际解码 1280x720，按实测打 720，故「剧场」支排在央视频支之前。
+     */
+    internal fun officialQuality(name: String, url: String): String = when {
         name.contains("8K", ignoreCase = true) -> "8K"
         name.contains("4K", ignoreCase = true) -> "4K"
+        CCTV_LIVE_RE.containsMatchIn(url) -> "720"
+        name.contains("剧场") -> "720"
+        url.contains("yangshipin.cn", ignoreCase = true) -> "1080"
         else -> ""
     }
 

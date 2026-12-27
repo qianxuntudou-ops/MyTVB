@@ -25,6 +25,7 @@ class ChannelQualityBadgeTest {
         assertEquals("超清", ChannelAdapter.qualityBadge("1080"))
         assertEquals("超清", ChannelAdapter.qualityBadge("1080P"))
         assertEquals("超清", ChannelAdapter.qualityBadge("1080i"))
+        // 720 来自纯官方单线的央视官网链路打档（officialQuality），显示「高清」
         assertEquals("高清", ChannelAdapter.qualityBadge("720"))
         assertEquals("标清", ChannelAdapter.qualityBadge("480"))
     }

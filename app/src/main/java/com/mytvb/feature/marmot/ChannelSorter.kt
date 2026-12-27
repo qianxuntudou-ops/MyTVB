@@ -33,9 +33,20 @@ object ChannelSorter {
     )
 
     /**
-     * 频道名归一键：大写 → 去空格/横线 → 循环剥结尾修饰后缀。
+     * CCTV 编号频道专属的修饰词剥离（2026-12-27 修复 CCTV-9~12 官方链路匹配不上云端）：
+     * 「纪录/科教/戏曲/社会与法」不能进通用 [STRIP_SUFFIXES]——云端央视组里 CGTN 与
+     * CGTN纪录 是两个独立频道，通用 endsWith 剥离会让两者归一撞键，
+     * [com.mytvb.feature.marmot.CloudChannelSource.mergeLines] 按归一键同键只留一条、
+     * CGTN纪录 会被合并丢掉。故仅在名字形如 CCTV+编号（可带加号）+这四个词时剥到纯编号。
+     */
+    private val CCTV_NUM_QUALIFIER = Regex("^CCTV(\\d+\\+?)(纪录|科教|戏曲|社会与法)$")
+
+    /**
+     * 频道名归一键：大写 → 去空格/横线 → 循环剥结尾修饰后缀；CCTV 编号后的修饰词
+     * （纪录/科教/戏曲/社会与法）走 [CCTV_NUM_QUALIFIER] 单独规则剥到纯编号。
      * `CCTV-1综合`→`CCTV1`、`CCTV-5+体育赛事`→`CCTV5+`、`CCTV 1`→`CCTV1`、
-     * `CCTV13新闻`→`CCTV13`、`湖南卫视 50 FPS`→`湖南卫视`、`东方卫视`→`东方卫视`。
+     * `CCTV13新闻`→`CCTV13`、`CCTV-9纪录`→`CCTV9`、`湖南卫视 50 FPS`→`湖南卫视`、
+     * `东方卫视`→`东方卫视`。
      *
      * 用途：EPG 频道匹配（[EpgSource.normEpgKey]）与云端/本地频道合并匹配
      * （[com.mytvb.feature.marmot.CloudChannelMerger]），两边必须同键才能对上。
@@ -54,6 +65,8 @@ object ChannelSorter {
                 }
             }
         }
+        // CCTV 编号后的修饰词单独剥（原因见 CCTV_NUM_QUALIFIER）：「CCTV-9 纪录」→ CCTV9
+        CCTV_NUM_QUALIFIER.matchEntire(s)?.let { return "CCTV${it.groupValues[1]}" }
         return s
     }
 
@@ -96,13 +109,16 @@ object ChannelSorter {
      * 合并后的央视云端组内排序（2026-12-11 央视合并定稿）：CCTV 编号频道自然序在前 →
      * CGTN 系随其后 → 4K/8K/风云剧场等非编号频道垫底。通用 [sort] 的自然序会把
      * CCTV4K/CCTV8K 插进编号队列中间（4<5），不满足该定稿，故央视组单独走本规则。
+     * 同档内按归一名（[normKey]）而非显示名比较（2026-12-27 修复）：官方单线的显示名
+     * 可能带横线与空格（如 CCTV-4 中文国际），显示名分段后首段字符串比较会把带横线名
+     * 整体排到全部无横线名之后；归一后与云端名同键，才能按频道号归位。
      */
     fun sortMergedCctv(vods: MutableList<Vod>) {
         if (vods.size < 2) return
         vods.sortWith(Comparator { a, b ->
             val ta = cctvMergedTier(a.name)
             val tb = cctvMergedTier(b.name)
-            if (ta != tb) ta.compareTo(tb) else compareNatural(a.name, b.name)
+            if (ta != tb) ta.compareTo(tb) else compareNatural(normKey(a.name), normKey(b.name))
         })
     }
 
