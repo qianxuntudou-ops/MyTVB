@@ -275,7 +275,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
          * 主题存储值数组（历史落盘格式为中文字面量，toLegacyTheme/toThemeName 依赖）。
          * 不放 arrays.xml：资源数组会随语言目录被翻译，破坏存储格式。
          */
-        private val THEME_OPTIONS = arrayOf("黑色", "白色", "经典主题", "粉色", "蓝色", "紫色", "红色")
+        private val THEME_OPTIONS = arrayOf("黑色", "OLED 纯黑", "白色", "经典主题", "粉色", "蓝色", "紫色", "红色")
         private val DM_SMART_FILTER_OPTIONS = arrayOf("关", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10")
 
         /**
@@ -1862,6 +1862,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             5 -> "蓝色"
             6 -> "紫色"
             7 -> "红色"
+            8 -> "OLED 纯黑"
             else -> "黑色"
         }
     }
@@ -1962,6 +1963,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             "蓝色" -> 5
             "紫色" -> 6
             "红色" -> 7
+            "OLED 纯黑" -> 8
             "自动" -> if ((resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES) {
                 1
             } else {

@@ -46,6 +46,18 @@
     <style name="DarkTheme" parent="@style/Theme.Blbl">
         <item name="dialogCardImage">@drawable/dialog_card_image_empty</item>
     </style>
+    <!-- OLED 纯黑主题（issue#213）：页面底全黑省电；弹窗/聚焦底取 #2E2E2E 而非更暗——
+         黑主题弹窗曾用近纯黑 #050505 导致不可读（见上方 Theme.Blbl 第三层注释），
+         设置行聚焦是 sub→third 的切换，底色太暗看不出聚焦 -->
+    <style name="OledBlackTheme" parent="@style/DarkTheme">
+        <item name="android:windowBackground">@color/oledBackgroundColor</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/oledBackgroundColor</item>
+        <item name="backgroundColor">@color/oledBackgroundColor</item>
+        <item name="subBackgroundColor">@color/oledSubBackgroundColor</item>
+        <item name="thirdBackgroundColor">@color/oledThirdBackgroundColor</item>
+        <item name="dividerColor">@color/oledThirdBackgroundColor</item>
+        <item name="buttonBackgroundColor">@color/oledThirdBackgroundColor</item>
+    </style>
     <style name="DialogTheme" parent="@style/Theme.Blbl">
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowNoTitle">true</item>

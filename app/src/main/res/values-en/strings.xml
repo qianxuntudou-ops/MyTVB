@@ -613,6 +613,7 @@
     <string name="setting_value_blue">Blue</string>
     <string name="setting_value_purple">Purple</string>
     <string name="setting_value_red">Red</string>
+    <string name="setting_value_oled_black">OLED Black</string>
     <string name="setting_value_image_low">Low size</string>
     <string name="setting_value_image_medium">Medium size</string>
     <string name="setting_value_image_high">High size</string>

@@ -195,6 +195,7 @@ abstract class BaseActivity<VB : ViewBinding> : AppCompatActivity() {
                 5 -> R.style.BlueTheme
                 6 -> R.style.PurpleTheme
                 7 -> R.style.RedTheme
+                8 -> R.style.OledBlackTheme
                 else -> R.style.DarkTheme
             }
         }

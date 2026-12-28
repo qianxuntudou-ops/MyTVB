@@ -759,6 +759,7 @@
     <string name="setting_value_blue">蓝色</string>
     <string name="setting_value_purple">紫色</string>
     <string name="setting_value_red">红色</string>
+    <string name="setting_value_oled_black">OLED 纯黑</string>
     <string name="setting_value_image_low">低尺寸</string>
     <string name="setting_value_image_medium">中尺寸</string>
     <string name="setting_value_image_high">高尺寸</string>

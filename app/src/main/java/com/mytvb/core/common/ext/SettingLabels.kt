@@ -48,6 +48,7 @@ private fun settingLabelRes(stored: String): Int = when (stored) {
     "蓝色" -> R.string.setting_value_blue
     "紫色" -> R.string.setting_value_purple
     "红色" -> R.string.setting_value_red
+    "OLED 纯黑" -> R.string.setting_value_oled_black
     // 默认启动页面（与首页页签可选项一致）
     "推荐" -> R.string.recommend
     "热门" -> R.string.hot
