@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 账号切换弹窗非当前账号行尾的向右箭头（提示按 OK 切到该账号）：Material chevron_right
+     填充路径，与 ic_switch_account 同规格（36px / viewport 24 / 白色），布局侧 app:tint 染次级文字色 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:height="36px"
+    android:width="36px"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#ffffff"
+        android:pathData="M10,6L8.59,7.41 13.17,12l-4.58,4.59L10,18l6,-6z" />
+</vector>

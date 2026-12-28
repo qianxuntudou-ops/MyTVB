@@ -223,13 +223,24 @@ object FileCacheManager {
         }
     }
 
+    /**
+     * 登录成功 / 退出登录 / 切换账号时清理用户态缓存（普通冷启动不调）。
+     * 首页推荐流、热门流与分区流（laneCacheList）也属用户态：切号后冷启动
+     * 不得先显示上一个账号的推荐流。laneCacheList 只有两族——首页 lane tab
+     * 仅在 HomeTabPrefs 定义追番(1)/追剧(2)（key 形如 "laneCacheList$type"，
+     * 文件名经 hashCode 转换无法按前缀反查），新增 lane tab 时必须同步补键。
+     */
     fun clearUserCaches() {
         val userCacheKeys = listOf(
             "followingAnimationCacheList",
             "followingSeriesCacheList",
             "historyCacheList",
             "watchLaterCacheList",
-            "collectionCacheList"
+            "collectionCacheList",
+            "recommendCacheList",
+            "hotCacheList",
+            "laneCacheList1",
+            "laneCacheList2"
         )
         for (key in userCacheKeys) {
             remove(key)

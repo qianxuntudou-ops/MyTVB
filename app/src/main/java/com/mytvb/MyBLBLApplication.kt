@@ -177,6 +177,18 @@ class MyBLBLApplication : Application() {
             // 青少年模式：设置缓存就绪后刷新休息状态，让 restingFlow 反映持久化中的真实值
             com.mytvb.core.common.content.TeenModeTimer.initOnStartup()
             trace("initNetworkSession", startMs) { initNetworkSession() }
+            // 多账号名册升级迁移：会话恢复后把已登录的当前账号快照进名册（旧版本升级上来
+            // 的用户也能直接切换/管理多账号）。异步执行不阻塞启动，任何异常静默不外抛。
+            appScope.launch {
+                try {
+                    if (NetworkManager.isLoggedIn()) {
+                        com.mytvb.network.account.AccountSwitchers.default.snapshotCurrent()
+                        AppLog.i(TAG, "account roster startup snapshot done")
+                    }
+                } catch (e: Throwable) {
+                    AppLog.w(TAG, "account roster startup snapshot failed: ${e.message}")
+                }
+            }
             // 设置缓存已同步就绪：后台扫描缓存目录并按当前上限 trim 一次。
             // 既能收敛旧版 totalSize 计数 bug 遗留的超额，也避免后续 Fragment 首次访问时
             // 才支付扫描成本。init() 内部是 Thread.start() fire-and-forget，不阻塞启动。

@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 账号切换弹窗：顶部 标题/管理 两段行 + 账号行卡列表（最多 8 行可见，超出列表内滚动，
+     行高在代码按 cell_account_switch 的 px120 定高 + px12 行距计算）+ 整宽「添加其他账号」钮。
+     壳底/尺寸/钳制载体与 UserInfoDialog 同款：dialog_background + DialogWindowFit.overlay(wrapContentInScroll)。
+     行卡、分隔线、添加钮的左右边缘统一距弹窗边 px30：列表用「外缩 px15 + 内衬 px15 +
+     clipToPadding=false」，内衬同时充当行卡聚焦放大（scale_focus_press，每侧溢出≈宽×1%）的缓冲。
+     添加钮与用户卡底部按钮同款 bg_hongguo_btn_detail（常态淡底 + 中性描边）。
+     关闭走遥控器 BACK，无关闭按钮；「管理」钮锚 parent 顶，标题/分隔线随它对齐。
+     切换进行中的遮罩 view_mask 声明为最后一个 child（压在全部内容之上）。 -->
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/dialog_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/dialog_background"
+    android:clipToOutline="true"
+    android:clickable="true"
+    android:focusable="true"
+    android:focusableInTouchMode="false">
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/text_title"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="1"
+        android:text="@string/account_switch_title"
+        android:textColor="?android:attr/textColorPrimary"
+        android:textSize="@dimen/px32"
+        android:textStyle="bold"
+        app:layout_constraintBottom_toBottomOf="@+id/button_manage"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="@+id/button_manage" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/button_manage"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/px30"
+        android:layout_marginEnd="@dimen/px30"
+        android:background="@drawable/bg_dialog_cancel_button"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:paddingStart="@dimen/px30"
+        android:paddingTop="@dimen/px14"
+        android:paddingEnd="@dimen/px30"
+        android:paddingBottom="@dimen/px14"
+        android:text="@string/account_switch_manage"
+        android:textColor="?android:attr/textColorPrimary"
+        android:textSize="@dimen/px26"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <View
+        android:id="@+id/title_divider"
+        android:layout_width="0dp"
+        android:layout_height="@dimen/px2"
+        android:layout_marginStart="@dimen/px30"
+        android:layout_marginTop="@dimen/px24"
+        android:layout_marginEnd="@dimen/px30"
+        android:background="?attr/dividerColor"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/button_manage" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/recycler_view"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/px15"
+        android:layout_marginTop="@dimen/px8"
+        android:layout_marginEnd="@dimen/px15"
+        android:clipToPadding="false"
+        android:descendantFocusability="afterDescendants"
+        android:paddingStart="@dimen/px15"
+        android:paddingTop="@dimen/px8"
+        android:paddingEnd="@dimen/px15"
+        android:paddingBottom="@dimen/px8"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/title_divider" />
+
+    <LinearLayout
+        android:id="@+id/button_add_account"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/px30"
+        android:layout_marginTop="@dimen/px8"
+        android:layout_marginEnd="@dimen/px30"
+        android:layout_marginBottom="@dimen/px30"
+        android:background="@drawable/bg_hongguo_btn_detail"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingTop="@dimen/px20"
+        android:paddingBottom="@dimen/px20"
+        android:stateListAnimator="@animator/scale_focus_press"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/recycler_view">
+
+        <androidx.appcompat.widget.AppCompatImageView
+            android:layout_width="@dimen/px32"
+            android:layout_height="@dimen/px32"
+            android:duplicateParentState="true"
+            app:srcCompat="@drawable/ic_plus"
+            app:tint="?android:attr/textColorPrimary" />
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/px12"
+            android:duplicateParentState="true"
+            android:text="@string/account_switch_add"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textSize="@dimen/px28" />
+    </LinearLayout>
+
+    <!-- 正在切换遮罩：最后一个 child 保证盖住全部内容；focusable 挡住交互，
+         配合代码里根容器 FOCUS_BLOCK_DESCENDANTS + 各点击入口 switching 守卫 -->
+    <FrameLayout
+        android:id="@+id/view_mask"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="#99000000"
+        android:clickable="true"
+        android:focusable="true"
+        android:focusableInTouchMode="true"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <ProgressBar
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/text_switching"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/px20"
+                android:text="@string/account_switch_switching"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="@dimen/px28" />
+        </LinearLayout>
+    </FrameLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>

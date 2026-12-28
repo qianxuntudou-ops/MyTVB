@@ -52,6 +52,8 @@ class SignInFragment : BaseFragment<FragmentSignInBinding>() {
     private var countdownJob: Job? = null
     // 二维码已进入过期态：覆盖层盖住旧码，轮询停止，等用户手动刷新
     private var qrExpired = false
+    // 多账号：本次扫码注入新 cookie 前的登录 mid（非空且与新 mid 不同 = 添加了新账号）
+    private var preSwitchMid: Long? = null
 
     override fun getViewBinding(inflater: LayoutInflater, container: ViewGroup?): FragmentSignInBinding {
         return FragmentSignInBinding.inflate(inflater, container, false)
@@ -228,6 +230,17 @@ class SignInFragment : BaseFragment<FragmentSignInBinding>() {
                 response.code == 0 && response.data != null -> {
                     pollingJob?.cancel()
                     val pollData = response.data
+                    // 多账号：注入新 cookie 之前把当前登录账号快照进名册，旧账号得以保留
+                    preSwitchMid = NetworkManager.currentMid()
+                    if (preSwitchMid != null) {
+                        try {
+                            com.mytvb.network.account.AccountSwitchers.default.snapshotCurrent()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            AppLog.w(TAG, "snapshot current account before adding failed: ${e.message}")
+                        }
+                    }
                     // 注入 cookie（直接构建 OkHttp Cookie 对象，保留 httpOnly/secure）
                     pollData.cookieInfo?.cookies?.let { cookies ->
                         val nowMs = System.currentTimeMillis()
@@ -296,7 +309,19 @@ class SignInFragment : BaseFragment<FragmentSignInBinding>() {
                 runCatching { NetworkManager.activateAfterLogin() }
                 // refreshCurrentUserInfo → syncUserSession 检测到"无会话→有会话"跳变时会在
                 // NetworkManager 内部统一广播 UserSessionChanged，此处不再手动 dispatch
-                userRepository.refreshCurrentUserInfo()
+                val refreshed = userRepository.refreshCurrentUserInfo()
+                // 多账号：新 cookie 与用户资料都已写入会话，立即把新账号快照进名册，
+                // 否则本次扫码添加的账号不会出现在名册与切换弹窗里
+                if (refreshed.isSuccess) {
+                    try {
+                        com.mytvb.network.account.AccountSwitchers.default.snapshotCurrent()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppLog.w(TAG, "snapshot new account after scan login failed: ${e.message}")
+                    }
+                }
+                notifyAccountSwitchedIfNeeded(refreshed.getOrNull())
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // 登录链路自身会推进会话代际（activateAfterLogin invalidate / nav Set-Cookie），
                 // refreshCurrentUserInfo 的 requireCurrent 判过期抛 StaleSessionException（属取消），
@@ -309,6 +334,20 @@ class SignInFragment : BaseFragment<FragmentSignInBinding>() {
                 if (isAdded) parentFragmentManager.popBackStackImmediate()
             }
         }
+    }
+
+    /**
+     * 多账号：本次扫码登录与扫码前不是同一个账号（添加新账号）时，提示切换完成。
+     * 昵称以刚拉到的用户资料为准；资料未拿到时用兜底文案。
+     */
+    private fun notifyAccountSwitchedIfNeeded(info: com.mytvb.model.user.UserDetailInfoModel?) {
+        val before = preSwitchMid ?: return
+        val current = NetworkManager.currentMid() ?: return
+        if (before == current) return
+        if (!isAdded) return
+        val uname = info?.uname?.takeIf { it.isNotBlank() } ?: "新账号"
+        AppToast.show(requireContext(), "已切换到 $uname")
+        AppLog.i(TAG, "account switched by scan: before=$before current=$current")
     }
 
     override fun onDestroyView() {

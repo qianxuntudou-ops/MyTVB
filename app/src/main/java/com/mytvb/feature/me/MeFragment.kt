@@ -20,6 +20,7 @@ import com.mytvb.core.ui.base.BaseFragment
 import com.mytvb.ui.fragment.main.MainNavigationViewModel
 import com.mytvb.ui.fragment.main.MainTabFocusTarget
 import com.mytvb.feature.settings.SignInFragment
+import com.mytvb.network.account.AccountSwitchers
 import com.mytvb.core.common.settings.AppSettingsDataStore
 import com.mytvb.core.ui.focus.EdgeTabSwitch
 import com.mytvb.core.ui.tab.enableTouchNavigation
@@ -65,7 +66,12 @@ class MeFragment : BaseFragment<FragmentMeBinding>(), MainTabFocusTarget, OnBack
         viewPager = binding.viewPager
         binding.rightStateImage.setOnClickListener {
             if (!viewModel.isLoggedIn.value) {
-                openInHostContainer(SignInFragment.newInstance())
+                // 未登录但名册里有已保存的账号：先给切号入口，名册为空才进扫码登录
+                if (AccountSwitchers.default.accounts().isNotEmpty()) {
+                    (activity as? com.mytvb.ui.activity.MainActivity)?.showAccountSwitchDialog()
+                } else {
+                    openInHostContainer(SignInFragment.newInstance())
+                }
             }
         }
 

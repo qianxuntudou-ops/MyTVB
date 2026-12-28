@@ -384,7 +384,8 @@ object NetworkManager {
     suspend fun checkSessionHealth(force: Boolean = false): SessionHealthResult =
         SessionHealthResult.valueOf(sessionLifecycle.check(force).name)
 
-    private fun notifySessionChanged() {
+    /** 供多账号切换（network/account）显式广播；页面订阅统一走 UserSessionChanged */
+    internal fun notifySessionChanged() {
         runCatching {
             KoinPlatform.getKoin().get<com.mytvb.event.AppEventHub>()
         }.getOrNull()
@@ -463,9 +464,62 @@ object NetworkManager {
                 KEY_APP_TOKEN_EXPIRES_AT,
                 if (usableMs > 0) System.currentTimeMillis() + usableMs else 0L
             )
+            // 多账号名册保鲜：当前 mid 条目已存在时同步刷新 token 三项（不新建条目）
+            com.mytvb.network.account.AccountSwitchers.roster.onAppTokenPersisted(
+                mid = currentMid(),
+                token = com.mytvb.network.account.AppTokenCredentials(
+                    accessToken = accessToken,
+                    refreshToken = refreshToken,
+                    expiresAt = store.getCachedLong(KEY_APP_TOKEN_EXPIRES_AT)
+                )
+            )
         }.onFailure {
             AppLog.e(TAG, "saveAppToken failed: ${it.message}")
         }
+    }
+
+    /**
+     * 按名册快照回写 app token 三项（多账号切换用）：access 为空视为该账号无 app 凭据，
+     * 清空三项；expiresAt 为绝对时间戳（ms），与 [saveAppToken] 的相对时长语义不同。
+     */
+    fun restoreAppToken(accessToken: String?, refreshToken: String?, expiresAt: Long) {
+        runCatching {
+            val store = KoinPlatform.getKoin().get<AppSettingsDataStore>()
+            if (accessToken.isNullOrBlank()) {
+                store.putStringBlocking(KEY_APP_ACCESS_TOKEN, null)
+                store.putStringBlocking(KEY_APP_REFRESH_TOKEN, null)
+                store.putLongBlocking(KEY_APP_TOKEN_EXPIRES_AT, 0L)
+            } else {
+                store.putStringBlocking(
+                    KEY_APP_ACCESS_TOKEN,
+                    com.mytvb.network.security.SessionStorageCipher.encrypt(accessToken) ?: accessToken
+                )
+                store.putStringBlocking(
+                    KEY_APP_REFRESH_TOKEN,
+                    com.mytvb.network.security.SessionStorageCipher.encrypt(refreshToken.orEmpty())
+                        ?: refreshToken.orEmpty()
+                )
+                store.putLongBlocking(KEY_APP_TOKEN_EXPIRES_AT, expiresAt)
+            }
+        }.onFailure {
+            AppLog.e(TAG, "restoreAppToken failed: ${it.message}")
+        }
+    }
+
+    /** app refresh_token 明文（名册快照用），缺失或无效返回 null */
+    fun getAppRefreshToken(): String? {
+        return runCatching {
+            KoinPlatform.getKoin().get<AppSettingsDataStore>().getCachedString(KEY_APP_REFRESH_TOKEN)
+                ?.let(com.mytvb.network.security.SessionStorageCipher::decrypt)
+                ?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    /** app token 绝对过期时间戳（ms），未设置返回 0 */
+    fun getAppTokenExpiresAt(): Long {
+        return runCatching {
+            KoinPlatform.getKoin().get<AppSettingsDataStore>().getCachedLong(KEY_APP_TOKEN_EXPIRES_AT)
+        }.getOrDefault(0L)
     }
 
     private fun clearAppToken() {
@@ -544,11 +598,25 @@ object NetworkManager {
 
     fun updateUserSession(info: UserDetailInfoModel?) {
         val wasActive = sessionStore.isSessionActive()
+        val previousMid = sessionStore.getUserInfo()?.mid
         sessionStore.updateUserSession(info)
-        if (!wasActive && sessionStore.isSessionActive()) {
-            // 登录成功（扫码后首次拉到用户信息）也会经此通知，登录页不再手动 dispatch
+        val midChanged = info != null && info.mid != previousMid
+        if ((!wasActive && sessionStore.isSessionActive()) || midChanged) {
+            // 登录成功（无会话→有会话）或会话内 mid 变化（多账号切换）都广播；
+            // 登录页不再手动 dispatch，账号切换页也不再手动 dispatch
             notifySessionChanged()
         }
+    }
+
+    /**
+     * 只写入不广播的底层路径：把本地用户资料快照写进 [NetworkSessionStore]，
+     * 不触发 UserSessionChanged。供多账号切换（network/account）写目标/回滚账号
+     * 资料用——广播统一由 AccountSwitcherCore 在 activateAfterLogin → clearUserCaches
+     * 之后显式 [notifySessionChanged] 一次，避免写入 mid 变化时广播一次、
+     * 显式又广播一次导致页面刷新两遍。
+     */
+    internal fun updateUserSessionSilently(info: UserDetailInfoModel?) {
+        sessionStore.updateUserSession(info)
     }
 
     fun syncUserSession(
@@ -557,10 +625,12 @@ object NetworkManager {
         context: AuthContext = AuthContext.FOREGROUND
     ): UserDetailInfoModel? {
         val wasActive = sessionStore.isSessionActive()
+        val previousMid = sessionStore.getUserInfo()?.mid
         val info = sessionStore.syncUserSession(response, context) {
             softClearUserSession(reason = "$source code=${response.code}")
         }
-        if (info != null && !wasActive) {
+        if ((info != null && !wasActive) || (info != null && info.mid != previousMid)) {
+            // 无会话→有会话，或登录态内 mid 变化（多账号切换后首次拉资料），都广播
             notifySessionChanged()
         }
         return info

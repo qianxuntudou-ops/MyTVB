@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 帳號切換彈窗（AccountSwitchDialog）與用戶卡「切換帳號」入口 -->
+    <string name="account_switch_title">切換帳號</string>
+    <!-- 用戶卡底部按鈕用：三鈕並排寬度有限 -->
+    <string name="account_switch_action">切換帳號</string>
+    <string name="account_switch_manage">管理</string>
+    <string name="account_switch_done">完成</string>
+    <string name="account_switch_add">新增其他帳號</string>
+    <string name="account_switch_remove">移除</string>
+    <string name="account_switch_remove_title">移除帳號</string>
+    <string name="account_switch_remove_confirm_msg">確定移除「%1$s」嗎？移除後再次使用需要重新掃碼登入。</string>
+    <string name="account_switch_uid_format">UID %1$s</string>
+    <string name="account_switch_switching">正在切換…</string>
+    <string name="account_switch_switching_name">正在切換至「%1$s」…</string>
+    <string name="account_switch_success_default">切換成功</string>
+    <string name="account_switch_failed_default">切換失敗，請稍後重試</string>
+    <!-- MainActivity 切換結果 Toast 文案 -->
+    <string name="account_switch_toast_success">已切換到 %1$s</string>
+    <string name="account_switch_toast_already_current">已經是目前帳號</string>
+    <string name="account_switch_toast_not_found">該帳號已不存在</string>
+    <string name="account_switch_toast_failed_invalid">「%1$s」登入已失效，請重新掃碼</string>
+    <string name="account_switch_toast_failed_network">網路異常，切換失敗，請稍後重試</string>
+</resources>

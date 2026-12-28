@@ -55,6 +55,10 @@ import com.mytvb.ui.fragment.main.MainTabFocusTarget
 import com.mytvb.feature.search.SearchNewFragment
 import com.mytvb.feature.settings.SettingsFragment
 import com.mytvb.feature.settings.SignInFragment
+import com.mytvb.network.account.AccountSwitchResult
+import com.mytvb.network.account.AccountSwitchers
+import com.mytvb.ui.dialog.AccountRowUiModel
+import com.mytvb.ui.dialog.AccountSwitchDialog
 import com.mytvb.ui.dialog.UsageTipDialog
 import com.mytvb.ui.dialog.UserInfoDialog
 import com.mytvb.feature.player.PlayerInstancePool
@@ -840,7 +844,12 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
 
     override fun onAvatarClick() {
         if (!sessionGateway.isLoggedIn()) {
-            openOverlayFragment(SignInFragment.newInstance(), "sign_in")
+            // 未登录但名册里有已保存的账号：先给切号入口，名册为空才进扫码登录
+            if (AccountSwitchers.default.accounts().isNotEmpty()) {
+                showAccountSwitchDialog()
+            } else {
+                openOverlayFragment(SignInFragment.newInstance(), "sign_in")
+            }
             return
         }
         showUserInfoDialog()
@@ -1257,7 +1266,88 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         if (isFinishing || isDestroyed) {
             return
         }
-        UserInfoDialog(this).show()
+        UserInfoDialog(this).apply {
+            onSwitchAccountClick = { showAccountSwitchDialog() }
+        }.show()
+    }
+
+    /**
+     * 账号切换弹窗：名册数据 → 行模型，切换/移除动作在此执行并回填结果。
+     * 「Me」页未登录引导与头像入口共用。
+     */
+    fun showAccountSwitchDialog() {
+        if (isFinishing || isDestroyed) {
+            return
+        }
+        val dialog = AccountSwitchDialog(this)
+        dialog.setAccounts(buildAccountRowModels())
+        dialog.onPick = { mid ->
+            val target = AccountSwitchers.default.accounts().firstOrNull { it.mid == mid }
+            val displayName = target?.uname?.takeIf { it.isNotBlank() }
+                ?: getString(R.string.account_switch_uid_format, mid.toString())
+            dialog.showSwitching(displayName)
+            lifecycleScope.launch {
+                when (val result = AccountSwitchers.default.switchTo(mid)) {
+                    is AccountSwitchResult.Success -> dialog.onSwitchResult(
+                        true,
+                        getString(
+                            R.string.account_switch_toast_success,
+                            result.account.uname.ifBlank { displayName }
+                        )
+                    )
+                    AccountSwitchResult.AlreadyCurrent -> dialog.onSwitchResult(
+                        false,
+                        getString(R.string.account_switch_toast_already_current)
+                    )
+                    AccountSwitchResult.NotFound -> {
+                        // 目标可能刚被移出名册：刷新列表后继续选
+                        dialog.onSwitchResult(
+                            false,
+                            getString(R.string.account_switch_toast_not_found)
+                        )
+                        dialog.setAccounts(buildAccountRowModels())
+                    }
+                    is AccountSwitchResult.Failed -> if (result.transient) {
+                        // 网络类临时失败：目标账号仍在名册，稍后重试即可，列表无需刷新
+                        dialog.onSwitchResult(
+                            false,
+                            getString(R.string.account_switch_toast_failed_network)
+                        )
+                    } else {
+                        // 登录已失效的目标已被移出名册：刷新列表后继续选
+                        dialog.onSwitchResult(
+                            false,
+                            getString(R.string.account_switch_toast_failed_invalid, displayName)
+                        )
+                        dialog.setAccounts(buildAccountRowModels())
+                    }
+                }
+            }
+        }
+        dialog.onAddAccount = {
+            dialog.dismiss()
+            // 已登录状态下也要能加号：直接进扫码登录，不叠加登录守卫
+            openOverlayFragment(SignInFragment.newInstance(), "sign_in")
+        }
+        dialog.onRemove = { mid ->
+            AccountSwitchers.default.removeAccount(mid)
+            dialog.setAccounts(buildAccountRowModels())
+        }
+        dialog.show()
+    }
+
+    private fun buildAccountRowModels(): List<AccountRowUiModel> {
+        val switcher = AccountSwitchers.default
+        // 「当前」以会话 cookie 的 mid 为准（切换瞬间 cookie 已先行写入）
+        val currentMid = NetworkManager.currentMid()
+        return switcher.accounts().map {
+            AccountRowUiModel(
+                mid = it.mid,
+                uname = it.uname,
+                faceUrl = it.face,
+                isCurrent = it.mid == currentMid
+            )
+        }
     }
 
     private fun showUsageTipIfNeeded() {

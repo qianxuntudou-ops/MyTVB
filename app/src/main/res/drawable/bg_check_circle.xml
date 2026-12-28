@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 账号切换弹窗「当前账号」实心圆对勾的圆底：主题 accent 实心圆，
+     勾为白色 ic_check（cell_account_switch 的 icon_check 背景层）。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="?attr/colorAccent" />
+</shape>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 账号切换弹窗的账号行卡：列表条目语义——焦点/按压走公共层 focus_fill_edge /
+     press_fill_edge（雾底 + 左缘主题色条，bg_setting_choice 同款）；常态=淡底
+     （buttonBackgroundColor）+ 中性描边（buttonStrokeColor），与同弹窗「添加其他账号」
+     按钮（bg_hongguo_btn_detail）同色。此前常态透明，弹窗底上行的边界看不出来
+     （2026-12-28 用户反馈弹窗层次弱）。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:exitFadeDuration="@android:integer/config_shortAnimTime">
+    <item
+        android:state_focused="true"
+        android:drawable="@drawable/focus_fill_edge" />
+    <item
+        android:state_pressed="true"
+        android:drawable="@drawable/press_fill_edge" />
+    <item>
+        <shape>
+            <solid android:color="?attr/buttonBackgroundColor" />
+            <stroke android:width="@dimen/px2" android:color="?attr/buttonStrokeColor" />
+            <corners android:radius="@dimen/px15" />
+        </shape>
+    </item>
+</selector>

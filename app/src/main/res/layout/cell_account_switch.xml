@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 账号切换弹窗行卡：左圆头像 / 昵称(当前账号昵称后跟主题色「当前」小字) + UID 小字 /
+     行尾 当前=主题色实心圆对勾（管理模式也显示）、非当前 普通态=向右箭头、管理模式=红色「移除」提示标签。
+     管理模式下非当前行整行即移除项：行尾标签不可聚焦不可点击，焦点=整行红框
+     （代码切 bg_account_row_removable），按 OK / 点整行弹移除确认。
+     行高 px120 定高（弹窗侧按 8 行上限计算列表高度），行距 px12 由弹窗侧 ItemDecoration 给出。
+     背景	bg_account_row：常态淡底 + 中性描边，焦点/按压=雾底 + 左缘条（弹窗行通用）；
+     scale_focus_press 缩放缓冲=弹窗侧 RecyclerView 左右内衬 px15（clipToPadding=false）+ 上下内衬 px8。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/px120"
+    android:background="@drawable/bg_account_row"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/px24"
+    android:paddingEnd="@dimen/px24"
+    android:stateListAnimator="@animator/scale_focus_press">
+
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/image_avatar"
+        android:layout_width="@dimen/px72"
+        android:layout_height="@dimen/px72"
+        android:scaleType="centerCrop"
+        app:srcCompat="@drawable/default_avatar" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/px20"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/text_uname"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="?android:attr/textColorPrimary"
+                android:textSize="@dimen/px28" />
+
+            <!-- 「当前」标记：主题色小字、无底色（粉色胶囊在用户卡里是会员标签，语义会撞） -->
+            <androidx.appcompat.widget.AppCompatTextView
+                android:id="@+id/text_badge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:layout_marginStart="@dimen/px10"
+                android:includeFontPadding="false"
+                android:text="@string/adapter_current_selection"
+                android:textColor="?attr/colorAccent"
+                android:textSize="@dimen/px22"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <androidx.appcompat.widget.AppCompatTextView
+            android:id="@+id/text_uid"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/px6"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/account_switch_uid_format"
+            android:textColor="?android:attr/textColorSecondary"
+            android:textSize="@dimen/px22" />
+    </LinearLayout>
+
+    <!-- 非当前账号（普通态）行尾箭头：提示按 OK 切到该账号 -->
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/image_arrow"
+        android:layout_width="@dimen/px32"
+        android:layout_height="@dimen/px32"
+        android:layout_marginStart="@dimen/px16"
+        android:visibility="gone"
+        app:srcCompat="@drawable/ic_chevron_right"
+        app:tint="?android:attr/textColorSecondary" />
+
+    <androidx.appcompat.widget.AppCompatTextView
+        android:id="@+id/button_remove"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/px16"
+        android:background="@drawable/bg_account_remove_chip"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:paddingStart="@dimen/px24"
+        android:paddingTop="@dimen/px10"
+        android:paddingEnd="@dimen/px24"
+        android:paddingBottom="@dimen/px10"
+        android:text="@string/account_switch_remove"
+        android:textColor="@color/red"
+        android:textSize="@dimen/px24"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <!-- 实心圆对勾：底=主题 accent 圆(bg_check_circle)，勾=白色 ic_check，
+         不挂 app:tint（多色图标整体染色的坑），靠白 path 原色显示 -->
+    <androidx.appcompat.widget.AppCompatImageView
+        android:id="@+id/icon_check"
+        android:layout_width="@dimen/px36"
+        android:layout_height="@dimen/px36"
+        android:layout_marginStart="@dimen/px16"
+        android:background="@drawable/bg_check_circle"
+        android:padding="@dimen/px8"
+        android:visibility="gone"
+        app:srcCompat="@drawable/ic_check" />
+</LinearLayout>

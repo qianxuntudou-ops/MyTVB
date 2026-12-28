@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 破坏性操作的确认按钮（通用确认弹窗 ConfirmDialog 的「移除」等）：按钮语义——
+     焦点/按压=雾底 + 红色描边，常态=淡底 + 红色描边（文字由代码染 @color/red）。
+     状态集与 bg_hongguo_btn_detail 同序，仅描边改红。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:exitFadeDuration="@android:integer/config_shortAnimTime">
+    <item android:state_focused="true">
+        <shape>
+            <solid android:color="?attr/focusFillColor" />
+            <stroke android:width="@dimen/px3" android:color="@color/red" />
+            <corners android:radius="@dimen/px15" />
+        </shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape>
+            <solid android:color="?attr/focusFillPressedColor" />
+            <stroke android:width="@dimen/px3" android:color="@color/red" />
+            <corners android:radius="@dimen/px15" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <solid android:color="?attr/buttonBackgroundColor" />
+            <stroke android:width="@dimen/px2" android:color="@color/red" />
+            <corners android:radius="@dimen/px15" />
+        </shape>
+    </item>
+</selector>

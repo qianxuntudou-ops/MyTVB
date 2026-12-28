@@ -2,12 +2,17 @@ package com.mytvb.feature.player.progress
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.mytvb.network.NetworkManager
 import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 播放进度本地双 key 存储：
  * - `"bvid#cid"` 精确键：播放器内按分 P 区分，续播读取优先；
  * - `"bvid"` 兜底键：UP 空间等拿不到 cid 的入口显示进度用。
+ *
+ * 键按登录账号隔离（[scopedKey]）：已登录加 `{mid}|` 前缀，未登录保持原样
+ * （兼容存量游客数据）；已登录用户的存量无前缀进度不再读取（续播另有云端
+ * 历史兜底），不做迁移。
  *
  * 写入/删除成对维护；超过 95% 视为看完在 save 路径直接双 key 清除，
  * 读取侧无需再特判"看完"。调用方集中在主线程（播放心跳 tick / 列表装配）。
@@ -22,11 +27,23 @@ object PlaybackProgressStore {
     // bvid → 最后观看分P cid；与进度 key 同库不同前缀，避免和 "bvid" / "bvid#cid" 冲突
     private const val LAST_PAGE_KEY_PREFIX = "last_page:"
 
+    /** 当前 mid 来源（可注入，JVM 单测用替身）；null/非正 = 未登录，键不加前缀 */
+    internal var currentMidProvider: () -> Long? = { NetworkManager.currentMid() }
+
     private data class ProgressEntry(val positionMs: Long, val savedAtMs: Long)
 
     private var prefs: SharedPreferences? = null
     private val memoryCache = ConcurrentHashMap<String, ProgressEntry>()
     private val lastPageCache = ConcurrentHashMap<String, Long>()
+
+    /**
+     * 键的账号隔离统一入口：已登录（mid>0）返回 `{mid}|{rawKey}`，未登录原样返回。
+     * 所有内存缓存与 SP 读写必须经它取键，保证读写两侧一致。
+     */
+    private fun scopedKey(rawKey: String): String {
+        val mid = currentMidProvider()?.takeIf { it > 0L } ?: return rawKey
+        return "$mid|$rawKey"
+    }
 
     /** Application 启动时同步装载（文件小、毫秒级），未 init 时读写均安全 no-op。 */
     fun init(context: Context) {
@@ -38,7 +55,9 @@ object PlaybackProgressStore {
         prefs = sharedPreferences
         memoryCache.clear()
         lastPageCache.clear()
-        // savedAtMs 只用于淘汰排序不落盘；装载顺序即写入顺序
+        // savedAtMs 只用于淘汰排序不落盘；装载顺序即写入顺序。
+        // SP 键已含账号前缀（mid|bvid…），剥掉 last_page 前缀后原样作缓存键，
+        // 与读侧 scopedKey 取键一致；存量无前缀键在已登录态自然读不到（不迁移）。
         var loadOrder = 0L
         sharedPreferences.all.forEach { (key, value) ->
             val stored = (value as? Long) ?: return@forEach
@@ -63,7 +82,7 @@ object PlaybackProgressStore {
         }
         val now = System.currentTimeMillis()
         val exactKey = exactKey(bvid, cid)
-        val fallbackKey = bvid
+        val fallbackKey = scopedKey(bvid)
         if (cid > 0) {
             memoryCache[exactKey] = ProgressEntry(positionMs, now)
             memoryCache[fallbackKey] = ProgressEntry(positionMs, now)
@@ -87,7 +106,7 @@ object PlaybackProgressStore {
         if (cid > 0) {
             return memoryCache[exactKey(bvid, cid)]?.positionMs ?: 0L
         }
-        return memoryCache[bvid]?.positionMs ?: 0L
+        return memoryCache[scopedKey(bvid)]?.positionMs ?: 0L
     }
 
     /**
@@ -96,7 +115,7 @@ object PlaybackProgressStore {
      * 明确点选某一 P 的入口不要调用它覆盖用户意图。
      */
     fun getLastWatchedCid(bvid: String): Long =
-        if (bvid.isBlank()) 0L else lastPageCache[bvid] ?: 0L
+        if (bvid.isBlank()) 0L else lastPageCache[scopedKey(bvid)] ?: 0L
 
     /** 记录该稿件最后观看的分P（不要求达到进度落盘门槛）。 */
     fun rememberWatchedPage(bvid: String, cid: Long) {
@@ -106,20 +125,23 @@ object PlaybackProgressStore {
 
     private fun rememberLastPage(bvid: String, cid: Long) {
         if (cid <= 0L) return
-        val previous = lastPageCache.put(bvid, cid)
+        val pageKey = scopedKey(bvid)
+        val previous = lastPageCache.put(pageKey, cid)
         if (previous == cid) return
-        prefs?.edit()?.putLong(LAST_PAGE_KEY_PREFIX + bvid, cid)?.apply()
+        prefs?.edit()?.putLong(LAST_PAGE_KEY_PREFIX + pageKey, cid)?.apply()
     }
 
     fun clearPosition(bvid: String, cid: Long = 0L) {
-        memoryCache.remove(bvid)
+        val fallbackKey = scopedKey(bvid)
+        memoryCache.remove(fallbackKey)
         val editor = prefs?.edit() ?: run {
             return
         }
-        editor.remove(bvid)
+        editor.remove(fallbackKey)
         if (cid > 0) {
-            memoryCache.remove(exactKey(bvid, cid))
-            editor.remove(exactKey(bvid, cid))
+            val exactKey = exactKey(bvid, cid)
+            memoryCache.remove(exactKey)
+            editor.remove(exactKey)
         }
         editor.apply()
     }
@@ -140,5 +162,6 @@ object PlaybackProgressStore {
         editor?.apply()
     }
 
-    private fun exactKey(bvid: String, cid: Long): String = "$bvid#$cid"
+    /** 精确键 = 账号作用域后的 `"{mid}|{bvid}#{cid}"`（未登录无前缀） */
+    private fun exactKey(bvid: String, cid: Long): String = scopedKey("$bvid#$cid")
 }

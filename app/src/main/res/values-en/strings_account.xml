@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Account switch dialog (AccountSwitchDialog) and user card entry -->
+    <string name="account_switch_title">Switch account</string>
+    <!-- Used on the user card bottom button: three buttons share one row, keep it short -->
+    <string name="account_switch_action">Switch</string>
+    <string name="account_switch_manage">Manage</string>
+    <string name="account_switch_done">Done</string>
+    <string name="account_switch_add">Add another account</string>
+    <string name="account_switch_remove">Remove</string>
+    <string name="account_switch_remove_title">Remove account</string>
+    <string name="account_switch_remove_confirm_msg">Remove \"%1$s\"? You will need to sign in again to use this account.</string>
+    <string name="account_switch_uid_format">UID %1$s</string>
+    <string name="account_switch_switching">Switching…</string>
+    <string name="account_switch_switching_name">Switching to \"%1$s\"…</string>
+    <string name="account_switch_success_default">Account switched</string>
+    <string name="account_switch_failed_default">Switch failed, try again later</string>
+    <!-- Toast messages for switch results (MainActivity) -->
+    <string name="account_switch_toast_success">Switched to %1$s</string>
+    <string name="account_switch_toast_already_current">Already the current account</string>
+    <string name="account_switch_toast_not_found">This account is no longer available</string>
+    <string name="account_switch_toast_failed_invalid">\"%1$s\" login expired, please sign in again</string>
+    <string name="account_switch_toast_failed_network">Network error, switch failed, try again later</string>
+</resources>

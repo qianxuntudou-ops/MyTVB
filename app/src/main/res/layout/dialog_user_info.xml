@@ -211,7 +211,7 @@
         android:paddingTop="@dimen/px20"
         android:paddingBottom="@dimen/px20"
         app:layout_constraintHorizontal_chainStyle="spread"
-        app:layout_constraintEnd_toStartOf="@+id/button_sign_out"
+        app:layout_constraintEnd_toStartOf="@+id/button_switch_account"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@+id/view_stat">
         <androidx.appcompat.widget.AppCompatImageView
@@ -223,9 +223,46 @@
         <androidx.appcompat.widget.AppCompatTextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/px18"
+            android:ellipsize="end"
+            android:layout_marginStart="@dimen/px12"
+            android:maxLines="1"
             android:duplicateParentState="true"
             android:text="@string/my_space"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textSize="@dimen/px27" />
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/button_switch_account"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/px7"
+        android:layout_marginEnd="@dimen/px7"
+        android:background="@drawable/bg_hongguo_btn_detail"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/px10"
+        android:paddingEnd="@dimen/px10"
+        android:paddingTop="@dimen/px20"
+        android:paddingBottom="@dimen/px20"
+        app:layout_constraintEnd_toStartOf="@+id/button_sign_out"
+        app:layout_constraintStart_toEndOf="@+id/button_view_space"
+        app:layout_constraintTop_toTopOf="@+id/button_view_space">
+        <androidx.appcompat.widget.AppCompatImageView
+            android:layout_width="@dimen/px34"
+            android:layout_height="@dimen/px34"
+            android:duplicateParentState="true"
+            app:srcCompat="@drawable/ic_switch_account"
+            app:tint="?android:attr/textColorPrimary" />
+        <androidx.appcompat.widget.AppCompatTextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:layout_marginStart="@dimen/px12"
+            android:maxLines="1"
+            android:duplicateParentState="true"
+            android:text="@string/account_switch_action"
             android:textColor="?android:attr/textColorPrimary"
             android:textSize="@dimen/px27" />
     </LinearLayout>
@@ -245,7 +282,7 @@
         android:paddingTop="@dimen/px20"
         android:paddingBottom="@dimen/px20"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toEndOf="@+id/button_view_space"
+        app:layout_constraintStart_toEndOf="@+id/button_switch_account"
         app:layout_constraintTop_toTopOf="@+id/button_view_space">
         <androidx.appcompat.widget.AppCompatImageView
             android:layout_width="@dimen/px34"
@@ -256,7 +293,9 @@
         <androidx.appcompat.widget.AppCompatTextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/px18"
+            android:ellipsize="end"
+            android:layout_marginStart="@dimen/px12"
+            android:maxLines="1"
             android:duplicateParentState="true"
             android:text="@string/sign_out"
             android:textColor="?android:attr/textColorPrimary"

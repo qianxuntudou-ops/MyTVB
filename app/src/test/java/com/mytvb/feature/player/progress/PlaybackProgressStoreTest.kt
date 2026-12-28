@@ -11,6 +11,8 @@ class PlaybackProgressStoreTest {
 
     @Before
     fun setUp() {
+        // 默认按未登录取键（无 mid 前缀）；账号隔离用例各自注入 currentMidProvider
+        PlaybackProgressStore.currentMidProvider = { null }
         PlaybackProgressStore.attach(fakePrefs)
     }
 
@@ -104,6 +106,55 @@ class PlaybackProgressStoreTest {
     fun unknownBvidReturnsZero() {
         assertEquals(0L, PlaybackProgressStore.getPosition("BV1none", 1L))
         assertEquals(0L, PlaybackProgressStore.getPosition(""))
+    }
+
+    @Test
+    fun loggedInKeysAreMidScoped_switchAccountCannotReadOthersProgress() {
+        PlaybackProgressStore.currentMidProvider = { 111L }
+        PlaybackProgressStore.savePosition("BV1iso", 1L, 30_000L, 600_000L)
+        PlaybackProgressStore.rememberWatchedPage("BV1iso", 1L)
+
+        // SP 键带 mid 前缀
+        assertEquals(30_000L, fakePrefs.store["111|BV1iso"])
+        assertEquals(30_000L, fakePrefs.store["111|BV1iso#1"])
+        assertEquals(1L, fakePrefs.store["last_page:111|BV1iso"])
+
+        // 切到账号 B：读不到 A 的进度
+        PlaybackProgressStore.currentMidProvider = { 222L }
+        assertEquals(0L, PlaybackProgressStore.getPosition("BV1iso", 1L))
+        assertEquals(0L, PlaybackProgressStore.getPosition("BV1iso"))
+        assertEquals(0L, PlaybackProgressStore.getLastWatchedCid("BV1iso"))
+
+        // 切回 A（同 mid 往返）：进度原样可读
+        PlaybackProgressStore.currentMidProvider = { 111L }
+        assertEquals(30_000L, PlaybackProgressStore.getPosition("BV1iso", 1L))
+        assertEquals(30_000L, PlaybackProgressStore.getPosition("BV1iso"))
+        assertEquals(1L, PlaybackProgressStore.getLastWatchedCid("BV1iso"))
+    }
+
+    @Test
+    fun guestProgressNotVisibleAfterLogin() {
+        PlaybackProgressStore.currentMidProvider = { null }
+        PlaybackProgressStore.savePosition("BV1guest", 1L, 30_000L, 600_000L)
+        assertEquals(30_000L, PlaybackProgressStore.getPosition("BV1guest"))
+
+        // 登录后读不到游客存量键（无前缀，登录态只读 mid| 前缀键）
+        PlaybackProgressStore.currentMidProvider = { 333L }
+        assertEquals(0L, PlaybackProgressStore.getPosition("BV1guest", 1L))
+        assertEquals(0L, PlaybackProgressStore.getPosition("BV1guest"))
+    }
+
+    @Test
+    fun sameMidRoundTripKeepsProgress() {
+        PlaybackProgressStore.currentMidProvider = { 444L }
+        PlaybackProgressStore.savePosition("BV1rt", 2L, 88_000L, 600_000L)
+
+        // 同一 mid 下重读、清后再写、重 attach 装载，读回一致
+        assertEquals(88_000L, PlaybackProgressStore.getPosition("BV1rt", 2L))
+        PlaybackProgressStore.attach(fakePrefs)
+        PlaybackProgressStore.currentMidProvider = { 444L }
+        assertEquals(88_000L, PlaybackProgressStore.getPosition("BV1rt", 2L))
+        assertEquals(88_000L, PlaybackProgressStore.getPosition("BV1rt"))
     }
 
     /** 纯 JVM 内存 SharedPreferences（仅覆盖本 Store 用到的 Long 读写）。 */

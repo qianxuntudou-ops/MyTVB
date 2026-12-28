@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 用户卡「切换账号」按钮图标（双箭头互换，ic_logout 同款规格：36px / viewport 24 / 白色，
+     布局侧 app:tint 染 textColorPrimary） -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:height="36px"
+    android:width="36px"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#ffffff"
+        android:pathData="M6.99,11L3,15l3.99,4v-3H14v-2H6.99v-3zM21,9l-3.99,-4v3H10v2h7.01v3l3.99,-4z"/>
+</vector>

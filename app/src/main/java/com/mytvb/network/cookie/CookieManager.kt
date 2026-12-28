@@ -34,6 +34,9 @@ class CookieManager : CookieJar {
         private const val SESSION_PREFS_NAME = "network_session_store"
         private const val KEY_PROTECTED_COOKIE_BACKUP = "protected_cookie_backup"
         private const val COOKIE_CLEANUP_INTERVAL_MS = 5 * 60 * 1000L
+        private const val BILIBILI_DOMAIN = "bilibili.com"
+        /** 多账号切换写入身份 cookie 时的兜底有效期（与 parseCookie 缺省一致） */
+        private const val IDENTITY_COOKIE_TTL_MS = 365L * 24 * 60 * 60 * 1000
         private val PROTECTED_COOKIE_NAMES = setOf(
             "SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5"
         )
@@ -115,6 +118,39 @@ class CookieManager : CookieJar {
         val cookies = loadForRequest(httpUrl)
         if (cookies.isEmpty()) return null
         return cookies.joinToString("; ") { "${it.name}=${it.value}" }
+    }
+
+    /** 身份 cookie 四键的当前值（多账号名册快照用） */
+    fun getIdentityCookieValues(): Map<String, String> {
+        return PROTECTED_COOKIE_NAMES.mapNotNull { name ->
+            findCookie(name)?.let { name to it.value }
+        }.toMap()
+    }
+
+    /**
+     * 多账号切换：只替换身份 cookie 四键（先移除旧值防混号残留，缺失的键不写回），
+     * buvid 之类的设备 cookie 不动。写入后立即持久化并让会话探测失效。
+     */
+    fun replaceIdentityCookies(values: Map<String, String>) {
+        com.mytvb.network.session.RequestSessionScope.invalidate()
+        cookieCache.forEach { (_, cookies) ->
+            cookies.removeAll { it.name in PROTECTED_COOKIE_NAMES }
+        }
+        cookieCache.keys.removeAll { key -> cookieCache[key].isNullOrEmpty() }
+        val expiresAt = System.currentTimeMillis() + IDENTITY_COOKIE_TTL_MS
+        PROTECTED_COOKIE_NAMES.forEach { name ->
+            val value = values[name]?.trim()
+            if (!value.isNullOrBlank()) {
+                upsertCookie(
+                    Cookie.Builder()
+                        .name(name).value(value)
+                        .domain(BILIBILI_DOMAIN).path("/")
+                        .expiresAt(expiresAt)
+                        .build()
+                )
+            }
+        }
+        persistCookieCache(blocking = true)
     }
 
     fun clearCookies() {
@@ -320,6 +356,25 @@ class CookieManager : CookieJar {
             appSettings.putStringSetBlocking(KEY_COOKIES, cookieStrings)
         }
         persistProtectedCookieBackup(cookieStrings, blocking)
+        notifyRosterIdentityCookieChanged()
+    }
+
+    /**
+     * 多账号名册保鲜：身份 cookie 四键持久化后，把当前值同步进名册里已存在的当前 mid
+     * 条目（名册无该条目时不新建，新建由 AccountSwitcher.snapshotCurrent 负责）。
+     * 名册写的是独立 SP 键，不会反向触发 cookie 持久化，无递归；值一致时名册内部跳过写盘。
+     */
+    private fun notifyRosterIdentityCookieChanged() {
+        val mid = getCookieValue("DedeUserID")?.trim()?.toLongOrNull() ?: return
+        if (mid <= 0L) return
+        val values = getIdentityCookieValues()
+        if (values.isEmpty()) return
+        runCatching {
+            com.mytvb.network.account.AccountSwitchers.roster
+                .onIdentityCookiesPersisted(mid, values)
+        }.onFailure {
+            AppLog.w(TAG, "roster identity cookie sync failed: ${it.message}")
+        }
     }
 
     private fun restoreProtectedCookiesFromBackupIfNeeded(context: Context): Int {

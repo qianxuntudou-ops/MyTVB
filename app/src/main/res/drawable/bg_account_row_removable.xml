@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 账号切换弹窗管理模式下「可移除账号」行卡的背景：整行即移除项（TV 端小按钮焦点太弱，
+     2026-12-28 用户要求整行红色选中框）。焦点/按压=雾底 + 红色整框描边（destructive 语义用
+     @color/red，不用主题色），常态=淡底 + 中性描边（与普通态 bg_account_row 一致）。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:exitFadeDuration="@android:integer/config_shortAnimTime">
+    <item android:state_focused="true">
+        <shape>
+            <solid android:color="?attr/focusFillColor" />
+            <stroke android:width="@dimen/px3" android:color="@color/red" />
+            <corners android:radius="@dimen/px15" />
+        </shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape>
+            <solid android:color="?attr/focusFillPressedColor" />
+            <stroke android:width="@dimen/px3" android:color="@color/red" />
+            <corners android:radius="@dimen/px15" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <solid android:color="?attr/buttonBackgroundColor" />
+            <stroke android:width="@dimen/px2" android:color="?attr/buttonStrokeColor" />
+            <corners android:radius="@dimen/px15" />
+        </shape>
+    </item>
+</selector>

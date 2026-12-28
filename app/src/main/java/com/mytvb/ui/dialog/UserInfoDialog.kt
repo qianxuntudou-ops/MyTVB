@@ -19,7 +19,7 @@ import com.mytvb.repository.UserRepository
 import com.mytvb.ui.activity.MainActivity
 import com.mytvb.feature.detail.UserSpaceFragment
 import com.mytvb.feature.user.FollowUserListFragment
-import com.mytvb.core.common.cache.FileCacheManager
+import com.mytvb.network.account.AccountSwitchers
 import com.mytvb.core.ui.image.ImageLoader
 import com.mytvb.core.common.format.NumberUtils
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +33,9 @@ import com.mytvb.core.ui.base.DialogWindowFit
 import com.mytvb.core.ui.focus.dispatchNavKeyWithSound
 
 class UserInfoDialog(context: Context) : AppCompatDialog(context, R.style.DialogTheme), KoinComponent {
+
+    /** 点「切换账号」按钮（只上抛意图；打开切换弹窗等动作由持有者接线） */
+    var onSwitchAccountClick: (() -> Unit)? = null
 
     private val binding = DialogUserInfoBinding.inflate(LayoutInflater.from(context))
     private val userRepository: UserRepository by inject()
@@ -92,10 +95,17 @@ class UserInfoDialog(context: Context) : AppCompatDialog(context, R.style.Dialog
                 openOverlay(UserSpaceFragment.newInstance(mid), "user_space")
             }
         }
-        binding.buttonSignOut.setOnClickListener {
-            sessionGateway.clearUserSession(reason = "userInfoDialog.signOut")
-            FileCacheManager.clearUserCaches()
+        binding.buttonSwitchAccount.setOnClickListener {
+            val callback = onSwitchAccountClick
             dismiss()
+            callback?.invoke()
+        }
+        binding.buttonSignOut.setOnClickListener {
+            // signOutCurrent = clearUserSession（含广播）+ 清用户缓存 + 把当前账号移出名册
+            scope.launch {
+                AccountSwitchers.default.signOutCurrent("userInfoDialog.signOut")
+                dismiss()
+            }
         }
     }
 

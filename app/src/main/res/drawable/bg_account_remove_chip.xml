@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 账号切换弹窗管理模式「移除」小胶囊：按钮语义（非列表条目）——焦点/按压整体高亮
+     雾底 + 红描边（-destructive 语义用 @color/red 描边，不用主题色），常态=透明底 + 红描边。
+     结构与 bg_dialog_cancel_button 同构（issue#183 同款焦点语言）。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:exitFadeDuration="@android:integer/config_shortAnimTime">
+    <item android:state_focused="true">
+        <shape>
+            <solid android:color="?attr/focusFillColor" />
+            <stroke android:width="@dimen/px3" android:color="@color/red" />
+            <corners android:radius="@dimen/px30" />
+        </shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape>
+            <solid android:color="?attr/focusFillPressedColor" />
+            <stroke android:width="@dimen/px3" android:color="@color/red" />
+            <corners android:radius="@dimen/px30" />
+        </shape>
+    </item>
+    <item>
+        <shape>
+            <solid android:color="@android:color/transparent" />
+            <stroke android:width="@dimen/px2" android:color="@color/red" />
+            <corners android:radius="@dimen/px30" />
+        </shape>
+    </item>
+</selector>
