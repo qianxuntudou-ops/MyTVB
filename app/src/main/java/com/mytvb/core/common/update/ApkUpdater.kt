@@ -732,11 +732,20 @@ object ApkUpdater {
         val appContext = context.applicationContext
         if (UpdateStorage.isInternalDir(appContext, apkFile.parentFile ?: apkFile)) {
             AppLog.i(TAG, "install via FileProvider path=${apkFile.absolutePath} size=${apkFile.length()}")
-            return withContext(Dispatchers.Main) {
-                runCatching { launchInstaller(appContext, apkFile) }
-                    .onFailure { AppLog.w(TAG, "install via FileProvider failed: ${it.message}") }
-                    .isSuccess
+            // API 24+ 系统安装器才认 FileProvider 的 content://，可正常拉起安装界面；
+            // 旧系统（API 23）安装器只认 file/package scheme，startActivity 必抛
+            // ActivityNotFoundException，改走 PackageInstaller Session 安装（API 21+ 可用，
+            // 不依赖 content URI）；24+ 上 launchInstaller 失败也回退 Session，兜住魔改 ROM。
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                val launched = withContext(Dispatchers.Main) {
+                    runCatching { launchInstaller(appContext, apkFile) }
+                        .onFailure { AppLog.w(TAG, "install via FileProvider failed: ${it.message}") }
+                        .isSuccess
+                }
+                if (launched) return true
+                AppLog.w(TAG, "FileProvider install failed, fallback to PackageInstaller session")
             }
+            return withContext(Dispatchers.IO) { installViaSession(appContext, apkFile) }
         }
         val submitted = withContext(Dispatchers.IO) { installViaSession(appContext, apkFile) }
         AppLog.i(TAG, "install via session path=${apkFile.absolutePath} submitted=$submitted")
