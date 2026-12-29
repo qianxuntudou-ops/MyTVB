@@ -1506,6 +1506,13 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
     }
 
     private fun checkForUpdate() {
+        // 「后台更新」召回：下载仍在进行时直接恢复进度弹窗（进度条呈当前最新进度并
+        // 继续实时刷新，按钮与原弹窗一致），不查网、不动检查条目状态——否则会落进
+        // showConfirmDialog 首行的 isBusy 守卫被静默吞掉，界面无任何反馈
+        if (UpdateFlowDialog.isDownloading) {
+            UpdateFlowDialog.resumeDownload(requireContext())
+            return
+        }
         val cooldown = ApkUpdater.cooldownLeftMs()
         if (cooldown > 0) {
             AppToast.show(requireContext(), getString(R.string.toast_try_later))
