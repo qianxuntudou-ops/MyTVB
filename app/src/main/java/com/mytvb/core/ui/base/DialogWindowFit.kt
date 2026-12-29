@@ -45,16 +45,24 @@ object DialogWindowFit {
     }
 
     /**
-     * 弹窗窗口跟随 Activity 隐藏系统栏。弹窗是独立焦点窗口，不继承 Activity 的
+     * 弹窗窗口跟随 Activity 的系统栏显隐。弹窗是独立焦点窗口，不继承 Activity 的
      * 沉浸状态：手机上 fill 弹窗一弹出，状态栏/导航栏就被系统按新焦点窗口的
      * 默认 insets 重新拉出来（表现为"弹窗一开手机 UI 就下来，关了才消失"）；
      * 电视无系统栏，此调用无副作用。BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
      * 让边缘滑出的系统栏半透明临时显示、几秒后自动收回，与 BaseActivity 同款。
+     *
+     * 宿主沉浸（[followHostFullscreen]=true）时 hide；宿主显示系统栏（竖屏模式
+     * 普通页面）时跟随 show 并同步状态栏图标深浅，不再强行 hide。
      */
     private fun followHostImmersive(w: Window) {
-        if (!followHostFullscreen) return
         val decor = w.decorView ?: return
-        WindowCompat.getInsetsController(w, decor).apply {
+        val controller = WindowCompat.getInsetsController(w, decor)
+        if (!followHostFullscreen) {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            controller.isAppearanceLightStatusBars = followHostLightStatusBars
+            return
+        }
+        controller.apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsetsCompat.Type.systemBars())
         }
@@ -102,11 +110,19 @@ object DialogWindowFit {
     }
 
     /**
-     * 宿主全屏开关镜像（默认开=沉浸），由 BaseActivity.applyFullscreenMode
-     * 随设置项同步。用户显式关掉全屏时弹窗跟随显示系统栏，不强行 hide。
+     * 宿主沉浸镜像（默认开=沉浸），由 BaseActivity.applyFullscreenMode 随当前
+     * 系统栏路径同步（竖屏模式普通页面=false，其余=true）。false 时弹窗跟随
+     * 显示系统栏，不强行 hide。
      */
     @Volatile
     var followHostFullscreen: Boolean = true
+
+    /**
+     * 宿主状态栏图标深浅镜像（true=浅色底配深图标），由 BaseActivity 显示系统栏
+     * 路径按主题浅色判定同步；弹窗跟随 show 时套用，避免焦点窗口切换后外观跳变。
+     */
+    @Volatile
+    var followHostLightStatusBars: Boolean = false
 
     /**
      * 诊断：弹窗显示后按"首帧 / +0.8s / +2.5s"三次记录当时的 density、实测宽高与窗口

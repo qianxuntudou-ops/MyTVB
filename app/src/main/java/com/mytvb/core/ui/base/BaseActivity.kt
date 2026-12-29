@@ -120,6 +120,12 @@ abstract class BaseActivity<VB : ViewBinding> : AppCompatActivity() {
         ) {
             createdOrientation = newConfig.orientation
             recreate()
+            return
+        }
+        // 不重建的页面（如竖屏半屏播放器）横↔竖形态切换时重放系统栏显隐，
+        // 半屏（显示状态栏）↔横屏全屏（沉浸）即时切换不残留
+        if (!initialFullscreenModeDeferred) {
+            applyFullscreenMode()
         }
     }
 
@@ -131,7 +137,11 @@ abstract class BaseActivity<VB : ViewBinding> : AppCompatActivity() {
         val baseRight = root.paddingRight
         val baseBottom = root.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            val topExtra = if (UiOrientation.isPortraitScreen(resources) && isFullscreenEnabled()) {
+            // 仅沉浸路径补挖孔 padding；显示状态栏时 decor fit true，系统自动让位，
+            // 再补 padding 会与系统让位叠加出双倍空白
+            val topExtra = if (!UiOrientation.shouldShowSystemBars(this@BaseActivity) &&
+                UiOrientation.isPortraitScreen(resources)
+            ) {
                 insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout()).top
             } else {
                 0
@@ -232,19 +242,32 @@ abstract class BaseActivity<VB : ViewBinding> : AppCompatActivity() {
     }
 
     private fun applyFullscreenMode() {
-        // 弹窗跟随宿主全屏开关：用户显式关全屏时，弹窗不强行 hide 系统栏
-        DialogWindowFit.followHostFullscreen = isFullscreenEnabled()
-        if (isFullscreenEnabled()) {
+        // 竖屏模式下普通页面显示系统状态栏，仅全屏播放（横屏形态）保持沉浸；
+        // 横屏模式恒沉浸，与历史行为一致。
+        val immersive = !UiOrientation.shouldShowSystemBars(this)
+        // 弹窗跟随宿主沉浸状态：宿主显示系统栏时，弹窗同样不 hide
+        DialogWindowFit.followHostFullscreen = immersive
+        if (immersive) {
             WindowCompat.setDecorFitsSystemWindows(window, false)
             enterImmersiveFullscreen()
         } else {
             WindowCompat.setDecorFitsSystemWindows(window, true)
+            DialogWindowFit.followHostLightStatusBars = isLightTheme()
             showSystemBars()
         }
     }
 
-    private fun isFullscreenEnabled(): Boolean {
-        return appSettings.getCachedString("fullscreen_app") != "关"
+    /**
+     * 当前主题是否浅色：解析主题 backgroundColor 亮度判定，与弹窗遮罩
+     * （[DialogWindowFit.resolveDimBackground]）同源，白主题下状态栏图标用深色。
+     */
+    private fun isLightTheme(): Boolean {
+        val tv = android.util.TypedValue()
+        if (!theme.resolveAttribute(R.attr.backgroundColor, tv, true)) return false
+        val bg = tv.data and 0xFFFFFF
+        val luminance =
+            (0.299 * (bg shr 16 and 0xFF) + 0.587 * (bg shr 8 and 0xFF) + 0.114 * (bg and 0xFF)) / 255.0
+        return luminance > 0.5
     }
 
     private fun enterImmersiveFullscreen() {
@@ -256,6 +279,7 @@ abstract class BaseActivity<VB : ViewBinding> : AppCompatActivity() {
 
     private fun showSystemBars() {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = isLightTheme()
         controller.show(WindowInsetsCompat.Type.systemBars())
     }
 }

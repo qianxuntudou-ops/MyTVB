@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
 /**
  * 竖屏播放页半屏控制器（方案 B）：
  * - 仅在用户选择「竖屏」模式（[UiOrientation.isPortraitMode]）时挂载，横屏模式零开销、零影响。
- * - 将 [PlayerActivity] 原全屏播放舞台装入「顶部挖孔占位 + 16:9 播放舞台 + 下半区 3 Tab 面板」容器：
+ * - 将 [PlayerActivity] 原全屏播放舞台装入「16:9 播放舞台 + 下半区 3 Tab 面板」容器：
  *   - 竖屏态：上方 16:9 小窗播放 + 紧凑控制栏 + 右下角手动全屏按钮；下方展示「简介 / 评论 / 推荐」。
  *   - 手动全屏横屏态：旋转到 sensorLandscape，隐藏下半区并恢复完整 TV 控制栏，ExoPlayer 与弹幕原地不断流。
  *   - 横屏临时全屏按返回键 / 点退出全屏按钮：无缝退回竖屏半屏态。
@@ -81,7 +81,6 @@ internal class PortraitPlayerHalfScreenController(
 
     private var attached = false
     private var playerStage: View? = null
-    private var cutoutSpacer: View? = null
     private var panelBinding: ViewPortraitPlayerPanelBinding? = null
     private var fullscreenButton: ImageView? = null
     private var latestCutoutTopPx: Int = 0
@@ -132,17 +131,14 @@ internal class PortraitPlayerHalfScreenController(
         attached = true
         playerStage = bindingRoot
 
-        // 把原播放根视图装进纵向壳容器（上方挖孔垫片 + 播放舞台 + 下方 3 Tab 面板）
+        // 把原播放根视图装进纵向壳容器（播放舞台 + 下方 3 Tab 面板）。
+        // 竖屏模式显示状态栏（decor fit true），窗口顶从状态栏下沿开始，
+        // 无需挖孔垫片；横屏全屏态沉浸铺满，同样不需要。
         contentParent.removeView(bindingRoot)
         val outer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(0xFF000000.toInt())
         }
-        val spacer = View(activity).apply {
-            setBackgroundColor(0xFF000000.toInt())
-        }
-        cutoutSpacer = spacer
-        outer.addView(spacer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0))
         outer.addView(
             bindingRoot,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -159,7 +155,7 @@ internal class PortraitPlayerHalfScreenController(
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
 
-        // 监听手机顶部挖孔高度，仅竖屏半屏态垫在视频舞台上方
+        // 监听挖孔 insets 变化（分屏/折叠态等）触发舞台重排
         ViewCompat.setOnApplyWindowInsetsListener(outer) { _, insets ->
             val top = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout()).top
             if (top != latestCutoutTopPx) {
@@ -307,16 +303,11 @@ internal class PortraitPlayerHalfScreenController(
     private fun applyCurrentOrientationLayout() {
         val stage = playerStage ?: return
         val panel = panelBinding ?: return
-        val spacer = cutoutSpacer ?: return
         val isPortrait = activity.resources.isPortraitScreen()
         val dm = activity.resources.displayMetrics
 
         if (isPortrait) {
             temporaryLandscapeFullscreen = false
-            spacer.layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                latestCutoutTopPx
-            )
             val stageHeight = (dm.widthPixels * 9f / 16f).toInt().coerceAtLeast(1)
             stage.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -329,7 +320,6 @@ internal class PortraitPlayerHalfScreenController(
             }
             applyCompactControllerStyle(true)
         } else {
-            spacer.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0)
             stage.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT

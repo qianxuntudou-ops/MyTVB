@@ -3,6 +3,7 @@ package com.mytvb.core.ui.base
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.content.res.Resources
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.common.settings.AppSettingsDataStore
@@ -38,6 +39,17 @@ object UiOrientation {
     }
 
     fun isPortraitMode(): Boolean = cachedValue == VALUE_PORTRAIT
+
+    /**
+     * 当前 Activity 是否应显示系统状态栏：竖屏模式（用户偏好）且窗口实际处于
+     * 竖屏形态。竖屏模式下除全屏播放视频外都应显示状态栏；半屏播放切横屏全屏
+     * （configuration=landscape）或横屏模式时为 false，走沉浸路径。
+     * BaseActivity 与 [com.mytvb.core.ui.system.ViewUtils] 共用此判定。
+     */
+    fun shouldShowSystemBars(activity: Activity): Boolean {
+        return isPortraitMode() &&
+            activity.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+    }
 
     /** 当前实际物理显示窗口是否处于竖屏形态（基于当前展示的宽/高像素，非用户偏好）。 */
     fun isPortraitScreen(resources: Resources): Boolean {
