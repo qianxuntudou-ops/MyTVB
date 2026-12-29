@@ -262,6 +262,10 @@ class VideoPlayerViewModel(
                 .getOrNull()
                 ?.getCachedString("ipv4_only") != "关"
         }
+        // 播放 DNS 进程内缓存（TTL 300s、上限 64 host、LRU）：低配设备 SYSTEM 解析每次
+        // 10~16s（cdn_net dns=16028ms），音视频流每几十秒 new 连接即重查 DNS 撞穿缓冲。
+        // 套在 ipv4 过滤内侧：缓存存 SYSTEM 原始结果，ipv4_only 开关切换即时生效。
+        private val playbackDns: CachingDns = CachingDns()
         private val playerOkHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .connectTimeout(5, TimeUnit.SECONDS)
@@ -271,7 +275,7 @@ class VideoPlayerViewModel(
                     override fun lookup(hostname: String): List<java.net.InetAddress> {
                         val host = hostname.trim()
                         if (host.isBlank()) throw java.net.UnknownHostException("hostname is blank")
-                        val addresses = okhttp3.Dns.SYSTEM.lookup(host)
+                        val addresses = playbackDns.lookup(host)
                         if (!ipv4OnlyEnabled()) return addresses
                         val ipv4 = addresses.filterIsInstance<java.net.Inet4Address>()
                         if (ipv4.isNotEmpty()) return ipv4
