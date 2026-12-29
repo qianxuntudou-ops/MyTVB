@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import androidx.annotation.OptIn
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -50,6 +51,11 @@ class RadioPlayerController(
     private val repository: RadioCatalogRepository,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val watchdogTimeoutMs: Long = 20_000L,
+    /** 屏幕亮灭探测，可注入测试；默认读 PowerManager.isInteractive，拿不到按亮屏处理（维持原超时行为）。 */
+    internal val isScreenInteractive: () -> Boolean = {
+        (context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager)
+            ?.isInteractive ?: true
+    },
 ) {
     private val appContext: Context = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -64,6 +70,22 @@ class RadioPlayerController(
     private var alreadyRefreshed: Boolean = false
     private var hasStarted: Boolean = false
     private var watchdogRunnable: Runnable? = null
+
+    /** 看门狗到期分流：息屏冻结自续 / 亮屏照常换线失败（机制见 [RadioWatchdogGate]）。 */
+    private val watchdogGate = RadioWatchdogGate(
+        isScreenInteractive = isScreenInteractive,
+        onSuspend = {
+            AppLog.w(
+                TAG,
+                "radio_watchdog suspend screen_off: 息屏限网冻结换线，自续 ${watchdogTimeoutMs}ms " +
+                    "台=${currentStation?.name} 线路=${currentSourceIndex + 1}",
+            )
+            armWatchdog()
+        },
+        onExpire = {
+            handleError(TimeoutException("线路 ${currentSourceIndex + 1} ${watchdogTimeoutMs}ms 内未起播"))
+        },
+    )
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -434,6 +456,13 @@ class RadioPlayerController(
     private fun markFailed(station: RadioStation, error: Throwable) {
         cancelWatchdog()
         if (playerInitialized) {
+            // 全线路失败要连同后台播放一起收尾：照 stop() 的现成停止路径先停服务、释放 session，
+            // 否则息屏后台播放失败后前台服务与通知残留。前台失败时 session 未挂：
+            // isAttachedTo=false 不动服务，detach() 对无会话是幂等空操作，无副作用。
+            if (PlaybackSessionCoordinator.isAttachedTo(player)) {
+                PlaybackService.stop(appContext)
+            }
+            PlaybackSessionCoordinator.detach(player)
             player.playWhenReady = false
             player.stop()
         }
@@ -451,7 +480,7 @@ class RadioPlayerController(
         val runnable = Runnable {
             watchdogRunnable = null
             if (generation != expectedGeneration || currentSourceIndex != expectedIndex) return@Runnable
-            handleError(TimeoutException("线路 ${expectedIndex + 1} ${watchdogTimeoutMs}ms 内未起播"))
+            watchdogGate.onTimeout()
         }
         watchdogRunnable = runnable
         mainHandler.postDelayed(runnable, watchdogTimeoutMs)
@@ -485,6 +514,26 @@ class RadioPlayerController(
                 current = current.cause
             }
             return null
+        }
+    }
+}
+
+/**
+ * 看门狗到期分流（无 Android 依赖，单测直测）：
+ * 电视息屏待机时系统限网，流迟迟起不来不代表线路坏——息屏中到期走 [onSuspend]
+ * （宿主自续同长看门狗，不 handleError/markFailed），亮屏走 [onExpire] 照常换线/失败。
+ * 每次到期重新判定，亮屏后下一次到期自然恢复前台行为，无需额外恢复逻辑。
+ */
+internal class RadioWatchdogGate(
+    private val isScreenInteractive: () -> Boolean,
+    private val onSuspend: () -> Unit,
+    private val onExpire: () -> Unit,
+) {
+    fun onTimeout() {
+        if (isScreenInteractive()) {
+            onExpire()
+        } else {
+            onSuspend()
         }
     }
 }
