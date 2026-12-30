@@ -1,5 +1,6 @@
 package com.mytvb.feature.search
 
+import android.app.SearchManager
 import android.content.Context
 import android.text.Editable
 import android.text.TextWatcher
@@ -93,6 +94,7 @@ class SearchNewFragment :
 
     companion object {
         private const val TAG = "SearchFocus"
+        internal const val EXTERNAL_SEARCH = "external_search"
         private const val ARG_KEYWORD = "keyword"
         private const val SEARCH_PANEL_FOCUS_DELAY_MS = 48L
 
@@ -150,6 +152,13 @@ class SearchNewFragment :
     }
 
     override fun initObserver() {
+        // 只有侧栏搜索页接收外部请求，详情标签打开的临时搜索页不抢监听。
+        if (arguments?.containsKey(ARG_KEYWORD) != true) {
+            parentFragmentManager.setFragmentResultListener(EXTERNAL_SEARCH, viewLifecycleOwner) { _, result ->
+                result.getString(SearchManager.QUERY)?.let { performSearch(it, saveHistory = false) }
+            }
+        }
+
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.hotSearchWords.collectLatest { words ->
@@ -485,7 +494,7 @@ class SearchNewFragment :
         }
     }
 
-    private fun performSearch(keyword: String) {
+    private fun performSearch(keyword: String, saveHistory: Boolean = true) {
         var normalized = keyword.trim()
         if (normalized.isEmpty()) {
             // 空输入直接搜索时回退到官方默认词（与输入框占位一致），仍无词才提示
@@ -517,7 +526,7 @@ class SearchNewFragment :
             return
         }
 
-        pendingHistoryKeyword = normalized
+        if (saveHistory) pendingHistoryKeyword = normalized
         viewModel.searchAll(normalized, currentOrder)
     }
 
