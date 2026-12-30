@@ -76,7 +76,7 @@ class MarmotX5WebViewClient(
         if (url.contains("tv-web")) return
         // CCTV 原生播放页（createLivePlayer 自构 HTML）：不注入 tv.user.js，避免与 CCTV 播放器脚本冲突
         if (url.contains(MarmotSystemWebViewClient.MYBILI_CCTV_NATIVE_MARKER)) return
-        val script = MarmotLiveData.readFileWithFallback(context, "tv-web/js/tv.user.js")
+        val script = MarmotLiveData.readAssetText(context, "tv-web/js/tv.user.js")
         if (script.isBlank()) {
             Log.w(TAG, "tv.user.js 为空，跳过注入")
             return
@@ -156,7 +156,7 @@ class MarmotX5WebViewClient(
         // tvImg=1 图片
         if (url.endsWith("tvImg=1")) {
             val fileName = url.substring(tvWebIndex, url.indexOf("?"))
-            val stream = MarmotLiveData.readStreamWithFallback(context, fileName) ?: return null
+            val stream = MarmotLiveData.openAssetStream(context, fileName) ?: return null
             return WebResourceResponse("image/jpeg", UTF8, stream)
         }
         var cleanUrl = url
@@ -166,21 +166,21 @@ class MarmotX5WebViewClient(
         Log.d(TAG, "本地资源: $fileName")
         return when {
             cleanUrl.endsWith(".js") -> {
-                val stream = MarmotLiveData.readStreamWithFallback(context, fileName) ?: return null
+                val stream = MarmotLiveData.openAssetStream(context, fileName) ?: return null
                 WebResourceResponse("text/javascript", UTF8, stream)
             }
             cleanUrl.endsWith(".css") -> {
-                val stream = MarmotLiveData.readStreamWithFallback(context, fileName) ?: return null
+                val stream = MarmotLiveData.openAssetStream(context, fileName) ?: return null
                 WebResourceResponse("text/css", UTF8, stream)
             }
             cleanUrl.endsWith(".html") -> {
-                val html = MarmotLiveData.readFileWithFallback(context, fileName)
+                val html = MarmotLiveData.readAssetText(context, fileName)
                 val replaced = html.replace("base.js", "basex.js")
                 WebResourceResponse("text/html", UTF8,
                     ByteArrayInputStream(replaced.toByteArray(Charset.defaultCharset())))
             }
             cleanUrl.endsWith(".woff2") -> {
-                val stream = MarmotLiveData.readStreamWithFallback(context, fileName) ?: return null
+                val stream = MarmotLiveData.openAssetStream(context, fileName) ?: return null
                 WebResourceResponse("font/woff2", UTF8, stream)
             }
             else -> null

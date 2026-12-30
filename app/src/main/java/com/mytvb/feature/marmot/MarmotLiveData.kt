@@ -9,16 +9,15 @@ import com.mytvb.core.common.log.AppLog
 import com.mytvb.feature.marmot.domain.MarmotModels.DataWrapper
 import com.mytvb.feature.marmot.domain.MarmotModels.Live
 import com.mytvb.feature.marmot.domain.MarmotModels.Vod
-import java.io.File
 
 /**
  * 频道数据管理与切台导航（对标参考 utao `UpdateService.initTvData` + `liveNext` + `FileUtil.readExt`）。
  *
- * - [load] 读取 tv-web 频道表（tv2.json），构建 index/tag/url 三个导航 Map。
+ * - [load] 读取 APK 内置 tv-web 频道表（assets/tv2.json），构建 index/tag/url 三个导航 Map。
  * - [liveNext] 四向环形切台（up/down/left/right）。
- * - [readFileWithFallback] 读取 tv-web 资源：优先 filesDir/tv-web（云端更新后），无则 assets/tv-web（内置种子）。
+ * - [readAssetText]/[openAssetStream] 读取 APK 内置 tv-web 资源（assets/tv-web，预置不变）。
  *
- * 【备用频道源（未启用）】：tv2.json 供给全灭（云端+assets 种子都失效）时的 Plan B 是
+ * 【备用频道源（未启用）】：内置 tv2.json 供给全灭时的 Plan B 是
  * 备用直播源（涛涛TV 订阅存档，直链 m3u8 形态）——快照与逐步切换手册见
  * `docs/backup-live-source-README.md`；启用时在 [load] 的兜底链尾部接入解析合并
  * （模式参照 [mergeExtraChannels]），并在 `MarmotLiveActivity.playCurrent()` 补直链播放分支。
@@ -49,30 +48,21 @@ object MarmotLiveData {
     @Synchronized
     fun load(context: Context): Boolean {
         if (loaded) return true
-        // 打印两份数据源的可达性/大小，方便定位「频道数据加载失败」到底是哪一份数据出问题
-        val localFile = File(context.filesDir, TV_JSON_PATH)
-        val assetsReachable = runCatching {
+        val assetsLen = runCatching {
             context.assets.open(TV_JSON_PATH).use { it.readBytes().size }
         }.getOrNull()
-        AppLog.i(TAG, "load: filesDir=${localFile.absolutePath} exists=${localFile.exists()} len=${localFile.length()}; assetsLen=$assetsReachable")
-        Log.i(TAG, "load: filesDir exists=${localFile.exists()} len=${localFile.length()}; assetsLen=$assetsReachable")
+        AppLog.i(TAG, "load: assetsLen=$assetsLen")
+        Log.i(TAG, "load: assetsLen=$assetsLen")
 
         val type = object : TypeToken<DataWrapper<Live>>() {}.type
-        // 解析+校验频道表：优先 filesDir（云端更新后），解析失败/空则回退 assets 内置种子，
-        // 再失败才判定加载失败。避免 filesDir 写入半截/损坏的 tv2.json 导致「频道数据加载失败」。
-        val parsed: List<Live>? = parseTvTable(context, TV_JSON_PATH, type, preferAssets = false)
-            ?: run {
-                AppLog.w(TAG, "filesDir 频道表不可用，回退 assets 内置种子")
-                Log.w(TAG, "filesDir 频道表不可用，回退 assets 内置种子")
-                parseTvTable(context, TV_JSON_PATH, type, preferAssets = true)
-            }
-        val list = parsed
+        // tv-web 资源全部随 APK 内置、仅从 assets 读取（不再有云端热更新覆盖）。
+        val list = parseTvTable(context, TV_JSON_PATH, type)
         if (list.isNullOrEmpty()) {
-            AppLog.e(TAG, "频道表加载失败（filesDir + assets 均不可用），filesDir.exists=${localFile.exists()} assetsLen=$assetsReachable")
-            Log.e(TAG, "频道表加载失败（filesDir + assets 均不可用）")
+            AppLog.e(TAG, "频道表加载失败（assets 内置 tv2.json 不可用），assetsLen=$assetsLen")
+            Log.e(TAG, "频道表加载失败（assets 内置 tv2.json 不可用）")
             return false
         }
-        // 合并代码化补充频道（兜底：tv2.json 可能被第三方云端热更新覆盖，
+        // 合并代码化补充频道（兜底：tv2.json 是 APK 预置表，
         // 央视频超清组 4K/8K/CGTN/剧场以代码表为准，按 URL 去重幂等）
         val mergedList = mergeExtraChannels(list)
         return try {
@@ -105,27 +95,21 @@ object MarmotLiveData {
     }
 
     /**
-     * 从单一来源（filesDir 或 assets）读取+解析+校验频道表。
+     * 从 assets 读取+解析+校验频道表。
      *
-     * 与 [readFileWithFallback] 不同：后者只在「文件读抛异常」时回退，
-     * 一旦云端更新写入了半截/损坏的 tv2.json，readText 成功但内容非法，
-     * 解析会在 [load] 抛异常却已错过 assets 兜底。这里把「读取+解析+校验」
-     * 合并为一个原子单元，任一环节失败即返回 null，由 [load] 决定回退策略。
+     * 把「读取+解析+校验」合并为一个原子单元，任一环节失败即返回 null，
+     * 由 [load] 判定加载失败（tv2.json 为 APK 内置资源，不存在运行时覆盖）。
      *
-     * @param preferAssets true=强制只读 assets 内置种子（filesDir 损坏时回退用）；
-     *                     false=只读 filesDir（云端更新后的，可能损坏）。
      * @return 解析成功且非空返回分组列表；否则 null。
      */
     private fun parseTvTable(
         context: Context,
         path: String,
-        type: java.lang.reflect.Type,
-        preferAssets: Boolean
+        type: java.lang.reflect.Type
     ): List<Live>? {
-        val source = if (preferAssets) "assets" else "filesDir"
-        val json = if (preferAssets) readAssets(context, path) else readFileDir(context, path)
+        val json = readAssets(context, path)
         if (json.isNullOrBlank()) {
-            AppLog.w(TAG, "parseTvTable($source): 内容为空或读取失败")
+            AppLog.w(TAG, "parseTvTable(assets): 内容为空或读取失败")
             return null
         }
         return try {
@@ -134,29 +118,17 @@ object MarmotLiveData {
             if (list.isNullOrEmpty()) {
                 // data 为空但未抛异常：典型是 Gson 反射不到字段（R8 keep 缺失），JSON 本身可能合法。
                 // 打印 json 前缀以便区分「文件损坏」与「反射置 null」。
-                AppLog.w(TAG, "parseTvTable($source): data 为空（json 长度=${json.length} 前 80 字符=${json.take(80)}）")
+                AppLog.w(TAG, "parseTvTable(assets): data 为空（json 长度=${json.length} 前 80 字符=${json.take(80)}）")
                 null
             } else {
-                AppLog.i(TAG, "parseTvTable($source): 解析成功 ${list.size} 个分组")
+                AppLog.i(TAG, "parseTvTable(assets): 解析成功 ${list.size} 个分组")
                 list
             }
         } catch (t: Throwable) {
-            AppLog.w(TAG, "parseTvTable($source): 解析失败 ${t.javaClass.simpleName}: ${t.message}（json 前 80 字符=${json.take(80)}）", t)
-            Log.w(TAG, "频道表解析失败(preferAssets=$preferAssets): ${t.message}")
-            // filesDir 文件损坏：删除，避免下次再被 readFileWithFallback 优先选中。
-            if (!preferAssets) {
-                runCatching { File(context.filesDir, path).delete() }
-                    .onFailure { AppLog.w(TAG, "删除损坏的 filesDir tv2.json 失败: ${it.message}") }
-            }
+            AppLog.w(TAG, "parseTvTable(assets): 解析失败 ${t.javaClass.simpleName}: ${t.message}（json 前 80 字符=${json.take(80)}）", t)
+            Log.w(TAG, "频道表解析失败(assets): ${t.message}")
             null
         }
-    }
-
-    /** 读 filesDir/<path>，文件不存在/为空/读异常返回 null。 */
-    private fun readFileDir(context: Context, path: String): String? {
-        val f = File(context.filesDir, path)
-        if (!f.exists() || f.length() == 0L) return null
-        return runCatching { f.readText() }.getOrNull()
     }
 
     /** 读 assets/<path>，不存在/读异常返回 null。 */
@@ -231,25 +203,12 @@ object MarmotLiveData {
         }
     }
 
-    /**
-     * 读取 tv-web 资源：优先 filesDir/tv-web（云端更新后的），无则 assets/tv-web（内置种子）。
-     * 对应参考 `FileUtil.readExt` 的优先级（filesDir → assets 兜底）。
-     */
-    fun readFileWithFallback(context: Context, path: String): String {
-        // 1. filesDir/<path>（云端更新写入的位置）
-        readFileDir(context, path)?.let { return it }
-        // 2. assets/<path>（内置种子）
-        return readAssets(context, path) ?: ""
-    }
+    /** 读取内置 tv-web 文本资源（assets/tv-web）；不存在/读失败返回空串。 */
+    fun readAssetText(context: Context, path: String): String =
+        readAssets(context, path) ?: ""
 
-    /** 读取 tv-web 资源为 InputStream（用于 shouldInterceptRequest 返回二进制资源）。 */
-    fun readStreamWithFallback(context: Context, path: String): java.io.InputStream? {
-        val localFile = File(context.filesDir, path)
-        if (localFile.exists() && localFile.length() > 0) {
-            runCatching { return java.io.FileInputStream(localFile) }
-        }
-        return try {
-            context.assets.open(path)
-        } catch (t: Throwable) { null }
-    }
+    /** 打开内置 tv-web 二进制资源流（assets/tv-web），用于 shouldInterceptRequest。 */
+    fun openAssetStream(context: Context, path: String): java.io.InputStream? = try {
+        context.assets.open(path)
+    } catch (t: Throwable) { null }
 }

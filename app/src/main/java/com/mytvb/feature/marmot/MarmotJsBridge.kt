@@ -86,14 +86,14 @@ class MarmotJsBridge(
 
     /**
      * GET 请求或读本地资源（对标参考 `JsInterface.getJson`）。
-     * @param url http URL 走网络；否则读 filesDir/tv-web/<url> 或 assets/tv-web/<url>
+     * @param url http URL 走网络；否则读 assets/tv-web/<url>
      * @param header JSON 格式请求头（可为空字符串）
      */
     @JavascriptInterface
     fun getJson(url: String, header: String): String {
         if (!url.startsWith("http")) {
             val path = normalizeTvWebPath(url)
-            return MarmotLiveData.readFileWithFallback(context, path)
+            return MarmotLiveData.readAssetText(context, path)
         }
         return try {
             val req = Request.Builder().url(url).apply { applyHeaders(header) }.get().build()
@@ -111,7 +111,7 @@ class MarmotJsBridge(
     fun postJson(url: String, header: String, body: String): String {
         if (!url.startsWith("http")) {
             val path = normalizeTvWebPath(url)
-            return MarmotLiveData.readFileWithFallback(context, path)
+            return MarmotLiveData.readAssetText(context, path)
         }
         return try {
             val req = Request.Builder().url(url).apply { applyHeaders(header) }

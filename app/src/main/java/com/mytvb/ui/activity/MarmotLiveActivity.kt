@@ -60,7 +60,6 @@ import com.mytvb.feature.marmot.CloudChannelMerger
 import com.mytvb.feature.marmot.CloudChannelSource
 import com.mytvb.feature.marmot.EpgSource
 import com.mytvb.feature.marmot.LineSelector
-import com.mytvb.feature.marmot.MarmotCloudUpdate
 import com.mytvb.feature.marmot.MarmotJsBridge
 import com.mytvb.feature.marmot.MarmotLinePrefs
 import com.mytvb.feature.marmot.MarmotLiveData
@@ -449,18 +448,15 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     }
 
     override fun initData() {
-        // 协程：加载频道 + 播放首个频道；云端更新在首播发起后转后台执行
+        // 协程：加载频道 + 播放首个频道；网络源刷新在首播发起后转后台执行
         CoroutineScope(Dispatchers.Main).launch {
-            // 云端更新 tv-web 不在首播路径上串行等待：频道表有 assets 内置种子兜底，
-            // 而 MarmotCloudUpdate 的独立 client connectTimeout 有 30s——api.vonchange.com
-            // 慢/不可达时会把「点进直播到出画面」拖到半分钟。也不能与 load 并行：
-            // 解压 tv2.json 与 load 读取有竞态，半截文件会被 load 判损坏删除，
-            // 云端版本号却已记新，更新机制就此假死。故顺序固定为 load → playCurrent → 后台更新。
+            // tv-web 资源（含频道表 tv2.json）全部随 APK 内置，不再做云端下载/热更新；
+            // 首播路径只加载本地表。顺序固定为 load → playCurrent → 后台刷新网络源。
             // 1. 加载频道表
             val loaded = withContext(Dispatchers.IO) { MarmotLiveData.load(this@MarmotLiveActivity) }
             AppLog.i(TAG, "initData: 频道表加载结果=$loaded")
             if (!loaded) {
-                AppLog.e(TAG, "initData: 频道数据加载失败，请检查网络/明文流量权限/filesDir 是否损坏")
+                AppLog.e(TAG, "initData: 频道数据加载失败，请检查 APK 内置 tv2.json 是否完整")
                 AppToast.show(this@MarmotLiveActivity, R.string.activity_channel_load_failed)
                 return@launch
             }
@@ -473,8 +469,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             // CloudChannelMerger（纯函数），initData 缓存入口与 applyCloudUpdate 新鲜清单
             // 入口共用，保证组结构/收藏键体系一致。
             val allLives = MarmotLiveData.getLives()
-            // 先读磁盘缓存让列表秒出；后台拉最新版（下次进入生效，与 MarmotCloudUpdate
-            // 同模式，不阻塞首播）。直链 HLS 由 playCurrent 的 startDirectHlsLive 播放。
+            // 先读磁盘缓存让列表秒出；后台拉最新版并在拉到后立即热更（不阻塞首播）。
+            // 直链 HLS 由 playCurrent 的 startDirectHlsLive 播放。
             val cloudCached = CloudChannelSource.loadCached(this@MarmotLiveActivity)
             val mergedCloud = CloudChannelMerger.merge(cloudCached, allLives)
             var cctvIndex = 0
@@ -596,16 +592,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                 CctvPlayerPrefs.setLastPlayContextFavorites(this@MarmotLiveActivity, false)
             }
             playCurrent()
-            // 2. 首播已发起：后台更新 tv-web（版本变化下次进入生效，不打断当前播放）
-            launch {
-                val updated = withContext(Dispatchers.IO) {
-                    runCatching { MarmotCloudUpdate.checkAndUpdateRes(this@MarmotLiveActivity) }
-                        .onFailure { AppLog.e(TAG, "云端更新异常: ${it.javaClass.simpleName}: ${it.message}", it) }
-                        .getOrDefault(false)
-                }
-                AppLog.i(TAG, "initData: 云端更新结果=$updated（后台，下次进入生效）")
-            }
-            // 3. 后台刷新云端精选源（带镜像轮换；拉到新版立即生效，见 applyCloudUpdate）
+            // 2. 后台刷新云端精选源（带镜像轮换；拉到新版立即生效，见 applyCloudUpdate）
             launch {
                 val fresh = withContext(Dispatchers.IO) {
                     runCatching { CloudChannelSource.fetchAndCache(this@MarmotLiveActivity) }
@@ -618,7 +605,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     applyCloudUpdate(fresh)
                 }
             }
-            // 4. 后台拉取/解析 EPG 节目单（fanmingming e.xml，24h 磁盘缓存内不重复下载，
+            // 3. 后台拉取/解析 EPG 节目单（fanmingming e.xml，24h 磁盘缓存内不重复下载，
             //    进程内解析过则直接复用内存表；全部失败静默回落旧数据，不影响播放主干）。
             //    拉取完成若控制栏正开着，刷新当前频道行补出「正在播/下一期」
             launch {

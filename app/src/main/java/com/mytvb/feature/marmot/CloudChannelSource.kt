@@ -18,8 +18,8 @@ import java.net.URL
  * 设计要点：
  * - **镜像加速**：raw.githubusercontent.com 国内经常不通，按 [MIRRORS] 依次尝试
  *   （与 ApkUpdater 同款公益镜像：gh-proxy.com 等），GitHub 直连与 jsDelivr 垫底。
- * - **磁盘缓存**：拉成功即写 filesDir，下次启动先读缓存秒出列表，后台再刷新——
- *   与 MarmotCloudUpdate 的「下次生效」模式一致，不阻塞首播。
+ * - **磁盘缓存**：拉成功即写 filesDir，下次启动先读缓存秒出列表，后台再刷新并立即热更，
+ *   不阻塞首播。
  * - **分组**：按上游 group-title 分组（2026-12-01 起只有 央视/卫视/凤凰，
  *   筛选脚本已去掉地方台与其他），tag 加 "cloud_" 前缀避免与本地分组冲突。
  *   2026-12-11 起显示名不再带「网络源·」前缀（央视合并后列表只有这 3 组，无歧义）。

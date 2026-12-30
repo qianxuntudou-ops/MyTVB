@@ -1,6 +1,6 @@
 # CCTV 直播备用频道源（未启用）
 
-> 本目录是 **UTAO 云端（api.vonchange.com）频道表供给失败时的备用方案存档**。
+> 本目录是 **云端频道表供给不可用时的备用方案存档**。
 > 当前**未启用**：代码中没有任何路径读取本目录，APK 也不打包这些文件（仅进 git）。
 > 启用方法见下方「切换步骤」。
 
@@ -9,7 +9,7 @@
 2026-11-19 逆向「涛涛TV LIVE」APP（TVBox 魔改版，梆梆加固，产物存档见本机 `.trae/taotao-tv/`）
 时提取出的完整直播源订阅。涛涛TV 的做法：把一份 TVBox 格式的频道 txt 伪装成 `log.png`
 放在自己的 GitHub 仓库里当云端配置，APP 启动时拉取解析播放。我们把它原样抓下来存档，
-作为 UTAO 第三方云端（utao 项目，`MarmotCloudUpdate.kt`）停服时的 Plan B。
+作为未来云端频道表供给不可用时的 Plan B。
 
 - **本快照**：[backup-live-source-taotao.txt](backup-live-source-taotao.txt) —— 7879 行 / 约 7400 个地址 / 70 个分组（2026-11-19 抓取）
 - **快照来源**：`https://raw.githubusercontent.com/taoBox2620/taoBox2620/java/log.png`（实测 2026-11-19 返回 200；注意 **main 分支的同名文件已被作者删除 404**，只有 java 分支还活着，随时可能也被删——所以才有本快照）
@@ -66,17 +66,16 @@ GitHub 公开仓库 + 带 Release 发版链路，把这些源**内置进 APK 并
 直播入口，有下架/法律风险——这也是它与现用 UTAO 源的本质区别（tv2.json 的频道 URL 是
 各台官网页面，播放走官方端点解密）。所以：只存档、不打包、不启用，风险自担、启用需拍板。
 
-## 四、切换步骤（UTAO 失败时启用）
+## 四、切换步骤（内置供源失效时启用）
 
-前置判断：UTAO「失败」= `api.vonchange.com/utao/config/update.json` 长期不可达或不再
-更新 **且** 内置 assets/tv-web 种子频道表也失效（官网页改版播不了）。只是云端不更新、
-官网页还能播的，不需要切（assets 种子够用）。
+前置判断：APK 内置 assets/tv-web 频道表或官网页改版后播不了（直播链路整体失效）时，
+才考虑启用备用源。
 
 ### 步骤 1：把快照变成 App 可读的频道表供给
 
 把 [backup-live-source-taotao.txt](backup-live-source-taotao.txt) 挪到
 `app/src/main/assets/live/backup_taotao.txt`（约 +647KB APK 体积，注意体积权衡；或改为
-运行时从上面的 GitHub 订阅 URL 拉取 + filesDir 缓存，参照 `MarmotCloudUpdate.kt` 的
+运行时从上面的 GitHub 订阅 URL 拉取 + filesDir 缓存，参照 `CloudChannelSource.kt` 的
 下载缓存模式）。
 
 ### 步骤 2：解析 txt → Live/Vod 频道表
@@ -92,7 +91,7 @@ GitHub 公开仓库 + 带 Release 发版链路，把这些源**内置进 APK 并
 ### 步骤 3：接入频道表加载
 
 `MarmotLiveData.load()`（`app/src/main/java/com/mytvb/feature/marmot/MarmotLiveData.kt`）
-现有兜底链：filesDir tv2.json → assets tv2.json → 失败。备用源作为第二兜底挂尾：两者都
+现有兜底链：assets tv2.json → 失败。备用源作为第二兜底挂尾：两者都
 失败时读备用 txt，解析后与 `mergeExtraChannels()`（同文件）同款方式合并进 lives。
 也可以做成独立入口（如「设置 → 直播 → 备用源」手动触发），避免动默认链路。
 
@@ -124,7 +123,6 @@ else if (vod.url.endsWith(".m3u8") || vod.url.contains("/rtp/")) {
 
 | 文件 | 角色 |
 |---|---|
-| `feature/marmot/MarmotCloudUpdate.kt` | UTAO 云端更新（主源），头部注释有指向本文件的指引 |
 | `feature/marmot/MarmotLiveData.kt` | 频道表加载/合并（备用源的接入点，`load()`/`mergeExtraChannels()`） |
 | `feature/marmot/CctvExtraChannels.kt` | 代码化频道兜底先例（合并模式可参照） |
 | `ui/activity/MarmotLiveActivity.kt` | `playCurrent()` 播放分流（步骤 4 的改动点） |
