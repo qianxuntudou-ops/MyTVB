@@ -16,14 +16,14 @@ import com.mytvb.feature.marmot.domain.HzItem
 class MarmotQualityProvider(
     private val videoQualityDataGetter: () -> String?,
     private val evalJs: (String) -> Unit
-) : LiveQualityProvider {
+) {
 
-    override fun availableQualities(): List<HzItem> = parseQualityData(videoQualityDataGetter())
+    fun availableQualities(): List<HzItem> = parseQualityData(videoQualityDataGetter())
 
-    override fun currentQualityIndex(items: List<HzItem>): Int =
+    fun currentQualityIndex(items: List<HzItem>): Int =
         items.indexOfFirst { it.isCurrent == true }.coerceAtLeast(0)
 
-    override fun switchTo(item: HzItem, onSwitched: () -> Unit): Boolean {
+    fun switchTo(item: HzItem, onSwitched: () -> Unit): Boolean {
         val action = item.action?.takeIf { it.trim().isNotEmpty() } ?: return false
         evalJs(action)
         onSwitched()

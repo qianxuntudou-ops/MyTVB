@@ -21,7 +21,6 @@ object CctvPlayerPrefs {
     const val KEY_FAVORITE_CHANNEL_URLS = "marmot_favorite_channel_urls"
     const val KEY_LAST_CHANNEL_URL = "marmot_last_channel_url"
     const val KEY_LAST_PLAY_CONTEXT_FAVORITES = "marmot_last_play_context_favorites"
-    const val KEY_CCTV_LIVE_QUALITY = "cctv_live_quality"
     const val KEY_CCTV_VOD_QUALITY = "cctv_vod_quality"
 
     private val migrated = AtomicBoolean(false)
@@ -44,10 +43,9 @@ object CctvPlayerPrefs {
             val needFav = !sp.contains(KEY_FAVORITE_CHANNEL_URLS)
             val needLastUrl = !sp.contains(KEY_LAST_CHANNEL_URL)
             val needFavCtx = !sp.contains(KEY_LAST_PLAY_CONTEXT_FAVORITES)
-            val needLiveQuality = !sp.contains(KEY_CCTV_LIVE_QUALITY)
             val needVodQuality = !sp.contains(KEY_CCTV_VOD_QUALITY)
 
-            if (needFav || needLastUrl || needFavCtx || needLiveQuality || needVodQuality) {
+            if (needFav || needLastUrl || needFavCtx || needVodQuality) {
                 runCatching {
                     val editor = sp.edit()
                     var count = 0
@@ -70,13 +68,6 @@ object CctvPlayerPrefs {
                             val old = appSettings.getBoolean(KEY_LAST_PLAY_CONTEXT_FAVORITES, false)
                             if (old) {
                                 editor.putBoolean(KEY_LAST_PLAY_CONTEXT_FAVORITES, true)
-                                count++
-                            }
-                        }
-                        if (needLiveQuality) {
-                            val old = appSettings.getString(KEY_CCTV_LIVE_QUALITY, null)
-                            if (old != null) {
-                                editor.putString(KEY_CCTV_LIVE_QUALITY, old)
                                 count++
                             }
                         }
@@ -125,16 +116,6 @@ object CctvPlayerPrefs {
 
     fun setLastPlayContextFavorites(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_LAST_PLAY_CONTEXT_FAVORITES, enabled).commit()
-    }
-
-    fun getCctvLiveQuality(context: Context): String? =
-        prefs(context).getString(KEY_CCTV_LIVE_QUALITY, null)
-
-    fun setCctvLiveQuality(context: Context, quality: String?) {
-        prefs(context).edit().apply {
-            if (quality != null) putString(KEY_CCTV_LIVE_QUALITY, quality)
-            else remove(KEY_CCTV_LIVE_QUALITY)
-        }.commit()
     }
 
     fun getCctvVodQuality(context: Context): String? =

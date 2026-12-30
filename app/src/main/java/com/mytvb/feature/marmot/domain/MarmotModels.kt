@@ -65,9 +65,11 @@ object MarmotModels {
         @Transient var netUa: String = ""
         /** net 线路是否 FLV 流。 */
         @Transient var netFlv: Boolean = false
-        /** official 线路 URL（App 本地官方链路 tv.cctv.com/yangshipin pid；空=无官方线，仅央视组有）。 */
+        /** official 线路首选 URL（央视频 pid 链接优先，无则央视网 tv.cctv.com/live/；空=无官方线，仅央视组有）。 */
         @Transient var officialUrl: String? = null
-        /** 当前线路："hd"（默认，[url] 即 hd 档 URL）/"net"/"official"。 */
+        /** official 线路备用 URL（央视网 tv.cctv.com/live/ 链接；首选央视频链接，仅 official 线内部切换用；空=无备用）。 */
+        @Transient var officialBackupUrl: String? = null
+        /** 当前线路："ysp"（央视频）/"cctv"（央视网）/"hd"（第三方直链，默认，[url] 即 hd 档 URL）/"net"（第三方域名源）；hd/net 对外统称「网络」（手选记忆统一写 "net"），旧值 "official" 由 LineSelector.normalizeLegacyLine 映射。 */
         @Transient var line: String = "hd"
     }
 }

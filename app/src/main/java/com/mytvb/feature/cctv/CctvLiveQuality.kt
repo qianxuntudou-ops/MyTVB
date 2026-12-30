@@ -1,8 +1,5 @@
 package com.mytvb.feature.cctv
 
-import androidx.annotation.StringRes
-import com.mytvb.R
-
 /**
  * CCTV 直播画质档。
  *
@@ -22,14 +19,11 @@ import com.mytvb.R
  * - 少数频道（央3/6/8 等）服务端只配 720p 及以下变体，窗口收窄时 CDN 回落返回 1800k 兜底；
  * - 另有一类「名不副实」：部分频道的 1800k 变体声明 1280x720 实际解码 960x540（频道物理
  *   上限），[isRealDecode] 用 0.7 容差避免误判这类为假档而降档劣化。
- * 档位文案（[displayNameRes]）保持相对档位「超清/高清/标清/流畅」，不对具体分辨率作承诺；
  * [label] 仅作日志与持久化稳定键（沿用历史值，兼容旧存储）。
  */
 enum class CctvLiveQuality(
     /** 稳定键：日志与持久化（跨语言/跨版本不变，沿用历史值"1080P"等以兼容旧存储）。 */
     val label: String,
-    /** 菜单显示文案（本地化、相对档位；源端分辨率逐频道变化，不对具体分辨率作承诺）。 */
-    @StringRes val displayNameRes: Int,
     /** master 清单请求的 `b=` 码率窗口（kbps 低-高），窗口内恰含本档唯一变体。 */
     val bRange: String,
     /** [com.mytvb.feature.marmot.domain.HzItem.level] 档位匹配与显示排序用数值。 */
@@ -40,10 +34,10 @@ enum class CctvLiveQuality(
     // 2026-11-30 修复：原窗口上限 3000 把真 1080p 变体（3200k/3600k）过滤在外，
     // 而多数频道的 1080p 变体是 360p 假档（分片与 600k 档等长）——放宽窗口让真档进候选，
     // 假档由播放后的 [isRealDecode] 运行时校验兜住（假档自动回落真档，见 fallbackToRealTier）
-    P1080("1080P", R.string.cctv_quality_best, "1800-4000", 1080, 1080),
-    P720("720P", R.string.cctv_quality_high, "1400-2100", 720, 720),
-    P540("540P", R.string.cctv_quality_medium, "1200-1400", 540, 576),
-    P360("360P", R.string.cctv_quality_low, "200-600", 360, 360);
+    P1080("1080P", "1800-4000", 1080, 1080),
+    P720("720P", "1400-2100", 720, 720),
+    P540("540P", "1200-1400", 540, 576),
+    P360("360P", "200-600", 360, 360);
 
     fun nextLower(): CctvLiveQuality? = entries.getOrNull(entries.indexOf(this) + 1)
 

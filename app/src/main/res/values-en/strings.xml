@@ -337,10 +337,6 @@
     <string name="cctv_native_live">Live turbo mode</string>
     <string name="cctv_native_vod">VOD turbo mode</string>
     <string name="cctv_quality_auto">Auto</string>
-    <string name="cctv_quality_best">Super HD</string>
-    <string name="cctv_quality_high">High</string>
-    <string name="cctv_quality_medium">Standard</string>
-    <string name="cctv_quality_low">Smooth</string>
     <string name="cast_receive">Phone casting</string>
     <string name="cast_device_name">Cast device name</string>
     <string name="cast_device_name_hint">Shown in the bilibili app as 我的小电视 plus your suffix</string>
@@ -356,12 +352,10 @@
     <string name="marmot_card_playing">Now playing live</string>
     <string name="marmot_card_buffering">Buffering</string>
     <string name="marmot_card_line_fmt">Line %1$d/%2$d</string>
-    <string name="marmot_line_hd">HD</string>
     <string name="marmot_line_net">Network</string>
-    <string name="marmot_line_official">CCTV Official</string>
-    <string name="marmot_line_switched_net">Switched to network line</string>
-    <string name="marmot_line_switched_official">Switched to CCTV official line</string>
-    <string name="marmot_line_switched_hd">Switched back to HD line</string>
+    <string name="marmot_line_ysp">Yangshipin</string>
+    <string name="marmot_line_cctv">CCTV.com</string>
+    <string name="marmot_line_switched_fmt">Switched to %1$s line</string>
     <string name="marmot_line_single">No other lines for this channel</string>
     <string name="marmot_favorite_group">My Favorites</string>
     <string name="marmot_cloud_source_prefix">Cloud</string>

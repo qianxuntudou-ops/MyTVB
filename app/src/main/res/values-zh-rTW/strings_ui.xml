@@ -72,7 +72,6 @@
     <string name="activity_channel_loading">頻道資料載入中...</string>
     <string name="activity_no_cctv_channels">無 CCTV 頻道資料</string>
     <string name="activity_no_channels">無頻道資料</string>
-    <string name="activity_no_quality_options">目前頻道暫無畫質選項</string>
     <string name="activity_verifying_request">正在請求驗證…</string>
     <string name="activity_verify_waiting">請完成驗證…</string>
     <string name="activity_verify_page_crashed">驗證頁面異常，請返回後重試</string>

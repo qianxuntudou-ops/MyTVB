@@ -4,14 +4,17 @@ import com.mytvb.feature.marmot.domain.MarmotModels.Live
 import com.mytvb.feature.marmot.domain.MarmotModels.Vod
 
 /**
- * 央视合并（2026-12-11，已获批规划的数据层核心）。
+ * 央视合并（2026-12-11，已获批规划的数据层核心；2026-12-30 official 线路改央视频
+ * 首选/央视网备用）。
  *
  * 目标结构：频道列表只渲染 3 组「央视/卫视/凤凰」（「网络源·」前缀取消），本地
  * 「央视」组（tv2.json）与「央视频超清」组整体并入云端央视组：
  * - 云端央视组频道按归一名（[ChannelSorter.normKey]）匹配上本地官方链路的 →
- *   挂 [Vod.officialUrl]（hd/net 云端线路之外多一条 official 本地线路）；
+ *   挂 [Vod.officialUrl]（hd/net 云端线路之外多一条 official 本地线路；同归一名
+ *   央视频 pid 链接与央视网链接并存时，央视频作首选、央视网作 [Vod.officialBackupUrl]
+ *   备用——央视网链路实测最高 720p，央视频 fhd 为 1080p）；
  * - 匹配不上的本地官方频道（CCTV5+/CCTV4K/CCTV8K/CGTN 分语种/风云剧场等云端
- *   清单没有的）→ 作为纯官方单线频道（url=官方链接、line="official"、无 netUrl）
+ *   清单没有的）→ 作为纯官方单线频道（url=首选官方链接、line="official"、无 netUrl）
  *   留在央视组尾部；
  * - 卫视/凤凰组不并本地（official 仅央视组有）。
  *
@@ -32,9 +35,15 @@ object CloudChannelMerger {
     /** tv.cctv.com/live/ 频道 id（与 MarmotLiveActivity.extractCctvChannelId 同款）。 */
     private val CCTV_LIVE_RE = Regex("""tv\.cctv\.com/live/([a-zA-Z0-9]+)""", RegexOption.IGNORE_CASE)
 
-    /** 本地官方链路索引：归一名 → (官方 URL, 本地显示名)。 */
+    /** 单归一名的官方链接对：[primary] 央视频 pid 首选，[backup] 央视网备用。 */
+    private class OfficialLinks {
+        var primary: String? = null
+        var backup: String? = null
+    }
+
+    /** 本地官方链路索引：归一名 → (官方链接对, 本地显示名)。 */
     private class OfficialIndex(
-        val urls: MutableMap<String, String> = LinkedHashMap(),
+        val links: MutableMap<String, OfficialLinks> = LinkedHashMap(),
         val names: MutableMap<String, String> = HashMap()
     )
 
@@ -55,24 +64,29 @@ object CloudChannelMerger {
             for (vod in live.vods) {
                 val norm = ChannelSorter.normKey(vod.name)
                 if (isCctv) {
-                    official.urls[norm]?.let { vod.officialUrl = it }
+                    official.links[norm]?.let { links ->
+                        vod.officialUrl = links.primary
+                        vod.officialBackupUrl = links.backup
+                    }
                 }
                 usedNorms += norm
                 vods += vod
             }
             // 匹配不上任何云端频道的本地官方频道：纯官方单线留在央视组尾部
-            // （url=officialUrl=官方链接，officialUrl 恒指向官方链路，收藏 URL 键迁移
-            // 与下一步线路切换都按 officialUrl 统一取，不特判单线形态）
+            // （url=officialUrl=首选官方链接，officialUrl 恒指向首选链路，收藏 URL 键
+            // 迁移与下一步线路切换都按 officialUrl 统一取，不特判单线形态）
             if (isCctv) {
-                for ((norm, url) in official.urls) {
+                for ((norm, links) in official.links) {
                     if (norm in usedNorms) continue
+                    val primary = links.primary ?: continue // putOfficial 保证非空，防御
                     usedNorms += norm
-                    vods += Vod(name = official.names[norm] ?: norm, url = url).also {
-                        it.officialUrl = url
-                        it.line = "official"
-                        // 纯官方单线无云端 tvg-name 标注，按显示名 4K/8K 字样与官方链路
+                    vods += Vod(name = official.names[norm] ?: norm, url = primary).also {
+                        it.officialUrl = primary
+                        it.officialBackupUrl = links.backup
+                        it.line = LineSelector.LINE_YSP
+                        // 纯官方单线无云端 tvg-name 标注，按显示名 4K/8K 字样与首选链路
                         // 形态打档位（央视官网 720 高清、央视频不打档），供列表角标（issue#203⑤）
-                        it.quality = officialQuality(official.names[norm] ?: norm, url)
+                        it.quality = officialQuality(official.names[norm] ?: norm, primary)
                     }
                 }
             }
@@ -85,8 +99,8 @@ object CloudChannelMerger {
     }
 
     /**
-     * 本地官方链路索引：归一名 → 官方 URL（首见优先，tv.cctv.com 组排在央视频超清组
-     * 之前天然生效 → 同归一名官方链接优先央视官网直拉链路）。
+     * 本地官方链路索引：归一名 → 官方链接对（央视频 pid 链接首选、央视网链接备用；
+     * 央视网链路实测最高 720p，央视频 fhd 为 1080p，两种并存时央视频坐首选位）。
      *
      * 白名单与原 initData 一致：
      * - 「央视」组 + 「少儿」组：仅 tv.cctv.com/live/ 直播页链接（1905 等第三方不算）；
@@ -119,11 +133,22 @@ object CloudChannelMerger {
         if (!OFFICIAL_URL_RE.containsMatchIn(url)) return
         val norm = ChannelSorter.normKey(name)
         if (norm.isEmpty()) return
-        // 首见优先（tv.cctv.com 组先遍历；同归一名后到的官方链接丢弃，如 CCTV16 的
-        // 央视频 4K pid 让位央视官网链路）
-        if (norm !in idx.urls) {
-            idx.urls[norm] = url
-            idx.names[norm] = name
+        val slot = idx.links.getOrPut(norm) { OfficialLinks() }
+        if (norm !in idx.names) idx.names[norm] = name
+        val isYsp = url.contains("yangshipin.cn", ignoreCase = true)
+        val primaryIsYsp = slot.primary?.contains("yangshipin.cn", ignoreCase = true) == true
+        when {
+            // 央视频 pid 抢首选位；先遍历到的央视网链接（暂坐首选）让位降级为备用
+            isYsp && !primaryIsYsp -> {
+                if (slot.primary != null) slot.backup = slot.primary
+                slot.primary = url
+            }
+            // 央视网链接且央视频已坐首选 → 进备用位
+            !isYsp && primaryIsYsp && slot.backup == null -> slot.backup = url
+            // 央视网链接且首选位还空着 → 暂坐首选（只有央视网的归一名 officialUrl 即它）
+            !isYsp && slot.primary == null -> slot.primary = url
+            // 同类链接已在位：首见优先，后到丢弃（如 CCTV16 的两条央视频 pid）
+            else -> {}
         }
     }
 
@@ -152,7 +177,8 @@ object CloudChannelMerger {
     /**
      * 收藏键一次性迁移（幂等，2026-12-11 央视合并配套）：
      * - 本地官方 URL 键（tv.cctv.com/live/ 或 yangshipin.cn/ 下的历史链接）：能对上
-     *   合并频道 [Vod.officialUrl] 的 → `cloud#合并频道名`（回填键体系）；
+     *   合并频道 [Vod.officialUrl] 或 [Vod.officialBackupUrl] 的 → `cloud#合并频道名`
+     *   （回填键体系；旧版本的央视网键在新规则下只是备用链接，同样要对上）；
      * - `local#名字` 键（历史 URL 键迁移产物）：归一名匹配上云端合并频道的 →
      *   `cloud#合并频道名`（本地央视/央视频超清组并入后 local# 键必失配，不迁必丢）；
      * - 已是 cloud# 键、匹配不上的键：原样保留（幂等的另一半：迁移产物只含 cloud#
@@ -170,6 +196,7 @@ object CloudChannelMerger {
         for (live in mergedLives) {
             for (vod in live.vods) {
                 vod.officialUrl?.let { byOfficial[it] = vod }
+                vod.officialBackupUrl?.let { byOfficial[it] = vod }
                 val norm = ChannelSorter.normKey(vod.name)
                 if (norm.isNotEmpty() && norm !in byNorm) byNorm[norm] = vod
             }

@@ -32,7 +32,6 @@ import androidx.appcompat.app.AppCompatDialog
 import androidx.lifecycle.Lifecycle
 import com.google.gson.Gson
 import com.mytvb.feature.marmot.quality.CctvQualityProvider
-import com.mytvb.feature.marmot.quality.LiveQualityProvider
 import com.mytvb.feature.marmot.quality.MarmotQualityProvider
 import com.mytvb.core.common.log.AppLog
 import com.mytvb.core.common.settings.ExitDoubleConfirm
@@ -88,7 +87,9 @@ import kotlin.math.roundToInt
  * 核心能力：
  * 1. **播放**：系统 WebView 加载官网直播页（如 tv.cctv.com），[MarmotWebViewClient] 注入 tv.user.js 劫持播放。
  * 2. **频道列表**（左键/菜单键弹）：[showChannelMenu] 显示分组+频道，D-pad 左右切分组、上下选频道。
- * 3. **画质选择**（播放UI画质按钮弹）：[showQualityMenu] ChoiceDialog 纵向列表（与 CCTV 影视同款），数据按源路由（见 [LiveQualityProvider]）。
+ * 3. **画质档位**（播放UI已无画质按钮，遥控不可手选）：CCTV 原生按 [cctvQualityProvider]
+ *    当前档起播，假档校验不达标自动回落一档（[verifyQualityIsReal]）；非 CCTV 源仍按
+ *    页面上报数据自动应用最高画质（[applyBestQualityOnce]）。
  * 4. **切台**：上下键触发 [goNext] 在当前选台列表内环形切台，延迟 1s 加载防抖。
  *
  * 按键映射（按需求）：
@@ -138,6 +139,13 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         fun extractCctvChannelId(url: String): String? =
             Regex("""tv\.cctv\.com/live/([a-zA-Z0-9]+)""", RegexOption.IGNORE_CASE)
                 .find(url)?.groupValues?.getOrNull(1)
+
+        /**
+         * 是否央视频 pid 链接（兜底「央视频超清/卫视」组条目的 url 形态，判定与
+         * [LineSelector.yspUrl] 同形态：yangshipin.cn 域 + pid 参数）。
+         */
+        private fun isYangshipinPidUrl(url: String): Boolean =
+            url.contains("yangshipin.cn", ignoreCase = true) && url.contains("pid=", ignoreCase = true)
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -168,6 +176,12 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
     /** 全部分组（频道列表数据）。 */
     private val provinces = ArrayList<Live>()
+    /**
+     * initData 是否走了本地兜底分组（云端缓存缺失/损坏，见 [buildLocalFallbackProvinces]）：
+     * 置位后后台拉到云端清单时 [applyCloudUpdate] 会把兜底组整体替换为云端组并衔接当前
+     * 频道，替换完成即复位（本页 initData 每实例只走一次，无跨次残留）。
+     */
+    private var usedLocalFallbackGroups = false
     /** 收藏频道 URL 集合（持久化，Vod.favorite 的落盘形态，issue#165）。 */
     private val favoriteUrls = LinkedHashSet<String>()
     /** 「我的收藏」虚拟分组（左排置顶，聚合各分组的收藏频道；vods 由 [rebuildFavoriteLive] 重建）。 */
@@ -200,17 +214,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     private var lastQualityAppliedUrl: String? = null
     /**
      * CCTV 画质 Provider（4 档，createLivePlayer 的 br 参数/原生 vdn 的 b= 窗口来源）。
-     * by lazy：Activity 字段初始化器在 attach() 之前执行，此时 resources 尚不可用。
+     * by lazy：Activity 字段初始化器在 attach() 之前执行。
      */
     private val cctvQualityProvider by lazy {
-        CctvQualityProvider(resources) {
-            fake1080Channels.clear()
-            // 用户手选画质即开启新一轮假档校验：同频道重选不走换台分支、校验状态不复位，
-            // 手选 1080 命中假档时会停在 360P；复位后仍受每周期最多回落一次保护，不会循环。
-            qualityVerifiedForChannel = false
-            qualityFallbackDone = false
-            playCurrent()
-        }
+        CctvQualityProvider()
     }
     /** 两次返回退出计时（对标 PlayerActivity.setupBackHandler）。 */
     private var exitTime: Long = 0
@@ -442,8 +449,6 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     }
 
     override fun initData() {
-        // 恢复上次用户手选的 CCTV 直播画质（无记录时 Provider 默认最高档 1080P）
-        cctvQualityProvider.restore(CctvPlayerPrefs.getCctvLiveQuality(this))
         // 协程：加载频道 + 播放首个频道；云端更新在首播发起后转后台执行
         CoroutineScope(Dispatchers.Main).launch {
             // 云端更新 tv-web 不在首播路径上串行等待：频道表有 assets 内置种子兜底，
@@ -507,8 +512,11 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     "${mergedCloud.sumOf { it.vods.size }} 频道")
             } else {
                 // 云端缓存为空（首次安装且拉取失败/缓存损坏）：回落纯本地央视体系白名单组
-                //（现网兜底行为），本地「央视/央视频超清/卫视」照旧成组
+                //（现网兜底行为），本地「央视/央视频超清/卫视」照旧成组。
+                // 置位兜底标志：后台拉到云端清单后 applyCloudUpdate 把兜底组整体替换为
+                // 云端组（而不是只删 cloud_ 组），避免兜底组与云端组并存成 6 组
                 buildLocalFallbackProvinces(allLives)
+                usedLocalFallbackGroups = true
             }
             AppLog.i(TAG, "initData: 频道白名单过滤后 ${provinces.size} 个分组，" +
                 "${provinces.sumOf { it.vods.size }} 个频道")
@@ -695,9 +703,15 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
      * 旧清单里的 CCTV13 是河北纪实流冒充的 TVU 测试卡，用户反复反馈看不了。
      * 现在拉到新版立即替换列表；正在播的云端频道若换了源，直接切到新源。
      *
+     * 本地兜底替换（2026-12-30）：装包后/缓存缺失时 initData 走了本地回落分组，
+     * 本次拉到云端清单后把兜底组整体清掉（[usedLocalFallbackGroups] 置位时清空
+     * provinces，而不是只删 cloud_ 组），正在播的兜底频道按名字迁到云端合并频道
+     * 衔接，避免兜底组与云端组并存成 6 组。
+     *
      * 步骤：新鲜清单先与本地官方链路合并（[CloudChannelMerger.merge]，与 initData
-     * 同一实现，officialUrl/纯官方单线才不会在热更后丢失）→ 删旧云端分组 → 按 HEVC
-     * 能力追加新分组并重建导航索引 → 回填收藏 → 浮层若开着就重建两排列表（不抢左排焦点）。
+     * 同一实现，officialUrl/纯官方单线才不会在热更后丢失）→ 删旧云端分组（兜底
+     * 替换时清空全部兜底组）→ 按 HEVC 能力追加新分组并重建导航索引 → 回填收藏 →
+     * 浮层若开着就重建两排列表（不抢左排焦点）。
      */
     private fun applyCloudUpdate(rawFresh: List<Live>) {
         val fresh = CloudChannelMerger.merge(rawFresh, MarmotLiveData.getLives())
@@ -705,6 +719,12 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             AppLog.i(TAG, "云端源更新: 合并后为空，忽略本次热更")
             return
         }
+        // 本地兜底替换锚点在清组前定格：换引用后旧兜底对象不可再读。url 形态决定
+        // 「已出画面」时新频道的线路对齐方向（tv.cctv.com/live/ → cctv 线，
+        // yangshipin pid → ysp 线），见下方兜底衔接块
+        val replacingFallback = usedLocalFallbackGroups
+        val fallbackName = currentVod?.takeIf { replacingFallback }?.name
+        val fallbackUrl = currentVod?.takeIf { replacingFallback }?.url
         val firstCloud = provinces.indexOfFirst { it.tag.startsWith("cloud_") }
         // 分组要整体重建，先把正在播的云端频道按「频道名」记下来（URL 会变，名字稳定）
         val playingCloudName = currentVod
@@ -712,7 +732,12 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             ?.name
         val playingCloudUrl = currentVod?.url
 
-        if (firstCloud >= 0) provinces.subList(firstCloud, provinces.size).clear()
+        if (replacingFallback) {
+            // 兜底替换：provinces 此刻全是本地兜底组（tag 为本地 tag，无 cloud_ 组），整体清掉
+            provinces.clear()
+        } else if (firstCloud >= 0) {
+            provinces.subList(firstCloud, provinces.size).clear()
+        }
         var nextIndex = provinces.size
         for (live in fresh) {
             // HEVC 过滤与 initData 同语义（hd HEVC 但 net 可播 → 保留且默认 net，全 HEVC 才隐藏）
@@ -752,6 +777,49 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
                     playCurrent()
                 }
             }
+        }
+
+        // 兜底替换的当前频道衔接（2026-12-30）：正在播的兜底频道按名字迁到云端合并频道
+        //（先精确名，匹配不到再按 [ChannelSorter.normKey] 归一匹配），迁移后走哪个分支
+        // 看画面状态：未出首帧直接用云端完整线路重播；已出画面不打断播放，只换引用并对齐线路
+        if (replacingFallback) {
+            usedLocalFallbackGroups = false
+            var migrated = false
+            var replayed = false
+            if (fallbackName != null) {
+                val cloudVods = provinces.filter { it.tag.startsWith("cloud_") }.flatMap { it.vods }
+                val replacement = cloudVods.firstOrNull { it.name == fallbackName }
+                    ?: cloudVods.firstOrNull {
+                        ChannelSorter.normKey(it.name) == ChannelSorter.normKey(fallbackName)
+                    }
+                if (replacement != null) {
+                    migrated = true
+                    currentVod = replacement
+                    if (binding.videoCover.visibility == View.VISIBLE) {
+                        // 封面还盖着（未出首帧）：置云端默认线路重新起播，直接用上央视频等完整线路
+                        replacement.line = LineSelector.defaultLine(replacement, deviceSupportsHevc)
+                        playCurrent()
+                        replayed = true
+                    } else {
+                        // 已出画面：不打断播放，只换引用并把新频道线路对齐当前实际在播线
+                        //（兜底央视组条目在播央视网线、央视频超清/卫视组在播央视频线）；
+                        // activeOfficialUrl 保持指向正在播的官方链接，不动
+                        when {
+                            fallbackUrl != null && extractCctvChannelId(fallbackUrl) != null ->
+                                replacement.line = LineSelector.LINE_CCTV
+                            fallbackUrl != null && isYangshipinPidUrl(fallbackUrl) ->
+                                replacement.line = LineSelector.LINE_YSP
+                            // 其它 url 形态保持云端频道的默认线路
+                        }
+                    }
+                }
+            }
+            val migrationNote = when {
+                !migrated -> "未迁移（云端清单无对应频道）"
+                replayed -> "已迁移，已重新起播"
+                else -> "已迁移，播放不打断"
+            }
+            AppLog.i(TAG, "云端源更新: 本地兜底组已替换为云端组，当前频道$migrationNote")
         }
 
         // 云端热更合并进来的频道不在 EPG 进页快照过滤集内（缺口整个会话补不上），
@@ -803,41 +871,59 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             stallWatchChannelUrl = vod.url
             stallRecoveryCount = 0
             nativeErrorCount = 0
-            // 新切台周期：链尾回落 hd 的资格重置（每周期只自动回 hd 一次，防降级循环）
-            hdFallbackUsedForChannel = false
+            // 官方线路正在使用的官方链接（央视频/央视网）随换台复位，由 startOfficialLine 重设
+            activeOfficialUrl = null
+            // 新切台周期：链尾绕回首线的资格重置（每周期只自动回一次，防降级循环）
+            firstLineRetryUsedForChannel = false
             // 假档校验状态随频道重置（换台才重置；同频道降档重播不重置，防降档循环）
             qualityVerifiedForChannel = false
             qualityFallbackDone = false
-            // 自动降档只作用于发生卡顿的那个频道：换台回到用户手选档（未手选=最高档），
-            // 否则某个台卡顿降档后，后续切到的所有频道都会被拖在低档（issue#132）
-            cctvQualityProvider.restoreUserChoiceOnChannelSwitch()
-            AppLog.i(TAG, "playCurrent: 换台恢复画质档 ${cctvQualityProvider.current.label}")
+            // 自动降档只作用于发生卡顿的那个频道：换台回到最高档（遥控画质按钮已移除，
+            // 不再有用户手选档），否则某个台卡顿降档后，后续切到的所有频道都会被拖在低档
+            cctvQualityProvider.resetToTop()
+            AppLog.i(TAG, "playCurrent: 换台画质档复位至最高档 ${cctvQualityProvider.current.label}")
             // 逐频道手选线路记忆回填（issue#206 方案A）：换台/冷启动首播时，记忆线路仍
             // 在可播链上则优先从记忆线路起播（记忆优先于 filterHevc 无硬解兜底落点）；
             // 已失效不回填也不删记忆（源可能恢复），照常走默认链序。仅新频道触发：同
-            // 频道自动降级/链尾回落重播（url 未变）不回填，自动降级永不写记忆。
+            // 频道自动降级/链尾绕回重播（url 未变）不回填，自动降级永不写记忆。
             val rememberedLine = MarmotLinePrefs.get(this, vod.name)
             val restoredLine = LineSelector.applyRememberedLine(vod, deviceSupportsHevc, rememberedLine)
-            if (restoredLine != null && vod.line != restoredLine) {
-                AppLog.i(TAG, "playCurrent: 回填手选线路记忆 ${vod.name} ${vod.line} -> $restoredLine")
-                vod.line = restoredLine
+            if (restoredLine != null) {
+                if (vod.line != restoredLine) {
+                    AppLog.i(TAG, "playCurrent: 回填手选线路记忆 ${vod.name} ${vod.line} -> $restoredLine")
+                    vod.line = restoredLine
+                }
+            } else {
+                // 无手选记忆：默认央视频优先（defaultLine 取可播链序 ysp→cctv→hd→net 的首个可播档）
+                vod.line = LineSelector.defaultLine(vod, deviceSupportsHevc)
             }
         }
-        // 线路分发（2026-12-11 三线路）：按 vod.line 取实际播放目标（hd=url 档 / net=net 档
-        // 字段 / official=官方链接走页面链路分支），net 缺失回退 hd 时把实际档回写 vod.line，
+        // 同频道换线重播（线路级降级/手选线路）：上一线路的报错不应计入本线路——错误计数
+        // 与假档校验状态清零，防止从央视频换到央视网后第一次报错就被当成连续错误
+        if (vod.url == stallWatchChannelUrl && vod.line != lastStartedLine) {
+            nativeErrorCount = 0
+            qualityVerifiedForChannel = false
+            qualityFallbackDone = false
+        }
+        // 线路分发（2026-12-30 四线路）：按 vod.line 取实际播放目标（hd=url 档 / net=net 档
+        // 字段 / ysp、cctv=官方链接走页面链路分支），net 缺失回退 hd 时把实际档回写 vod.line，
         // 保证起播失败的降级链从实际失败档起算（见 LineSelector）。
         val target = LineSelector.playTargetFor(vod)
         vod.line = target.line
         // CCTV 直播频道（tv.cctv.com/live/）：优先原生直拉流（vdn 解析 + H5e 原生解密 +
         // ExoPlayer 播放，issue#106 阶段二——WebView 内 JS 解密跟不上是盒子卡顿/先声后画的根因）；
         // 央视频频道（yangshipin.cn/tv/home?pid=，超清/卫视组）：CMG 三步签名链 + 有状态
-        // wasm 解密原生直拉（同开关「直播极速模式」，失败回退整页 WebView 劫持）；
+        // wasm 解密原生直拉（同开关「直播极速模式」）；
         // 原生关闭或失败时回退 WebView 自构 HTML（createLivePlayer，画质可切，对标 v1.5.8）；
         // 其它频道：维持原 Marmot 方式（加载完整页面 + tv.user.js 劫持）。
-        // official 线（tv.cctv.com/yangshipin 链接）由下面的 channelId/pid 判定天然路由到
-        // 页面链路分支，不进直链播放（LineSelector.playTargetFor 契约）。
+        // 官方线（ysp=央视频 / cctv=央视网，2026-12-30 拆分）：各线路单候选起播
+        // （见 startOfficialLine），失败沿 ysp→cctv→hd→net 线路级降级——失败回退/熔断都
+        // 锚定实际在播链接 activeOfficialUrl（不能用 currentVod.url：那是云端直链，
+        // 提不到 channelId/pid）。
         val channelId = extractCctvChannelId(target.url)
-        if (channelId != null && nativeLiveEnabled) {
+        if (target.line == LineSelector.LINE_YSP || target.line == LineSelector.LINE_CCTV) {
+            startOfficialLine(vod, target.line)
+        } else if (channelId != null && nativeLiveEnabled) {
             AppLog.i(TAG, "playCurrent: CCTV 原生直拉 channelId=$channelId quality=${cctvQualityProvider.current.label}")
             startNativeLive(channelId, cctvQualityProvider.current)
         } else {
@@ -866,8 +952,72 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         showLiveName(vod.name)
         // 播放UI若还显示着，同步刷新控制栏标题
         if (isControllerShowing) updateControllerTitle()
+        // 记录本次实际起播线路（同频道换线重播时的清零判据，见上方换线清零段）
+        lastStartedLine = vod.line
         // 记录上次观看频道
         CctvPlayerPrefs.setLastChannelUrl(this, vod.url)
+    }
+
+    /**
+     * 官方线路起播（2026-12-30 线路级拆分，央视频/央视网各自单候选）：
+     * - line=ysp（央视频）：yangshipin 链接走 CMG 原生（nativeLiveEnabled 且 pid/cnlid 齐备，
+     *   本会话未熔断）；极速模式关或查不到 cnlid 时整页 WebView 劫持央视频页。
+     * - line=cctv（央视网）：tv.cctv.com 链接走 vdn 原生（nativeLiveEnabled 且本会话未熔断），
+     *   否则回退 WebView 自构 HTML。
+     * 线路链接取不到或会话已熔断时调 [fallbackToNextLine] 降级下一线。实际在播链接记入
+     * [activeOfficialUrl]，供失败回退/熔断/假档校验锚定（合并频道 currentVod.url 是云端
+     * 直链，不可用）。
+     */
+    private fun startOfficialLine(vod: Vod, line: String) {
+        if (line == LineSelector.LINE_CCTV) {
+            val url = LineSelector.cctvUrl(vod)
+            if (url.isNullOrEmpty()) {
+                fallbackToNextLine("央视网线路无链接")
+                return
+            }
+            activeOfficialUrl = url
+            val channelId = extractCctvChannelId(url)
+            if (channelId != null && nativeLiveEnabled && !vdnNativeBrokenForSession) {
+                AppLog.i(TAG, "playCurrent: 央视网原生直拉(vdn) channelId=$channelId quality=${cctvQualityProvider.current.label}")
+                startNativeLive(channelId, cctvQualityProvider.current)
+            } else if (channelId != null) {
+                playCctvViaWebView(channelId)
+            } else {
+                // 链接提不到 channelId（异常形态）：整页劫持兜底
+                AppLog.i(TAG, "playCurrent: Marmot 模式 url=${url.take(80)}")
+                stopNativeLivePlayer()
+                showVideoCover {
+                    webEngine?.loadUrl(url)
+                }
+            }
+            return
+        }
+        // line == LINE_YSP（央视频）
+        val url = LineSelector.yspUrl(vod)
+        if (url.isNullOrEmpty()) {
+            fallbackToNextLine("央视频线路无链接")
+            return
+        }
+        val cmgPid = com.mytvb.feature.cctv.cmg.CmgChannelCatalog.pidFromUrl(url)
+        val cmgCnlid = cmgPid?.let { com.mytvb.feature.cctv.cmg.CmgChannelCatalog.cnlidOf(it) }
+        if (nativeLiveEnabled && cmgPid != null && cmgCnlid != null) {
+            if (cmgNativeBrokenForSession) {
+                fallbackToNextLine("央视频已熔断")
+                return
+            }
+            activeOfficialUrl = url
+            AppLog.i(TAG, "playCurrent: 央视频原生直拉(CMG) pid=$cmgPid cnlid=$cmgCnlid name=${vod.name}")
+            startCmgNativeLive(cmgPid, cmgCnlid)
+        } else {
+            // 极速模式关或查不到 cnlid：整页 WebView 劫持央视频页。先显示全黑遮罩，并确保
+            // 遮罩真正绘制上屏后再加载官网网页，避免 WebView 首帧快于遮罩布局导致官网网页闪现
+            activeOfficialUrl = url
+            AppLog.i(TAG, "playCurrent: Marmot 模式 url=${url.take(80)}")
+            stopNativeLivePlayer()
+            showVideoCover {
+                webEngine?.loadUrl(url)
+            }
+        }
     }
 
     // ==================== CCTV 原生直拉流（issue#106 阶段二） ====================
@@ -944,8 +1094,11 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         }
     }
 
-    /** 原生连续错误计数（1 次重试、2 次回退 WebView；切台/手动刷新清零）。 */
+    /** 原生连续错误计数（1 次重试、2 次回退 WebView；切台/手动刷新/同频道换线清零）。 */
     private var nativeErrorCount = 0
+
+    /** 上次实际起播的线路（同频道换线重播时据此清错误计数/假档校验状态，随 playCurrent 更新）。 */
+    private var lastStartedLine: String? = null
 
     /**
      * 假档校验（2026-11-30）：本频道是否已校验过实际解码分辨率（只校验首帧一次）。
@@ -959,7 +1112,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     /** 假档回落重播中：旧播放器紧随其后到达的首帧不掀盖，遮罩保持到新播放器出画，避免露出假档画面。 */
     private var qualityFallbackReplaying = false
 
-    /** 本会话内已确认 1080p 变体为假档的频道 id：再次起播时直接降一档解析，免每次先踩假档再重播。用户手选画质时清空。 */
+    /** 本会话内已确认 1080p 变体为假档的频道 id：再次起播时直接降一档解析，免每次先踩假档再重播。 */
     private val fake1080Channels = HashSet<String>()
 
     /** 本次会话内 CCTV（vdn）原生是否已被熔断（解析失败/连续错误后不再尝试，直至重进页面）。 */
@@ -968,9 +1121,16 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     /** 本次会话内央视频（CMG）原生是否已被熔断。与 vdn 链路故障域独立、互不连累（issue#160）。 */
     private var cmgNativeBrokenForSession = false
 
-    /** 按当前频道形态熔断对应链路：tv.cctv.com 频道熔断 vdn，央视频频道熔断 CMG。 */
+    /**
+     * 官方线路（ysp=央视频 / cctv=央视网）当前实际在播的官方链接（换台复位）。
+     * 合并频道的失败回退/重试/熔断/假档校验都从这里提取形态（currentVod.url 是云端直链，
+     * 提不到 channelId/pid，用它会把回退打在错误的链路上），见 [startOfficialLine]。
+     */
+    private var activeOfficialUrl: String? = null
+
+    /** 按当前实际在播链接熔断对应链路：tv.cctv.com 链接熔断 vdn，央视频/其它熔断 CMG。 */
     private fun markNativeBrokenForCurrentChannel() {
-        if (extractCctvChannelId(currentVod?.url.orEmpty()) != null) {
+        if (extractCctvChannelId(activeOfficialUrl ?: currentVod?.url.orEmpty()) != null) {
             vdnNativeBrokenForSession = true
         } else {
             cmgNativeBrokenForSession = true
@@ -1108,7 +1268,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             // 播放错误立即隐藏信息卡（降级重播由 playCurrent→showLiveName 按缓冲态重新拉起）
             hideLiveNameCardNow()
             // 起播阶段失败（未出首帧）：不再原地限次重播（同链路重播大概率同样失败），
-            // 直接沿 hd→official→net 降级；链尾走下方现有放弃提示，不循环
+            // 直接沿 ysp→cctv→hd→net 降级；链尾走下方现有放弃提示，不循环
             if (!directHlsFirstFrame) {
                 hideVideoCover()
                 if (!fallbackToNextLine("起播失败 ${error.errorCodeName}")) {
@@ -1130,43 +1290,48 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     }
 
     /**
-     * 直链起播失败沿线路链降级（hd→official→net，[LineSelector.nextLineAfter] 从当前
+     * 起播失败沿线路链降级（ysp→cctv→hd→net，[LineSelector.nextLineAfter] 从当前
      * 实际失败档继续往下）：切 [Vod.line] 并重播当前频道，toast 提示已切到的线路；
-     * 返回 false=当前已是链尾（三线全败且 hd 回落兜底也用掉/不可用），
-     * 调用方走现有放弃提示、不再循环。
+     * 显示名相同的切换（hd↔net 降级，对外都是「网络」，[LineSelector.sameDisplayLine]）
+     * 不弹 toast——用户视角线路没变；返回 false=当前已是链尾（全部线路失败且首线重试
+     * 兜底也用掉/不可用），调用方走现有放弃提示、不再循环。
      */
     private fun fallbackToNextLine(reason: String): Boolean {
         val vod = currentVod ?: return false
+        val from = vod.line
         val next = LineSelector.nextLineAfter(vod, deviceSupportsHevc, vod.line)
         if (next == null) {
-            // 链尾兜底回落：net/official 全败时切回 hd 重播一次（源瞬时故障，hd 直链大概率
-            // 已恢复）。shouldFallBackToHd 约束链尾+非 hd 失败+hd 可播，配合本切台周期
-            // 只回一次的标记（换台/手选线清）防止 net↔hd 降级死循环
-            if (LineSelector.shouldFallBackToHd(vod, deviceSupportsHevc, vod.line, hdFallbackUsedForChannel)) {
-                hdFallbackUsedForChannel = true
-                AppLog.w(TAG, "线路降级: 链尾回落 hd ${vod.name} ${vod.line} -> hd（$reason）")
-                vod.line = LineSelector.LINE_HD
-                AppToast.show(this, R.string.marmot_line_switched_hd)
+            // 链尾兜底绕回：全部线路失败时切回首线重播一次（源瞬时故障，大概率已恢复）。
+            // shouldRetryFirstLine 约束链尾+非首线失败+首线可播，配合本切台周期只回一次的
+            // 标记（换台/手选线清）防止降级死循环
+            val first = LineSelector.firstLine(vod, deviceSupportsHevc)
+            if (first != null &&
+                LineSelector.shouldRetryFirstLine(vod, deviceSupportsHevc, vod.line, firstLineRetryUsedForChannel)
+            ) {
+                firstLineRetryUsedForChannel = true
+                AppLog.w(TAG, "线路降级: 链尾绕回首线 ${vod.name} $from -> $first（$reason）")
+                vod.line = first
+                if (!LineSelector.sameDisplayLine(from, first)) {
+                    AppToast.show(this, getString(R.string.marmot_line_switched_fmt, lineLabel(first)))
+                }
                 playCurrent()
                 return true
             }
             AppLog.w(TAG, "线路降级: 无更多线路（$reason）line=${vod.line}")
             return false
         }
-        AppLog.w(TAG, "线路降级: ${vod.name} ${vod.line} -> $next（$reason）")
+        AppLog.w(TAG, "线路降级: ${vod.name} $from -> $next（$reason）")
         vod.line = next
-        AppToast.show(
-            this,
-            if (next == LineSelector.LINE_NET) R.string.marmot_line_switched_net
-            else R.string.marmot_line_switched_official
-        )
+        if (!LineSelector.sameDisplayLine(from, next)) {
+            AppToast.show(this, getString(R.string.marmot_line_switched_fmt, lineLabel(next)))
+        }
         playCurrent()
         return true
     }
 
     /**
      * 原生直拉主流程：遮罩 → vdn 解析（b= 窗口锁档）→ ExoPlayer + H5e 解密 DataSource。
-     * 首帧回调掀盖；12s 无首帧或连续播放错误回退 WebView。
+     * 首帧回调掀盖；12s 无首帧或连续播放错误先降级线路、无下一线才回退 WebView。
      *
      * 起播体经 showVideoCover(deferAfterShown = false) 同步执行，不依赖遮罩可见性：
      * 假档回落重播（verifyQualityIsReal → startNativeLive(720P)）时，旧播放器的首帧回调
@@ -1174,8 +1339,8 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
      * 「遮罩已掀开」判定不成立被静默丢弃，旧播放器未 stop、假档流一直播不回落。
      *
      * 会话内假档频道记忆（fake1080Channels）：该频道已确认 1080p 变体为假档时，P1080
-     * 请求直接按降一档后的档位解析起播，不再每次切回都先踩假档再回落重播；用户手选
-     * 画质时清空记忆。回落重播期间（qualityFallbackReplaying）旧播放器紧随到达的首帧
+     * 请求直接按降一档后的档位解析起播，不再每次切回都先踩假档再回落重播。回落重播
+     * 期间（qualityFallbackReplaying）旧播放器紧随到达的首帧
      * 不掀盖，遮罩保持到新播放器出画（stopNativeLivePlayer 释放旧播放器后标志复位）。
      */
     private fun startNativeLive(channelId: String, requested: com.mytvb.feature.cctv.CctvLiveQuality) {
@@ -1320,7 +1485,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
      * 央视频（yangshipin）原生直拉主流程：遮罩 → 三步签名链（auth→open/token→
      * get_live_info，纯 HTTP + wasm JNI）→ 配置 CMG 解密会话（自造 tag + 服务器校准
      * 时钟）→ ExoPlayer + [com.mytvb.feature.cctv.cmg.CmgDataSource]。
-     * 首帧掀盖；超时/连续错误回退整页 WebView（同 CCTV 原生的重试与熔断节奏）。
+     * 首帧掀盖；超时/连续错误先降级线路、无下一线才回退 WebView（同 CCTV 原生的重试与熔断节奏）。
      */
     private fun startCmgNativeLive(pid: String, cnlid: String) {
         if (cmgNativeBrokenForSession) {
@@ -1406,13 +1571,21 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     }
 
     /**
-     * 原生直拉回退（按当前频道形态）：CCTV 走自构 HTML，央视频/其它走整页 WebView。
-     * 熔断本会话原生路径。
+     * 原生直拉回退：官方线路（ysp/cctv）失败先做线路级降级（fallbackToNextLine，
+     * 沿 ysp→cctv→hd→net），没有下一线时才按当前实际在播链接形态回退 WebView——
+     * CCTV 走自构 HTML，央视频/其它走整页 WebView。熔断本会话原生路径。
      */
     private fun fallbackCurrentToWebView(reason: String) {
+        // 官方线路失败先降级下一线，成功则本轮到此为止（原 official 线内部回落已改为线路级降级）
+        val vod = currentVod
+        if (vod != null && (vod.line == LineSelector.LINE_YSP || vod.line == LineSelector.LINE_CCTV) &&
+            fallbackToNextLine(reason)
+        ) {
+            return
+        }
         AppLog.w(TAG, "原生直拉回退 WebView：$reason")
         markNativeBrokenForCurrentChannel()
-        val url = currentVod?.url.orEmpty()
+        val url = activeOfficialUrl ?: currentVod?.url.orEmpty()
         val channelId = extractCctvChannelId(url)
         if (channelId != null) {
             playCctvViaWebView(channelId)
@@ -1424,9 +1597,9 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         }
     }
 
-    /** 依当前频道 URL 重启原生播放（错误重试/起播超时/停滞恢复共用入口）。 */
+    /** 依当前实际在播链接重启原生播放（错误重试/起播超时/停滞恢复共用入口）。 */
     private fun restartNativeForCurrentChannel(): Boolean {
-        val url = currentVod?.url.orEmpty()
+        val url = activeOfficialUrl ?: currentVod?.url.orEmpty()
         val channelId = extractCctvChannelId(url)
         if (channelId != null) {
             startNativeLive(channelId, cctvQualityProvider.current)
@@ -1531,6 +1704,15 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
     }
 
     private fun onNativeStartupTimeout() {
+        // 官方线路（ysp/cctv）起播超时且还有下一线：不再浪费 12s 重试，直接降级下一线
+        // （fallbackCurrentToWebView 内部先走线路级降级 fallbackToNextLine）
+        val vod = currentVod
+        if (vod != null && (vod.line == LineSelector.LINE_YSP || vod.line == LineSelector.LINE_CCTV) &&
+            LineSelector.nextLineAfter(vod, deviceSupportsHevc, vod.line) != null
+        ) {
+            fallbackCurrentToWebView("官方线路起播超时")
+            return
+        }
         // 12s 无首帧：一次重试机会，再超时回退 WebView（老盒子解码慢时 WebView 路径反而能出）
         nativeErrorCount++
         if (nativeErrorCount <= 1) {
@@ -1557,7 +1739,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         AppLog.w(TAG, "nativeStall: 缓冲停滞 ${STALL_RECOVER_THRESHOLD_MS}ms 自动恢复 name=$name count=$stallRecoveryCount")
         AppToast.show(this@MarmotLiveActivity, R.string.marmot_stall_auto_recover)
         // 降档仅对 vdn 央视组有意义（CMG 央视频组 fhd 单档）
-        if (stallRecoveryCount >= 2 && extractCctvChannelId(currentVod?.url.orEmpty()) != null
+        if (stallRecoveryCount >= 2 && extractCctvChannelId(activeOfficialUrl ?: currentVod?.url.orEmpty()) != null
             && cctvQualityProvider.dropForRecovery()) {
             AppLog.i(TAG, "nativeStall: 自动降档至 ${cctvQualityProvider.current.label} 后重载")
         }
@@ -1610,21 +1792,21 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
 
     /**
      * 卡顿重播超限时的换线目标：新链序下一条可播档（[LineSelector.nextLineAfter]）；
-     * 链尾（net）时与 [fallbackToNextLine] 兜底同款判定绕回 hd；无任何可切目标
+     * 链尾时与 [fallbackToNextLine] 兜底同款判定绕回首线；无任何可切目标
      * （单线频道/兜底资格已用尽）返回 null，调用方维持放弃提示。
      */
     private fun stallSwitchTargetLine(): String? {
         val vod = currentVod ?: return null
         LineSelector.nextLineAfter(vod, deviceSupportsHevc, vod.line)?.let { return it }
-        return if (LineSelector.shouldFallBackToHd(vod, deviceSupportsHevc, vod.line, hdFallbackUsedForChannel)) {
-            LineSelector.LINE_HD
+        return if (LineSelector.shouldRetryFirstLine(vod, deviceSupportsHevc, vod.line, firstLineRetryUsedForChannel)) {
+            LineSelector.firstLine(vod, deviceSupportsHevc)
         } else null
     }
 
     /**
      * 直链播放中卡顿自动重播超限（3 次后仍失败）：由放弃 toast 改为确认弹窗——
      * 「当前线路卡顿，是否切换到<目标线路名>？」确认走 [fallbackToNextLine] 换线
-     * （链尾目标 hd 时走其内置的链尾回落兜底）；取消/BACK/点暗区只关弹窗，保持放弃态
+     * （链尾时走其内置的绕回首线兜底）；取消/BACK/点暗区只关弹窗，保持放弃态
      * 不换线。不自动换：换不换线由用户拍板（issue#199）。
      */
     private fun promptStallSwitchLine() {
@@ -1711,7 +1893,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
             lp.setMargins(px18, px20, px18, px18)
             layoutParams = lp
         }
-        // 「取消」安全侧 + 「切换线路」主操作；确认走 fallbackToNextLine（含链尾回 hd 兜底）
+        // 「取消」安全侧 + 「切换线路」主操作；确认走 fallbackToNextLine（含链尾绕回首线兜底）
         listOf(
             getString(R.string.cancel) to { dialog.dismiss() },
             getString(R.string.marmot_stall_switch_line_confirm) to {
@@ -1773,6 +1955,10 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
      */
     private fun verifyQualityIsReal(actualHeight: Int) {
         if (actualHeight <= 0 || qualityVerifiedForChannel) return
+        // 只对 vdn 播放做假档校验（channelId 提不出=CMG/直链等非 vdn 播放，直接跳过，
+        // 不对它们做降档副作用——4 档画质链只对央视网 vdn 流有意义）
+        val channelId = extractCctvChannelId(activeOfficialUrl ?: currentVod?.url.orEmpty())
+        if (channelId == null) return
         val quality = cctvQualityProvider.current
         if (quality.isRealDecode(actualHeight)) {
             qualityVerifiedForChannel = true
@@ -1791,8 +1977,7 @@ class MarmotLiveActivity : BaseActivity<ActivityMarmotLiveBinding>() {
         }
         val after = cctvQualityProvider.current
         AppLog.w(TAG, "画质校验: 档位=${quality.label} 实际=${actualHeight}p 为假档，回落 ${after.label} 重播")
-        val channelId = currentVod?.let { extractCctvChannelId(it.url) }
-        if (channelId != null && nativeLiveEnabled) {
+        if (nativeLiveEnabled) {
             qualityFallbackReplaying = true
             fake1080Channels += channelId
             startNativeLive(channelId, after)
@@ -1990,14 +2175,15 @@ $scriptTags
         ) + " · " + cardLineText()
 
     /**
-     * 「线路 n/n」数据源：[LineSelector.playableLines] 返回该频道**实际拥有且设备可播**
-     * 的线路链（hd/net/official，云端源解析挂载的真实多线数据），当前位次取 [Vod.line]
-     * 在链中的下标。链空（纯页面链路频道/异常态）如实显示 1/1，不硬造多线路。
+     * 「线路 n/n」数据源：[LineSelector.displayLines] 返回该频道**实际拥有且设备可播**
+     * 的对外线路（ysp/cctv/net 三档，hd 折叠进 net，云端源解析挂载的真实多线数据），
+     * 当前位次按 [LineSelector.sameDisplayLine] 折叠口径取 [Vod.line]（内部 hd/net 同为
+     * 「网络」档）在表中的下标。表空（纯页面链路频道/异常态）如实显示 1/1，不硬造多线路。
      */
     private fun cardLineText(): String {
         val vod = currentVod
-        val lines = if (vod != null) LineSelector.playableLines(vod, deviceSupportsHevc) else emptyList()
-        val idx = vod?.let { lines.indexOf(it.line) } ?: -1
+        val lines = if (vod != null) LineSelector.displayLines(vod, deviceSupportsHevc) else emptyList()
+        val idx = vod?.line?.let { line -> lines.indexOfFirst { LineSelector.sameDisplayLine(it, line) } } ?: -1
         return getString(R.string.marmot_card_line_fmt, idx + 1, max(lines.size, 1))
     }
 
@@ -2389,8 +2575,8 @@ $scriptTags
     private var stallRecoveryCount = 0
     /** 停滞监测锁定的频道 URL（用于换台时重置恢复计数）。 */
     private var stallWatchChannelUrl = ""
-    /** 本切台周期是否已用过「链尾回落 hd」兜底（换台/手选线路时重置，每周期只回一次防循环）。 */
-    private var hdFallbackUsedForChannel = false
+    /** 本切台周期是否已用过「链尾绕回首线」兜底（换台/手选线路时重置，每周期只回一次防循环）。 */
+    private var firstLineRetryUsedForChannel = false
 
     /**
      * 掀盖后启动停滞监测：低频轮询 `<video>`，时间轴连续 [STALL_RECOVER_THRESHOLD_MS]
@@ -2714,25 +2900,28 @@ $scriptTags
         binding.menuContainer.visibility = View.GONE
     }
 
-    // ==================== 线路切换弹窗（与画质菜单同款 ChoiceDialog） ====================
+    // ==================== 线路切换弹窗（ChoiceDialog） ====================
 
-    /** 线路档 → 显示名（高清 / 网络 / 央视官方）。 */
+    /** 线路档 → 显示名（央视频 / 央视网 / 网络）：hd/net 对外统称「网络」（2026-12-30 三档化）。 */
     private fun lineLabel(line: String): String = when (line) {
-        LineSelector.LINE_NET -> getString(R.string.marmot_line_net)
-        LineSelector.LINE_OFFICIAL -> getString(R.string.marmot_line_official)
-        else -> getString(R.string.marmot_line_hd)
+        LineSelector.LINE_YSP -> getString(R.string.marmot_line_ysp)
+        LineSelector.LINE_CCTV -> getString(R.string.marmot_line_cctv)
+        else -> getString(R.string.marmot_line_net)
     }
 
     /**
-     * 线路切换菜单：行 = 该频道实际拥有且当前设备可播的线路（[LineSelector.playableLines]，
-     * 缺哪档不显示哪行），当前线路高亮；选择后切 [Vod.line] 并重播当前频道。
+     * 线路切换菜单：行 = 该频道实际拥有且当前设备可播的对外线路（[LineSelector.displayLines]，
+     * ysp/cctv/net 三档，hd 折叠进 net，缺哪档不显示哪行），当前线路高亮按折叠口径
+     * （[LineSelector.sameDisplayLine]，内部 line=hd 时「网络」行高亮）；选择后按
+     * [LineSelector.applyRememberedLine] 同规则解析实际内部档（「网络」行 hd 优先）切
+     * [Vod.line] 并重播当前频道。「网络」行的值恒为 "net"，手选记忆因此统一写 "net"。
      * 手选线路持久化到 [MarmotLinePrefs]（issue#206 方案A，按频道名记忆）：下次进入
      * 该频道（冷启动/换台回来）自动从记忆线路起播。只记手选——自动降级
-     * （[fallbackToNextLine]/链尾回落）不写记忆，防 hd 瞬时故障污染。
+     * （[fallbackToNextLine]/链尾绕回）不写记忆，防 hd 瞬时故障污染。
      */
     private fun showLineMenu() {
         val vod = currentVod ?: return
-        val lines = LineSelector.playableLines(vod, deviceSupportsHevc)
+        val lines = LineSelector.displayLines(vod, deviceSupportsHevc)
         if (lines.size <= 1) {
             AppToast.show(this, R.string.marmot_line_single)
             return
@@ -2742,13 +2931,17 @@ $scriptTags
             context = this,
             title = getString(R.string.live_line),
             options = lines.map { lineLabel(it) },
-            selectedIndex = lines.indexOf(vod.line).coerceAtLeast(0)
+            selectedIndex = lines.indexOfFirst { LineSelector.sameDisplayLine(it, vod.line) }.coerceAtLeast(0)
         ) { index ->
             val line = lines.getOrNull(index) ?: return@show
-            if (line != vod.line) {
-                // 手动选线 = 用户新意图：重置链尾回落资格（本周期仍可兜底回 hd 一次）
-                hdFallbackUsedForChannel = false
-                vod.line = line
+            if (!LineSelector.sameDisplayLine(line, vod.line)) {
+                // 手动选线 = 用户新意图：重置链尾绕回资格（本周期仍可兜底回一次）
+                firstLineRetryUsedForChannel = false
+                // 「网络」行按 hd 优先解析实际内部档（hd 可播落 hd，否则 net，都不可播
+                // 落 defaultLine）；官方档行原值透传。记忆统一写菜单值 "net"（回填时
+                // applyRememberedLine 对 "net"/旧 "hd" 同规则解析）
+                vod.line = LineSelector.applyRememberedLine(vod, deviceSupportsHevc, line)
+                    ?: LineSelector.defaultLine(vod, deviceSupportsHevc)
                 // 逐频道记忆手选线路（issue#206 方案A）：只记手选，自动降级严禁写
                 MarmotLinePrefs.put(this, vod.name, line)
                 playCurrent()
@@ -2756,62 +2949,7 @@ $scriptTags
         }
     }
 
-    // ==================== 画质选择弹窗（与 CCTV 影视同款 ChoiceDialog） ====================
-
-    /**
-     * 显示画质选择弹窗。
-     *
-     * 按当前频道 url 路由到对应的 [LiveQualityProvider]（方案 C：逐播放源维护画质）：
-     * - CCTV（tv.cctv.com/live/）→ [CctvQualityProvider]（写死 4 档，createLivePlayer br 重建）
-     * - 其它源 → 沿用 Marmot 方式（页面上报的 videoQualityData + hzChoose 脚本）
-     *
-     * 弹窗 UI（ChoiceDialog 纵向列表 + 当前项「当前」标记 + 焦点定位）对所有源统一，
-     * 只有「可用画质/当前项/切换动作」三件事按源不同。弹窗是独立 Dialog 窗口，
-     * 按键/触摸由弹窗自己消费，不走本页 dispatchKeyEvent/dispatchTouchEvent。
-     */
-    private fun showQualityMenu() {
-        val provider = resolveQualityProvider()
-        val items = provider.availableQualities()
-        AppLog.i(TAG, "showQualityMenu: provider=${provider.javaClass.simpleName} 画质 ${items.size} 项")
-        if (items.isEmpty()) {
-            AppToast.show(this, R.string.activity_no_quality_options)
-            return
-        }
-        ChoiceDialog.show(
-            context = this,
-            title = getString(R.string.video_quality),
-            options = items.map { it.name.orEmpty().ifBlank { "-" } },
-            selectedIndex = provider.currentQualityIndex(items)
-        ) { index ->
-            val item = items.getOrNull(index) ?: return@show
-            val switched = provider.switchTo(item) { AppLog.i(TAG, "画质切换：${item.name}") }
-            if (provider === cctvQualityProvider) {
-                // CCTV 档位持久化：下次进直播（任意频道）沿用用户手选档；
-                // 存稳定 key（label）而非显示文案，避免切换语言后 restore 失配（issue#132）
-                cctvQualityProvider.storageKeyOf(item)?.let {
-                    CctvPlayerPrefs.setCctvLiveQuality(this, it)
-                }
-            }
-            if (!switched) {
-                AppLog.w(TAG, "画质切换：${item.name} 无效或与当前相同")
-            }
-        }
-    }
-
-    /**
-     * 按当前频道 url 解析画质 Provider。
-     * 新增播放源时在此加一个分支（url 域名匹配 → 对应 Provider）。
-     */
-    private fun resolveQualityProvider(): LiveQualityProvider {
-        val url = currentVod?.url
-        if (url != null && extractCctvChannelId(url) != null) {
-            return cctvQualityProvider
-        }
-        // 兜底：Marmot 方式（页面上报的 videoQualityData + action 脚本）
-        return MarmotQualityProvider({ videoQualityData }) { action ->
-            webEngine?.evaluateJavascript(action)
-        }
-    }
+    // ==================== 自动画质（页面上报数据应用最高档；画质弹窗/手选档已于 2026-12-30 移除） ====================
 
     /**
      * 自动切换到最高画质（第一项），每个频道只执行一次（对标"默认最好画质"）。
@@ -2823,7 +2961,10 @@ $scriptTags
         if (url == lastQualityAppliedUrl) return
         // 只对非 CCTV 源（Marmot 方式）自动应用最高画质；CCTV 源 createLivePlayer 已按 br 初始化
         if (extractCctvChannelId(url) != null) return
-        val provider = resolveQualityProvider()
+        // Marmot 方式（页面上报的 videoQualityData + action 脚本）
+        val provider = MarmotQualityProvider({ videoQualityData }) { action ->
+            webEngine?.evaluateJavascript(action)
+        }
         val items = provider.availableQualities()
         if (items.isEmpty()) return
         // 第一项通常是最高画质
@@ -2835,7 +2976,7 @@ $scriptTags
         }
     }
 
-    /** 点击空白处关闭浮层（画质弹窗已是独立 Dialog 窗口，点击由弹窗自消费）。 */
+    /** 点击空白处关闭浮层（线路弹窗是独立 Dialog 窗口，点击由弹窗自消费）。 */
     private fun setupMenuDismiss() {
         binding.marmotRoot.setOnClickListener {
             if (isChannelMenuShowing) hideChannelMenu()
@@ -2858,10 +2999,6 @@ $scriptTags
             hideController()
             showLineMenu()
         }
-        binding.buttonQuality.setOnClickListener {
-            hideController()
-            showQualityMenu()
-        }
         // 焦点进入按钮后取消自动隐藏，避免操作中途控制栏消失
         val cancelAutoHide = View.OnFocusChangeListener { _, hasFocus ->
             if (hasFocus) mainHandler.removeCallbacks(hideControllerRunnable)
@@ -2869,7 +3006,6 @@ $scriptTags
         binding.buttonBack.onFocusChangeListener = cancelAutoHide
         binding.buttonChannel.onFocusChangeListener = cancelAutoHide
         binding.buttonLine.onFocusChangeListener = cancelAutoHide
-        binding.buttonQuality.onFocusChangeListener = cancelAutoHide
     }
 
     private fun showController() {
@@ -2976,10 +3112,9 @@ $scriptTags
         )
     }
 
-    /** 焦点是否在底部控制栏按钮（频道/线路/画质）上。 */
+    /** 焦点是否在底部控制栏按钮（频道/线路）上。 */
     private fun isBottomControllerButtonFocused(): Boolean =
-        binding.buttonChannel.isFocused || binding.buttonLine.isFocused ||
-            binding.buttonQuality.isFocused
+        binding.buttonChannel.isFocused || binding.buttonLine.isFocused
 
     /** 触摸是否落在播放UI可交互元素（左上返回按钮、底部控制栏）范围内，命中则正常分发。 */
     private fun isTouchInPlayerUi(ev: MotionEvent): Boolean {
@@ -3263,11 +3398,10 @@ $scriptTags
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    // 左右按直觉移动、不循环；最左（频道）/最右（画质）边界原地不动。
+                    // 左右按直觉移动、不循环；最左（频道）/最右（线路）边界原地不动。
                     // 返回按钮在左上角：LEFT 不动，RIGHT 进入按钮行
                     if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
                         when {
-                            binding.buttonQuality.isFocused -> binding.buttonLine.requestFocus()
                             binding.buttonLine.isFocused -> binding.buttonChannel.requestFocus()
                             binding.buttonChannel.isFocused -> Unit
                             binding.buttonBack.isFocused -> Unit
@@ -3277,8 +3411,7 @@ $scriptTags
                         when {
                             binding.buttonBack.isFocused -> binding.buttonChannel.requestFocus()
                             binding.buttonChannel.isFocused -> binding.buttonLine.requestFocus()
-                            binding.buttonLine.isFocused -> binding.buttonQuality.requestFocus()
-                            binding.buttonQuality.isFocused -> Unit
+                            binding.buttonLine.isFocused -> Unit
                             else -> binding.buttonChannel.requestFocus()
                         }
                     }
@@ -3290,7 +3423,6 @@ $scriptTags
                         binding.buttonBack.isFocused -> binding.buttonBack.performClick()
                         binding.buttonChannel.isFocused -> binding.buttonChannel.performClick()
                         binding.buttonLine.isFocused -> binding.buttonLine.performClick()
-                        binding.buttonQuality.isFocused -> binding.buttonQuality.performClick()
                         else -> {
                             val ok = binding.buttonChannel.requestFocus()
                             AppLog.i(TAG, "controller OK 聚焦频道按钮: requestFocus=$ok focused=${binding.buttonChannel.isFocused} rootFocused=${binding.marmotRoot.isFocused}")

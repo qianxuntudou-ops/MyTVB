@@ -70,10 +70,17 @@ object CloudChannelSource {
     private fun generatedAt(text: String): String? =
         Regex("生成: (\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2})").find(text)?.groupValues?.get(1)
 
-    /** 读取磁盘缓存（有则返回分组，无/损坏返回空）。 */
+    /** 读取磁盘缓存（有则返回分组，无/损坏返回空；文件不存在/长度 0/解析失败三种空态日志可区分）。 */
     fun loadCached(context: Context): List<Live> {
         val f = cacheFile(context)
-        if (!f.isFile || f.length() == 0L) return emptyList()
+        if (!f.isFile) {
+            AppLog.i(TAG, "云端源缓存不存在（首次安装或尚未拉取过），走本地兜底")
+            return emptyList()
+        }
+        if (f.length() == 0L) {
+            AppLog.w(TAG, "云端源缓存为空文件（长度 0），按缺失处理")
+            return emptyList()
+        }
         return runCatching { parse(f.readText()) }
             .onFailure { AppLog.w(TAG, "缓存解析失败: ${it.message}") }
             .getOrDefault(emptyList())
@@ -102,8 +109,22 @@ object CloudChannelSource {
             }
             val lives = parse(body)
             if (lives.isEmpty()) continue
-            runCatching { cacheFile(context).writeText(body) }
-                .onFailure { AppLog.w(TAG, "缓存写入失败: ${it.message}") }
+            // 原子写（与 EpgSource.downloadToCache 同款）：先写同目录临时文件再 rename，
+            // 写一半崩溃/被杀不会留下半截缓存占坑（旧版直接 writeText 覆盖，半截文件
+            // 会被 loadCached 当解析失败丢掉，白白多一轮本地兜底）
+            val cache = cacheFile(context)
+            val tmp = File(cache.parentFile, "$CACHE_NAME.tmp")
+            runCatching {
+                tmp.writeText(body)
+                cache.delete()
+                if (!tmp.renameTo(cache)) {
+                    AppLog.w(TAG, "缓存写入失败: rename 未成功 ${cache.name}")
+                    tmp.delete()
+                }
+            }.onFailure {
+                AppLog.w(TAG, "缓存写入失败: ${it.message}")
+                tmp.delete()
+            }
             AppLog.i(TAG, "云端源拉取成功: ${lives.size} 组/" +
                 "${lives.sumOf { it.vods.size }} 频道（来源 ${url.take(50)}）")
             return lives

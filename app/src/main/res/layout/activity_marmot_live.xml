@@ -250,31 +250,6 @@
                 android:textSize="@dimen/px22" />
         </androidx.appcompat.widget.LinearLayoutCompat>
 
-        <!-- 画质按钮（按钮行末位，无 marginEnd 与控制栏右 padding 对齐） -->
-        <androidx.appcompat.widget.LinearLayoutCompat
-            android:id="@+id/button_quality"
-            android:layout_width="@dimen/px130"
-            android:layout_height="@dimen/px113"
-            android:background="@drawable/cell_background"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:orientation="vertical">
-
-            <androidx.appcompat.widget.AppCompatImageView
-                android:layout_width="@dimen/px48"
-                android:layout_height="@dimen/px48"
-                android:src="@drawable/ic_quality" />
-
-            <androidx.appcompat.widget.AppCompatTextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/px6"
-                android:text="@string/video_quality"
-                android:textColor="@android:color/white"
-                android:textSize="@dimen/px22" />
-        </androidx.appcompat.widget.LinearLayoutCompat>
-
     </LinearLayout>
 
     <!-- 切台信息卡：换台时短暂弹出（频道名 + 技术小字 + 状态 + EPG 两行，替代原 Toast 纯文本），

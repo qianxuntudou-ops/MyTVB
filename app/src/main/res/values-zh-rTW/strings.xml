@@ -337,10 +337,6 @@
     <string name="cctv_native_live">直播極速模式</string>
     <string name="cctv_native_vod">影視極速模式</string>
     <string name="cctv_quality_auto">自動</string>
-    <string name="cctv_quality_best">超高畫質</string>
-    <string name="cctv_quality_high">高畫質</string>
-    <string name="cctv_quality_medium">標準畫質</string>
-    <string name="cctv_quality_low">流暢</string>
     <string name="cast_receive">手機投屏</string>
     <string name="cast_device_name">投屏裝置名稱</string>
     <string name="cast_device_name_hint">手機B站App投屏清單裡顯示為「我的小電視」+你填的區分名</string>
@@ -356,12 +352,10 @@
     <string name="marmot_card_playing">直播播放中</string>
     <string name="marmot_card_buffering">緩衝中</string>
     <string name="marmot_card_line_fmt">線路 %1$d/%2$d</string>
-    <string name="marmot_line_hd">高清</string>
     <string name="marmot_line_net">網路</string>
-    <string name="marmot_line_official">央視官方</string>
-    <string name="marmot_line_switched_net">已切換到網路線路</string>
-    <string name="marmot_line_switched_official">已切換到央視官方線路</string>
-    <string name="marmot_line_switched_hd">已切換回高清線路</string>
+    <string name="marmot_line_ysp">央視頻</string>
+    <string name="marmot_line_cctv">央視網</string>
+    <string name="marmot_line_switched_fmt">已切換到%1$s線路</string>
     <string name="marmot_line_single">該頻道暫無其它線路</string>
     <string name="marmot_favorite_group">我的收藏</string>
     <string name="marmot_cloud_source_prefix">網路源</string>

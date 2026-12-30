@@ -11,8 +11,8 @@ import org.junit.Test
 /**
  * [CloudChannelMerger] 央视合并 + [CloudChannelSource.parse] x-line 双条合并（2026-12-11）。
  *
- * 覆盖：归一匹配挂 officialUrl（含 tv.cctv.com 优先/少儿 CCTV-14）、匹配不上的本地官方
- * 频道成纯官方单线、央视组定稿排序、收藏键迁移幂等、parse 的 hd+net 合并与旧格式兼容。
+ * 覆盖：归一匹配挂 officialUrl（央视频 pid 首选/央视网备用，含少儿 CCTV-14）、匹配不上的
+ * 本地官方频道成纯官方单线、央视组定稿排序、收藏键迁移幂等、parse 的 hd+net 合并与旧格式兼容。
  * 纯 JVM（parse/merge/migrateFavoriteKeys 均不依赖 Android 运行时）。
  */
 class CloudChannelMergerTest {
@@ -44,6 +44,7 @@ class CloudChannelMergerTest {
         Live(tag = "cctv2", name = "央视频超清", vods = mutableListOf(
             vod("CCTV8K", "https://www.yangshipin.cn/tv/home?pid=600156816"),
             vod("CCTV16 4K", "https://www.yangshipin.cn/tv/home?pid=600099502"),
+            vod("CCTV-14 少儿", "https://www.yangshipin.cn/tv/home?pid=600001809"),
             vod("CCTV5+ 体育赛事", "https://www.yangshipin.cn/tv/home?pid=600001817"),
             vod("CGTN法语频道", "https://www.yangshipin.cn/tv/home?pid=600084704"),
             vod("CCTV 风云剧场", "https://www.yangshipin.cn/tv/home?pid=600099658"),
@@ -77,27 +78,51 @@ class CloudChannelMergerTest {
     }
 
     @Test
-    fun `归一匹配 少儿组CCTV14并入且tv cctv优先于央视频pid`() {
+    fun `归一匹配 少儿组CCTV14成纯官方单线央视频pid首选央视网备用`() {
         val merged = CloudChannelMerger.merge(cloudLives(), localLives)
         val cctv = merged.first { it.tag == "cloud_央视" }
-        // CCTV14 云端没有，本地少儿组 cctvchild 成纯官方单线
+        // CCTV14 云端没有：少儿组 cctvchild + 央视频超清组 pid 双链接成纯官方单线，
+        // 央视频 pid 首选（实测 1080p）、央视网 cctvchild 备用（实测最高 720p）
         val cctv14 = cctv.vods.first { it.name == "CCTV-14 少儿" }
-        assertEquals("https://tv.cctv.com/live/cctvchild/", cctv14.url)
-        assertEquals("official", cctv14.line)
-        // officialUrl 恒指向官方链路（纯官方单线与合并频道同一语义，收藏 URL 键迁移依赖它）
-        assertEquals("https://tv.cctv.com/live/cctvchild/", cctv14.officialUrl)
+        assertEquals("https://www.yangshipin.cn/tv/home?pid=600001809", cctv14.url)
+        assertEquals(LineSelector.LINE_YSP, cctv14.line)
+        // officialUrl 恒指向首选官方链路（纯官方单线与合并频道同一语义，收藏 URL 键迁移依赖它）
+        assertEquals("https://www.yangshipin.cn/tv/home?pid=600001809", cctv14.officialUrl)
+        assertEquals("https://tv.cctv.com/live/cctvchild/", cctv14.officialBackupUrl)
         assertNull(cctv14.netUrl)
     }
 
     @Test
-    fun `同归一名多条本地链路 首见优先且不重复成纯官方单线`() {
+    fun `同归一名双链接 央视频pid首选央视网备用且不重复成纯官方单线`() {
         val merged = CloudChannelMerger.merge(cloudLives(), localLives)
         val cctv = merged.first { it.tag == "cloud_央视" }
         val cctv16 = cctv.vods.first { it.name == "CCTV16" }
-        // 央视组（tv.cctv.com）先遍历 → 压过央视频超清组同归一名的「CCTV16 4K」pid
-        assertEquals("https://tv.cctv.com/live/cctv16", cctv16.officialUrl)
+        // 央视网与央视频双链接并存：央视频 pid（实测 fhd 1080p）首选、央视网降备用
+        assertEquals("https://www.yangshipin.cn/tv/home?pid=600099502", cctv16.officialUrl)
+        assertEquals("https://tv.cctv.com/live/cctv16", cctv16.officialBackupUrl)
         // 「CCTV16 4K」归一名同键，不再另出纯官方单线
         assertEquals(1, cctv.vods.count { ChannelSorter.normKey(it.name) == "CCTV16" })
+    }
+
+    @Test
+    fun `official主备 只有央视网链接时备用为空`() {
+        val merged = CloudChannelMerger.merge(cloudLives(), localLives)
+        val cctv = merged.first { it.tag == "cloud_央视" }
+        // 本地 CCTV13 只有央视网链接（央视频超清组无同归一名 pid）：单链挂首选、无备用
+        val cctv13 = cctv.vods.first { it.name == "CCTV13" }
+        assertEquals("https://tv.cctv.com/live/cctv13/", cctv13.officialUrl)
+        assertNull(cctv13.officialBackupUrl)
+    }
+
+    @Test
+    fun `official主备 只有央视频链接时备用为空`() {
+        val merged = CloudChannelMerger.merge(cloudLives(), localLives)
+        val cctv = merged.first { it.tag == "cloud_央视" }
+        // 本地 CCTV8K 只有央视频 pid（云端无 CCTV8K，成纯官方单线）：单链挂首选、无备用
+        val cctv8k = cctv.vods.first { it.name == "CCTV8K" }
+        assertEquals("https://www.yangshipin.cn/tv/home?pid=600156816", cctv8k.officialUrl)
+        assertNull(cctv8k.officialBackupUrl)
+        assertEquals(LineSelector.LINE_YSP, cctv8k.line)
     }
 
     @Test
@@ -106,7 +131,7 @@ class CloudChannelMergerTest {
         val cctv = merged.first { it.tag == "cloud_央视" }
         for (name in listOf("CCTV8K", "CCTV5+ 体育赛事", "CGTN法语频道", "CCTV 风云剧场")) {
             val v = cctv.vods.first { it.name == name }
-            assertEquals("official", v.line)
+            assertEquals(LineSelector.LINE_YSP, v.line)
             assertTrue(v.url.startsWith("https://www.yangshipin.cn/"))
             assertNull(v.netUrl)
         }
@@ -118,8 +143,8 @@ class CloudChannelMergerTest {
     @Test
     fun `归一含修饰词剥离后 CCTV9与CCTV12挂上官方链路`() {
         // 与 tv2.json 等价的本地三组夹具：「央视」组的 CCTV-9 纪录 / CCTV-12 社会与法
-        // 归一后须与云端 CCTV9 / CCTV12 同键挂 officialUrl（tv.cctv.com 首见优先，
-        // 央视频超清组同归一名的 pid 不覆盖），且不再以纯官方单线重复追加
+        // 归一后须与云端 CCTV9 / CCTV12 同键挂 officialUrl（CCTV9 双链接并存：央视频
+        // pid 首选、央视网备用；CCTV12 仅央视网链接），且不再以纯官方单线重复追加
         val local = listOf(
             Live(tag = "cctv", name = "央视", vods = mutableListOf(
                 vod("CCTV-9 纪录", "https://tv.cctv.com/live/cctvjilu/"),
@@ -137,8 +162,12 @@ class CloudChannelMergerTest {
         cloud[0].vods += vod("CCTV12", "http://hd/cctv12.m3u8")
         val merged = CloudChannelMerger.merge(cloud, local)
         val cctv = merged.first { it.tag == "cloud_央视" }
-        assertEquals("https://tv.cctv.com/live/cctvjilu/", cctv.vods.first { it.name == "CCTV9" }.officialUrl)
-        assertEquals("https://tv.cctv.com/live/cctv12/", cctv.vods.first { it.name == "CCTV12" }.officialUrl)
+        val cctv9 = cctv.vods.first { it.name == "CCTV9" }
+        assertEquals("https://www.yangshipin.cn/tv/home?pid=600004078", cctv9.officialUrl)
+        assertEquals("https://tv.cctv.com/live/cctvjilu/", cctv9.officialBackupUrl)
+        val cctv12 = cctv.vods.first { it.name == "CCTV12" }
+        assertEquals("https://tv.cctv.com/live/cctv12/", cctv12.officialUrl)
+        assertNull(cctv12.officialBackupUrl)
         assertEquals(0, cctv.vods.count { it.name == "CCTV-9 纪录" })
         assertEquals(0, cctv.vods.count { it.name == "CCTV-12 社会与法" })
     }
@@ -164,7 +193,9 @@ class CloudChannelMergerTest {
         CloudChannelMerger.merge(cloudLives(), localLives)
         // 本地列表结构与 Vod 对象均不被修改（官方索引只读）
         assertEquals(localSize, localLives.sumOf { it.vods.size })
-        assertTrue(localVods.all { it.officialUrl == null && it.line == "hd" })
+        assertTrue(localVods.all {
+            it.officialUrl == null && it.officialBackupUrl == null && it.line == "hd"
+        })
     }
 
     // ==================== 央视组定稿排序 ====================
@@ -297,6 +328,16 @@ class CloudChannelMergerTest {
         val once = CloudChannelMerger.migrateFavoriteKeys(keys, merged)
         val twice = CloudChannelMerger.migrateFavoriteKeys(once, merged)
         assertEquals(once, twice)
+    }
+
+    @Test
+    fun `迁移 央视网链接只是备用键仍迁移为cloud键`() {
+        val merged = CloudChannelMerger.merge(cloudLives(), localLives)
+        // CCTV16 的央视网链接新规则下只是 officialBackupUrl；旧版本收藏键存的就是它，
+        // 升级后仍要对上迁移到 cloud#频道名（线路主备调整不影响收藏对位）
+        val out = CloudChannelMerger.migrateFavoriteKeys(
+            linkedSetOf("https://tv.cctv.com/live/cctv16"), merged)
+        assertEquals("cloud#CCTV16", out.single())
     }
 
     @Test
@@ -480,7 +521,7 @@ class CloudChannelMergerTest {
         val merged = CloudChannelMerger.merge(cloudLives(), local)
         val cctv = merged.first { it.tag == "cloud_央视" }
         val v = cctv.vods.first { it.name == "CCTV4K" }
-        assertEquals("official", v.line)
+        assertEquals(LineSelector.LINE_YSP, v.line)
         assertEquals("4K", v.quality)
     }
 
