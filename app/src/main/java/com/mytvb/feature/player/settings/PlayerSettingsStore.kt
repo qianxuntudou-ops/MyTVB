@@ -145,6 +145,8 @@ object PlayerSettingsStore {
     const val KEY_SHOW_ALWAYS_ON_CLOCK = "show_always_on_clock"
     // 与 SettingsFragment.KEY_MULTI_CONNECTION_DOWNLOAD 同键；存储值"开/关"（parseToggle 口径），默认关。
     private const val KEY_MULTI_CONNECTION_DOWNLOAD = "multi_connection_download"
+    // 与 SettingsFragment.KEY_MULTI_CONNECTION_THREAD_COUNT 同键；存储值"2"/"4"/"8"/"12"/"16"（原样落盘），默认 8。
+    private const val KEY_MULTI_CONNECTION_THREAD_COUNT = "multi_connection_thread_count"
 
     fun load(context: Context): PlayerSettings {
         fun readSetting(key: String): String? = appSettings.getCachedString(key)
@@ -211,6 +213,9 @@ object PlayerSettingsStore {
             append(readSetting(KEY_BACKGROUND_PLAYBACK).orEmpty())
             append("|")
             append(readSetting(KEY_MULTI_CONNECTION_DOWNLOAD).orEmpty())
+            append("|")
+            // 新增开关必须同步进快照，否则设置页写入后其他 key 未变会命中旧缓存读到默认值
+            append(readSetting(KEY_MULTI_CONNECTION_THREAD_COUNT).orEmpty())
         }
         if (snapshot == lastSettingsSnapshot) {
             return cachedSettings!!
@@ -450,6 +455,13 @@ object PlayerSettingsStore {
      */
     fun isMultiConnectionDownloadEnabled(context: Context): Boolean =
         appSettings.getCachedString(KEY_MULTI_CONNECTION_DOWNLOAD) == "开"
+
+    /**
+     * 多连接线程数（实时读内存缓存，构建播放数据源工厂时读取）。未设置过或非法值视为
+     * 默认 8，合法档位 2/4/8/12/16，越界值夹回 2..16。
+     */
+    fun multiConnectionThreadCount(context: Context): Int =
+        appSettings.getCachedString(KEY_MULTI_CONNECTION_THREAD_COUNT)?.trim()?.toIntOrNull()?.coerceIn(2, 16) ?: 8
 
     private fun parseToggle(value: String?, defaultValue: Boolean): Boolean {
         return when (value?.trim()) {

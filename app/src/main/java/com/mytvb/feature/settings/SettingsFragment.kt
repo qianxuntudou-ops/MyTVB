@@ -242,6 +242,8 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         private const val KEY_SEAMLESS_QUALITY_SWITCH = "seamless_quality_switch"
         // 与 PlayerSettingsStore 同键（存储值"开/关"，默认关）：海外网络下多连接并发下载提速。
         private const val KEY_MULTI_CONNECTION_DOWNLOAD = "multi_connection_download"
+        // 与 PlayerSettingsStore 同键（存储值"2"/"4"/"8"/"12"/"16"，默认 8）：多连接并发下载线程数。
+        private const val KEY_MULTI_CONNECTION_THREAD_COUNT = "multi_connection_thread_count"
 
         // —— 动作/信息型伪 key（无落盘值，仅作点击分发与条目刷新寻址）——
         private const val KEY_CLEAR_CACHE = "action_clear_cache"
@@ -414,6 +416,10 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             SettingGroup(R.string.setting_group_network, listOf(
                 stored(KEY_IPV4_ONLY, R.string.ipv4_only, "开"),
                 stored(KEY_CDN_HEALTH_ROUTING, R.string.cdn_health_routing, "开"),
+                // 多连接下载加速（默认关）：海外网络下多连接并发下载提升视频加载速度
+                stored(KEY_MULTI_CONNECTION_DOWNLOAD, R.string.multi_connection_download, "关", R.string.multi_connection_download_desc),
+                // 多连接线程数（默认 8）：并发下载的连接数档位，跟随网速调整
+                stored(KEY_MULTI_CONNECTION_THREAD_COUNT, R.string.multi_connection_thread_count, "8", R.string.multi_connection_thread_count_desc),
                 plain(KEY_RISK_CONTROL, R.string.risk_control_verify, getString(R.string.risk_status_none))
             )),
             SettingGroup(R.string.setting_group_storage, listOf(
@@ -475,9 +481,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
                 stored(KEY_DEFAULT_VIDEO_QUALITY, R.string.default_video_quality, "1080P"),
                 stored(KEY_SEAMLESS_QUALITY_SWITCH, R.string.seamless_quality_switch, "开"),
                 stored(KEY_VIDEO_CODEC, R.string.video_codec, VideoCodecSupport.defaultPreferredCodec(requireContext()).name),
-                stored(KEY_SOFTWARE_VIDEO_DECODER, R.string.software_video_decoder, "关"),
-                // 多连接下载加速（默认关）：海外网络下多连接并发下载提升视频加载速度
-                stored(KEY_MULTI_CONNECTION_DOWNLOAD, R.string.multi_connection_download, "关", R.string.multi_connection_download_desc)
+                stored(KEY_SOFTWARE_VIDEO_DECODER, R.string.software_video_decoder, "关")
             )),
             SettingGroup(R.string.setting_group_audio, listOf(
                 stored(KEY_DEFAULT_AUDIO_TRACK, R.string.default_audio_track, "192kbps"),
@@ -1073,6 +1077,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
             KEY_VIDEO_CODEC -> showPlayerChoiceDialog(key, arrayOf("AVC", "HEVC", "AV1"))
             KEY_SOFTWARE_VIDEO_DECODER -> toggle(key)
             KEY_MULTI_CONNECTION_DOWNLOAD -> toggle(key)
+            KEY_MULTI_CONNECTION_THREAD_COUNT -> showPlayerChoiceDialog(key, arrayOf("2", "4", "8", "12", "16"))
             KEY_SHOW_ONLINE_WATCHING -> toggle(key)
             KEY_SHOW_LIVE_SUPER_CHAT -> toggle(key)
             KEY_SHOW_CHAPTER_BAR -> toggle(key)
@@ -1774,6 +1779,7 @@ class SettingsFragment : BaseFragment<FragmentSettingsBinding>(), OnBackPressedH
         applyStored(KEY_VIDEO_CODEC)
         applyStored(KEY_SOFTWARE_VIDEO_DECODER)
         applyStored(KEY_MULTI_CONNECTION_DOWNLOAD)
+        applyStored(KEY_MULTI_CONNECTION_THREAD_COUNT)
         // —— 播放：播放行为 ——
         // 恢复播放进度：同 key 从布尔升级为三态，旧值"开/关"归一为"开启/关闭"显示
         setStored(KEY_RESUME_PLAYBACK, resumeModeStoredName(appSettings.getCachedString(KEY_RESUME_PLAYBACK)))

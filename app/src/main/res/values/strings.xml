@@ -811,6 +811,8 @@
     <string name="seamless_quality_switch">无缝切换清晰度</string>
     <string name="multi_connection_download">多连接下载加速</string>
     <string name="multi_connection_download_desc">海外网络下可提升视频加载速度，国内网络建议保持关闭</string>
+    <string name="multi_connection_thread_count">多连接线程数</string>
+    <string name="multi_connection_thread_count_desc">同时下载数,默认 8,可按网速调大调小</string>
     <string name="app_version">应用版本</string>
     <string name="check_update">检查更新</string>
     <string name="startup_update_check">启动检测更新</string>

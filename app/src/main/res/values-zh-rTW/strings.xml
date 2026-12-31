@@ -663,6 +663,8 @@
     <string name="seamless_quality_switch">無縫切換畫質</string>
     <string name="multi_connection_download">多連線下載加速</string>
     <string name="multi_connection_download_desc">海外網路下可提升影片載入速度，國內網路建議保持關閉</string>
+    <string name="multi_connection_thread_count">多連線執行緒數</string>
+    <string name="multi_connection_thread_count_desc">同時下載數,預設 8,可依網速調整</string>
     <string name="app_version">應用程式版本</string>
     <string name="check_update">檢查更新</string>
     <string name="startup_update_check">啟動檢測更新</string>

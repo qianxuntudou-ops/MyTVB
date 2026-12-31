@@ -44,14 +44,40 @@ internal object MultiConnectionRiskBackoff {
  */
 internal object MultiConnectionConnectionBudget {
 
-    /** 公平信号量：先到先得，避免某条流长期饿死。 */
-    internal val semaphore =
+    /**
+     * 公平信号量：先到先得，避免某条流长期饿死。许可数可由 [adjustLimit] 动态调整
+     * （设置页改「多连接线程数」时重建信号量），引擎在 open 时从 [semaphore] 取引用，
+     * 改动后新引擎拿新信号量、旧引擎持旧引用自然收敛。
+     */
+    @Volatile
+    internal var semaphore =
         java.util.concurrent.Semaphore(MultiConnectionParams.DEFAULT_CONCURRENCY, true)
+        private set
 
-    /** 供单测：恢复为满额许可。 */
+    @Volatile
+    private var limit: Int = MultiConnectionParams.DEFAULT_CONCURRENCY
+
+    /**
+     * 设置变更时动态调整全局连接预算（[newLimit] 夹回 2..16）。重建信号量、不转移旧许可：
+     * 旧引擎持旧引用，release 也回到旧信号量，随其连接关闭自然退出；新引擎从新信号量取
+     * 全额额度。设置变更瞬间的过渡期里新旧两份信号量并存，总在途连接短时可达新旧上限
+     * 之和，多占的许可随旧流关闭释放，可接受。
+     */
+    fun adjustLimit(newLimit: Int) {
+        val clamped = newLimit.coerceIn(2, 16)
+        synchronized(this) {
+            if (clamped == limit) return
+            limit = clamped
+            semaphore = java.util.concurrent.Semaphore(clamped, true)
+        }
+    }
+
+    /** 供单测：恢复为默认满额许可。 */
     fun resetForTest() {
-        semaphore.drainPermits()
-        semaphore.release(MultiConnectionParams.DEFAULT_CONCURRENCY)
+        synchronized(this) {
+            limit = MultiConnectionParams.DEFAULT_CONCURRENCY
+            semaphore = java.util.concurrent.Semaphore(MultiConnectionParams.DEFAULT_CONCURRENCY, true)
+        }
     }
 }
 

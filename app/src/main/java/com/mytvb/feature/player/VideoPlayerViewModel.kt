@@ -459,6 +459,9 @@ class VideoPlayerViewModel(
     // 捕获 VM 会连坐 Activity（同上方 playerOkHttpClient 提升单例的教训）。
     private val upstreamDataSourceFactory: DataSource.Factory = run {
         val context = appContext
+        // 进程级全局连接预算跟随设置的线程数：与 Factory 的 concurrency 读同一函数，保持一致
+        val threadCount = PlayerSettingsStore.multiConnectionThreadCount(context)
+        MultiConnectionConnectionBudget.adjustLimit(threadCount)
         MultiConnectionDataSource.Factory(
             callFactory = multiConnectionOkHttpClient,
             requestHeaders = mapOf(
@@ -468,7 +471,8 @@ class VideoPlayerViewModel(
             fallbackFactory = singleConnectionFactory,
             enabled = { PlayerSettingsStore.isMultiConnectionDownloadEnabled(context) },
             supports = { CdnProfile.isMultiConnectionSupported(it) },
-            candidateExpander = { CdnProfile.expandForMultiConnection(it) }
+            candidateExpander = { CdnProfile.expandForMultiConnection(it) },
+            concurrency = threadCount
         )
     }
     private val cacheDataSourceFactory = PlayerMediaCache.buildDataSourceFactory(
