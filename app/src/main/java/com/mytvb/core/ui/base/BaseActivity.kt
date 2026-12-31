@@ -35,7 +35,7 @@ abstract class BaseActivity<VB : ViewBinding> : AppCompatActivity() {
     /** 横↔竖屏切换时是否重建 Activity 以重新加载 layout-port/layout（播放器等需无缝切布局的页面覆写为 false）。 */
     protected open fun recreateOnOrientationChange(): Boolean = true
 
-    /** 竖屏沉浸模式下是否自动给根布局补充顶部挖孔安全区 padding（播放页等全屏视频宿主覆写为 false）。 */
+    /** 竖屏形态下是否由根布局 insets listener 补顶部安全区 padding（显示状态栏时含状态栏高度；播放页等全屏视频宿主覆写为 false）。 */
     protected open fun applyPortraitCutoutInset(): Boolean = true
 
     override fun attachBaseContext(newBase: Context) {
@@ -137,11 +137,18 @@ abstract class BaseActivity<VB : ViewBinding> : AppCompatActivity() {
         val baseRight = root.paddingRight
         val baseBottom = root.paddingBottom
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-            // 仅沉浸路径补挖孔 padding；显示状态栏时 decor fit true，系统自动让位，
-            // 再补 padding 会与系统让位叠加出双倍空白
-            val topExtra = if (!UiOrientation.shouldShowSystemBars(this@BaseActivity) &&
-                UiOrientation.isPortraitScreen(resources)
-            ) {
+            // 窗口恒 edge-to-edge（见 applyFullscreenMode），decor fit 让位在 15+ 被强制
+            // no-op、旧版本置 true 又会让 DecorView 提前消费 insets，故顶部让位统一在
+            // view 层用物理像素补 padding：
+            // - 显示状态栏：补 systemBars or displayCutout 的 top（or 合并取 max，天然含挖孔）
+            // - 竖屏沉浸（状态栏隐藏）：仅补挖孔
+            // - 横屏沉浸：不补
+            // hide/show 状态栏时系统会重发 insets，此处自动重算，无需额外清理
+            val topExtra = if (UiOrientation.shouldShowSystemBars(this@BaseActivity)) {
+                insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                ).top
+            } else if (UiOrientation.isPortraitScreen(resources)) {
                 insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout()).top
             } else {
                 0
@@ -242,16 +249,20 @@ abstract class BaseActivity<VB : ViewBinding> : AppCompatActivity() {
     }
 
     private fun applyFullscreenMode() {
+        // 窗口恒 edge-to-edge：targetSdk 35 在 Android 15+ 强制 edge-to-edge，
+        // setDecorFitsSystemWindows(true) 被系统禁用为 no-op，窗口级让位不再提供；
+        // 旧版本置 true 则由 DecorView 提前消费 insets（root listener 收到 0），
+        // 两版口径不一。故统一恒 false，顶部让位改由根布局 insets listener 补 padding
+        // （见 installPortraitCutoutInsetIfNeeded）。
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         // 竖屏模式下普通页面显示系统状态栏，仅全屏播放（横屏形态）保持沉浸；
         // 横屏模式恒沉浸，与历史行为一致。
         val immersive = !UiOrientation.shouldShowSystemBars(this)
         // 弹窗跟随宿主沉浸状态：宿主显示系统栏时，弹窗同样不 hide
         DialogWindowFit.followHostFullscreen = immersive
         if (immersive) {
-            WindowCompat.setDecorFitsSystemWindows(window, false)
             enterImmersiveFullscreen()
         } else {
-            WindowCompat.setDecorFitsSystemWindows(window, true)
             DialogWindowFit.followHostLightStatusBars = isLightTheme()
             showSystemBars()
         }

@@ -83,7 +83,7 @@ internal class PortraitPlayerHalfScreenController(
     private var playerStage: View? = null
     private var panelBinding: ViewPortraitPlayerPanelBinding? = null
     private var fullscreenButton: ImageView? = null
-    private var latestCutoutTopPx: Int = 0
+    private var latestTopInsetPx: Int = 0
     private var temporaryLandscapeFullscreen: Boolean = false
     private var compactApplied: Boolean = false
 
@@ -132,8 +132,9 @@ internal class PortraitPlayerHalfScreenController(
         playerStage = bindingRoot
 
         // 把原播放根视图装进纵向壳容器（播放舞台 + 下方 3 Tab 面板）。
-        // 竖屏模式显示状态栏（decor fit true），窗口顶从状态栏下沿开始，
-        // 无需挖孔垫片；横屏全屏态沉浸铺满，同样不需要。
+        // 窗口恒 edge-to-edge（targetSdk 35 在 Android 15+ 强制，decor fit 让位失效），
+        // 顶部让位由下方 insets listener 给 outer 补 padding：竖屏半屏态补状态栏高度
+        // （含挖孔），横屏临时全屏态沉浸铺满（横屏挖孔在侧边，top 通常为 0）。
         contentParent.removeView(bindingRoot)
         val outer = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -155,11 +156,25 @@ internal class PortraitPlayerHalfScreenController(
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
 
-        // 监听挖孔 insets 变化（分屏/折叠态等）触发舞台重排
-        ViewCompat.setOnApplyWindowInsetsListener(outer) { _, insets ->
-            val top = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout()).top
-            if (top != latestCutoutTopPx) {
-                latestCutoutTopPx = top
+        // 监听顶部 insets 变化（状态栏显隐、分屏/折叠态等）触发舞台重排并补顶部 padding
+        ViewCompat.setOnApplyWindowInsetsListener(outer) { v, insets ->
+            val top = if (UiOrientation.shouldShowSystemBars(activity)) {
+                // 竖屏半屏态显示状态栏：窗口 edge-to-edge 后无系统让位，补
+                // systemBars or displayCutout 的 top（or 合并取 max，天然含刘海挖孔）
+                insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                ).top
+            } else {
+                // 横屏临时全屏态沉浸：状态栏隐藏，仅挖孔（横屏挖孔在侧边，top 通常为 0）
+                insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout()).top
+            }
+            // 先落 padding 再重排：applyCurrentOrientationLayout 只改舞台高度/面板可见性、
+            // 不清 outer padding，先补保证本次重排的 measure/layout 即用最新值
+            if (v.paddingTop != top) {
+                v.setPadding(v.paddingLeft, top, v.paddingRight, v.paddingBottom)
+            }
+            if (top != latestTopInsetPx) {
+                latestTopInsetPx = top
                 applyCurrentOrientationLayout()
             }
             insets
