@@ -1,7 +1,6 @@
 package com.mytvb.ui.activity
 
 import android.app.Activity
-import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Matrix
@@ -37,18 +36,6 @@ class SplashActivity : Activity() {
             return
         }
         super.onCreate(savedInstanceState)
-        if (intent.action == Intent.ACTION_SEARCH) {
-            // 不透传外部 Intent。与详情直达相同，复用已有主页，连续搜索不叠加 Activity。
-            intent.externalSearchQuery()?.let { query ->
-                startActivity(
-                    Intent(this, MainActivity::class.java)
-                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        .putExtra(SearchManager.QUERY, query)
-                )
-            }
-            finish()
-            return
-        }
         setContentView(createSplashView())
         AppLog.i(TAG, "STARTUP SplashActivity.onCreate end elapsed=${SystemClock.elapsedRealtime() - createStartMs}ms")
     }

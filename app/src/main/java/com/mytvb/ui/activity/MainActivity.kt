@@ -1540,7 +1540,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
     private fun readPendingRoute(intent: Intent) {
         pendingDetailAid = intent.getLongExtra(EXTRA_DETAIL_AID, 0L)
         pendingDetailBvid = intent.getStringExtra(EXTRA_DETAIL_BVID)
-        pendingSearchQuery = intent.getStringExtra(SearchManager.QUERY)
+        pendingSearchQuery = if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            intent.getStringExtra(SearchManager.QUERY)
+        } else null
     }
 
     override fun onResumeFragments() {
