@@ -134,7 +134,7 @@ class SearchViewModel(
                     _searchCategories.value = categories
                 },
                 onFailure = {
-                    AppLog.e("SearchVM", "searchAll failure: keyword=$requestKeyword", it)
+                    AppLog.e("SearchVM", "searchAll failure: keywordLen=${requestKeyword.length}", it)
                     _searchOverview.value = null
                     _searchCategories.value = emptyList()
                     _searchPageStates.value = emptyMap()

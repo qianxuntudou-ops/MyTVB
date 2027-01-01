@@ -1,6 +1,7 @@
 package com.mytvb.ui.activity
 
 import android.Manifest
+import android.app.SearchManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -15,6 +16,7 @@ import com.google.android.material.tabs.TabLayout
 import androidx.annotation.OptIn
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
+import androidx.core.os.bundleOf
 import androidx.fragment.app.Fragment
 import android.view.MotionEvent
 import android.view.inputmethod.InputMethodManager
@@ -180,9 +182,10 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         }
     }
 
-    // 外部 Activity 直达详情的待消费参数：onNewIntent/冷启动 intent 写入，resume 后消费
+    // 直达详情或搜索。冷启动和 onNewIntent 只保留最近一次请求，重建时不回放。
     private var pendingDetailAid: Long = 0L
     private var pendingDetailBvid: String? = null
+    private var pendingSearchQuery: String? = null
 
     /** 青少年模式：休息遮罩倒计时 Handler，每秒刷新剩余时间。 */
     private val teenRestHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -272,10 +275,9 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
         }
         (application as? MyBLBLApplication)?.ensureSessionRuntimeReady("MainActivity.onCreate/sessionState")
         restoredFromSavedState = savedInstanceState != null
-        // 冷启动直达详情（主页被系统回收后经 CLEAR_TOP 重建的场景）；旋转重建不带旧参数
+        // CLEAR_TOP 也可能重建已被回收的主页。仅首次创建时读取启动参数。
         if (savedInstanceState == null) {
-            pendingDetailAid = intent.getLongExtra(EXTRA_DETAIL_AID, 0L)
-            pendingDetailBvid = intent.getStringExtra(EXTRA_DETAIL_BVID)
+            readPendingRoute(intent)
         }
         val t0 = SystemClock.elapsedRealtime()
         super.onCreate(savedInstanceState)
@@ -478,7 +480,10 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
             STARTUP_TAG,
             "STARTUP initialContentPipeline start reason=after_shell_first_frame elapsed=${startMs - activityCreateStartMs}ms"
         )
-        if (!restoredFromSavedState) {
+        // 搜索冷启动优先于默认首页，尤其不能先拉起默认的电视直播。
+        if (pendingSearchQuery != null) {
+            consumePendingSearch()
+        } else if (!restoredFromSavedState) {
             attachInitialMainTabAfterShellDraw()
         }
         scheduleDeferredStartupTasks()
@@ -1529,13 +1534,40 @@ class MainActivity : BaseActivity<ActivityMainBinding>(), TabBarView.OnTabClickL
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        readPendingRoute(intent)
+    }
+
+    private fun readPendingRoute(intent: Intent) {
         pendingDetailAid = intent.getLongExtra(EXTRA_DETAIL_AID, 0L)
         pendingDetailBvid = intent.getStringExtra(EXTRA_DETAIL_BVID)
+        pendingSearchQuery = if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            intent.getStringExtra(SearchManager.QUERY)
+        } else null
     }
 
     override fun onResumeFragments() {
         super.onResumeFragments()
         consumePendingDetailRoute()
+        if (startupInitialContentAttached) consumePendingSearch()
+    }
+
+    private fun consumePendingSearch() {
+        val query = pendingSearchQuery ?: return
+        pendingSearchQuery = null
+        if (binding.teenRestOverlay.visibility == View.VISIBLE ||
+            ContentFilter.isSearchKeywordBlocked(this, query)
+        ) {
+            // 被拦截时保留当前页。冷启动尚无内容，回推荐页，不触发默认直播。
+            if (currentFragmentIndex == -1) fallbackToHomeTab()
+            return
+        }
+
+        // 复用侧栏搜索页。首次选中时 Fragment 尚未建好，由 FragmentManager 在 STARTED 时交付。
+        binding.myTabView.selectTab(SEARCH_TAB_INDEX)
+        supportFragmentManager.setFragmentResult(
+            SearchNewFragment.EXTERNAL_SEARCH,
+            bundleOf(SearchManager.QUERY to query)
+        )
     }
 
     /**
